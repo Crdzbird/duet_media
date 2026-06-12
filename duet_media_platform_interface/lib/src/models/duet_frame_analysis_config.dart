@@ -1,0 +1,100 @@
+import 'package:duet_media_platform_interface/src/models/duet_detected_object.dart';
+import 'package:duet_media_platform_interface/src/models/duet_detection_actions.dart';
+import 'package:duet_media_platform_interface/src/models/duet_detection_camera.dart';
+import 'package:duet_media_platform_interface/src/models/duet_stream_config.dart';
+import 'package:equatable/equatable.dart';
+
+/// Configuration for native-side frame analysis
+/// (`DuetMediaPlatform.startFrameAnalysis`).
+///
+/// The defaults defined here are the single source of truth — passing
+/// `const DuetFrameAnalysisConfig()` runs motion-only analysis on the back
+/// camera at ~10fps with no auto-triggered actions.
+final class DuetFrameAnalysisConfig extends Equatable {
+  /// Creates a [DuetFrameAnalysisConfig].
+  const DuetFrameAnalysisConfig({
+    this.skipFrames = 3,
+    this.enableHumanDetection = false,
+    this.motionThreshold = 0.05,
+    this.motionDeadZone = 15,
+    this.modelPath,
+    this.detectionThreshold = 0.5,
+    this.actions = const DuetDetectionActions(),
+    this.debounce = const Duration(seconds: 3),
+    this.stream = const DuetStreamConfig(),
+    this.camera = DuetDetectionCamera.back,
+    this.allowedObjects = const {},
+    this.consecutiveHits = 1,
+    this.lowLightThreshold = 0.15,
+  });
+
+  /// Process every Nth frame (default 3 = ~10fps at 30fps capture).
+  final int skipFrames;
+
+  /// Whether to run human shape detection (heavier, ~5-15ms per frame).
+  final bool enableHumanDetection;
+
+  /// Motion sensitivity 0.0–1.0 (default 0.05 = 5% pixel change).
+  final double motionThreshold;
+
+  /// Pixel diff threshold to ignore sensor noise (default 15).
+  final int motionDeadZone;
+
+  /// Absolute path to a TFLite object-detection model. When set, native
+  /// runs the model on analyzed frames (in addition to motion). Null
+  /// disables object detection.
+  final String? modelPath;
+
+  /// Minimum detection score (0.0–1.0) to report/act on.
+  final double detectionThreshold;
+
+  /// Actions to auto-trigger when an object is detected. The default
+  /// triggers nothing (analysis results still stream to Dart).
+  final DuetDetectionActions actions;
+
+  /// Minimum interval between auto-triggered action events.
+  final Duration debounce;
+
+  /// Streaming parameters used when [actions] enables `startStreaming`.
+  ///
+  /// A null [DuetStreamConfig.duration] (the default) makes the native
+  /// side apply its own 10-second post-detection window for
+  /// detection-triggered streams.
+  final DuetStreamConfig stream;
+
+  /// Camera stream(s) to analyze.
+  final DuetDetectionCamera camera;
+
+  /// Object categories to report/act on — the highest-scoring detection
+  /// of an allowed category wins, others are ignored. Empty accepts every
+  /// category. [DuetDetectedObject.unknown] never matches a real
+  /// detection, so `{DuetDetectedObject.unknown}` accepts nothing.
+  final Set<DuetDetectedObject> allowedObjects;
+
+  /// Number of consecutive analyzed frames the same class must appear in
+  /// before it is reported or triggers [actions]. Raising this suppresses
+  /// single-frame misclassifications.
+  final int consecutiveHits;
+
+  /// Average-luminance threshold (0.0–1.0) below which a frame is
+  /// reported as low-light. Detection models are unreliable in the dark;
+  /// callers can surface a warning or switch behavior.
+  final double lowLightThreshold;
+
+  @override
+  List<Object?> get props => [
+        skipFrames,
+        enableHumanDetection,
+        motionThreshold,
+        motionDeadZone,
+        modelPath,
+        detectionThreshold,
+        actions,
+        debounce,
+        stream,
+        camera,
+        allowedObjects,
+        consecutiveHits,
+        lowLightThreshold,
+      ];
+}

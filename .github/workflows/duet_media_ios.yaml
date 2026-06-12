@@ -1,0 +1,25 @@
+name: duet_media_ios
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+on:
+  pull_request:
+    paths:
+      - ".github/workflows/duet_media_ios.yaml"
+      - "duet_media_ios/**"
+  push:
+    branches:
+      - main
+    paths:
+      - ".github/workflows/duet_media_ios.yaml"
+      - "duet_media_ios/**"
+
+jobs:
+  build:
+    uses: VeryGoodOpenSource/very_good_workflows/.github/workflows/flutter_package.yml@v1
+    with:
+      flutter_version: 3.41.1
+      working_directory: duet_media_ios
+

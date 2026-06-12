@@ -1,0 +1,40 @@
+/// Dual-camera video capture with single and dual-camera modes.
+library;
+
+export 'package:duet_media_platform_interface/duet_media_platform_interface.dart'
+    show
+        CaptureError,
+        DualCameraMode,
+        DuetAnalysisResult,
+        DuetCameraDescription,
+        DuetCameraMode,
+        DuetCaptureEvent,
+        DuetDetectedObject,
+        DuetDetectionActions,
+        DuetDetectionCamera,
+        DuetDeviceCapabilities,
+        DuetError,
+        DuetErrorCode,
+        DuetFrameAnalysisConfig,
+        DuetInitialized,
+        DuetLensDirection,
+        DuetMediaPlatform,
+        DuetPaused,
+        DuetPhotoCaptureConfig,
+        DuetPreviewing,
+        DuetRecording,
+        DuetRecordingState,
+        DuetResolutionConfig,
+        DuetResolutionPreset,
+        DuetStreamConfig,
+        DuetStreamFrame,
+        DuetTextureIds,
+        DuetUninitialized,
+        FrameIntervalPhotoCapture,
+        PhotoCaptured,
+        SingleCameraMode,
+        StateChanged,
+        TimedPhotoCapture,
+        VideoFileReady;
+
+export 'src/duet_media.dart';

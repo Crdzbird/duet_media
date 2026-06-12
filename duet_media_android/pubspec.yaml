@@ -1,0 +1,36 @@
+name: duet_media_android
+description: >-
+  Android (Camera2) implementation of the duet_media plugin: concurrent
+  front+back capture, MediaRecorder recording, TFLite frame analysis via JNI,
+  and NV21-to-JPEG frame streaming.
+version: 0.1.0+1
+homepage: https://github.com/Crdzbird/duet_media
+repository: https://github.com/Crdzbird/duet_media
+# TODO(publish): remove `publish_to: none` when ready to publish to pub.dev.
+publish_to: none
+
+environment:
+  sdk: ^3.11.0
+
+flutter:
+  plugin:
+    implements: duet_media
+    platforms:
+      android:
+        package: ni.devotion.duet_media
+        pluginClass: DuetMediaPlugin
+        dartPluginClass: DuetMediaAndroid
+
+dependencies:
+  duet_media_platform_interface:
+    path: ../duet_media_platform_interface
+  flutter:
+    sdk: flutter
+  guard_nest_native:
+    path: ../../guard_nest_native
+
+dev_dependencies:
+  flutter_test:
+    sdk: flutter
+  plugin_platform_interface: ^2.1.8
+  very_good_analysis: ^10.2.0

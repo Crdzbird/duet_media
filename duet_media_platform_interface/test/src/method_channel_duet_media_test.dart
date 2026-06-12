@@ -1,0 +1,635 @@
+import 'package:duet_media_platform_interface/duet_media_platform_interface.dart';
+import 'package:flutter/services.dart';
+import 'package:flutter_test/flutter_test.dart';
+
+/// Records every host call and its arguments; optionally throws a
+/// [PlatformException] so command-failure paths can be exercised without
+/// a real platform channel.
+class _RecordingHostApi extends DuetMediaHostApi {
+  final calls = <String>[];
+  PlatformException? error;
+
+  ApiFrameAnalysisConfig? frameAnalysisConfig;
+  ApiStreamConfig? streamConfig;
+  List<Object?>? recordingArgs;
+  List<Object?>? torchArgs;
+  List<Object?>? zoomArgs;
+  List<Object?>? focusArgs;
+  List<Object?>? exposureArgs;
+
+  void _record(String name) {
+    calls.add(name);
+    final e = error;
+    if (e != null) throw e;
+  }
+
+  @override
+  Future<void> startPreview() async => _record('startPreview');
+
+  @override
+  Future<void> stopPreview() async => _record('stopPreview');
+
+  @override
+  Future<void> startRecording(
+    String? outputDirectory,
+    int? videoBitrate,
+    int? maxDurationMs,
+    bool? audioEnabled,
+  ) async {
+    recordingArgs = [outputDirectory, videoBitrate, maxDurationMs,
+        audioEnabled];
+    _record('startRecording');
+  }
+
+  @override
+  Future<void> pauseRecording() async => _record('pauseRecording');
+
+  @override
+  Future<void> resumeRecording() async => _record('resumeRecording');
+
+  @override
+  Future<void> stopRecording() async => _record('stopRecording');
+
+  @override
+  Future<void> disposeCamera() async => _record('disposeCamera');
+
+  @override
+  Future<void> startFrameAnalysis(ApiFrameAnalysisConfig config) async {
+    frameAnalysisConfig = config;
+    _record('startFrameAnalysis');
+  }
+
+  @override
+  Future<void> stopFrameAnalysis() async => _record('stopFrameAnalysis');
+
+  @override
+  Future<void> startStreaming(ApiStreamConfig config) async {
+    streamConfig = config;
+    _record('startStreaming');
+  }
+
+  @override
+  Future<void> stopStreaming() async => _record('stopStreaming');
+
+  @override
+  Future<void> setTorch(bool enabled, String? cameraId) async {
+    torchArgs = [enabled, cameraId];
+    _record('setTorch');
+  }
+
+  @override
+  Future<void> setZoom(double zoom, String? cameraId) async {
+    zoomArgs = [zoom, cameraId];
+    _record('setZoom');
+  }
+
+  @override
+  Future<void> setFocusPoint(double? x, double? y, String? cameraId) async {
+    focusArgs = [x, y, cameraId];
+    _record('setFocusPoint');
+  }
+
+  @override
+  Future<void> setExposurePoint(
+    double? x,
+    double? y,
+    String? cameraId,
+  ) async {
+    exposureArgs = [x, y, cameraId];
+    _record('setExposurePoint');
+  }
+}
+
+void main() {
+  TestWidgetsFlutterBinding.ensureInitialized();
+
+  late _RecordingHostApi hostApi;
+  late MethodChannelDuetMedia platform;
+
+  setUp(() {
+    hostApi = _RecordingHostApi();
+    platform = MethodChannelDuetMedia(hostApi: hostApi);
+  });
+
+  const flutterApiPrefix =
+      'dev.flutter.pigeon.duet_media_platform_interface.DuetMediaFlutterApi';
+
+  /// Dispatches a native → Dart Pigeon message exactly as the engine
+  /// would, exercising the full decode path.
+  Future<void> sendFlutterApiMessage(String method, Object event) async {
+    await TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
+        .handlePlatformMessage(
+      '$flutterApiPrefix.$method',
+      DuetMediaFlutterApi.pigeonChannelCodec
+          .encodeMessage(<Object?>[event]),
+      (_) {},
+    );
+  }
+
+  Future<void> sendCaptureEvent(ApiCaptureEvent event) =>
+      sendFlutterApiMessage('onCaptureEvent', event);
+
+  group('MethodChannelDuetMedia', () {
+    test('is the default DuetMediaPlatform instance', () {
+      expect(DuetMediaPlatform.instance, isA<MethodChannelDuetMedia>());
+    });
+
+    test('initial state is uninitialized', () {
+      expect(platform.state, isA<DuetUninitialized>());
+    });
+
+    test('captureEventStream is a broadcast stream', () {
+      expect(platform.captureEventStream.isBroadcast, isTrue);
+    });
+  });
+
+  group('startFrameAnalysis mapping', () {
+    test('maps every DuetFrameAnalysisConfig field to the api type',
+        () async {
+      await platform.startFrameAnalysis(
+        const DuetFrameAnalysisConfig(
+          skipFrames: 5,
+          enableHumanDetection: true,
+          motionThreshold: 0.2,
+          motionDeadZone: 30,
+          modelPath: '/models/det.tflite',
+          detectionThreshold: 0.75,
+          actions: DuetDetectionActions(
+            takePhoto: true,
+            startRecording: true,
+            startStreaming: true,
+            photoOutputDirectory: '/photos',
+            videoOutputDirectory: '/videos',
+            recordingDuration: Duration(seconds: 8),
+            photoJpegQuality: 85,
+            photoInterval: Duration(seconds: 4),
+            maxRecordingDuration: Duration(minutes: 1),
+            videoBitrate: 2000000,
+          ),
+          debounce: Duration(seconds: 2),
+          stream: DuetStreamConfig(
+            fps: 10,
+            jpegQuality: 90,
+            maxWidth: 1280,
+            duration: Duration(seconds: 6),
+            camera: DuetDetectionCamera.front,
+          ),
+          camera: DuetDetectionCamera.both,
+          allowedObjects: {DuetDetectedObject.person, DuetDetectedObject.dog},
+          consecutiveHits: 3,
+          lowLightThreshold: 0.25,
+        ),
+      );
+
+      final api = hostApi.frameAnalysisConfig!;
+      expect(api.skipFrames, 5);
+      expect(api.enableHumanDetection, isTrue);
+      expect(api.motionThreshold, 0.2);
+      expect(api.motionDeadZone, 30);
+      expect(api.modelPath, '/models/det.tflite');
+      expect(api.detectionThreshold, 0.75);
+      expect(api.debounceMs, 2000);
+      expect(api.camera, ApiDetectionCamera.both);
+      expect(api.allowedClassIds, unorderedEquals(<int>[0, 17]));
+      expect(api.consecutiveHits, 3);
+      expect(api.lowLightThreshold, 0.25);
+
+      final actions = api.actions!;
+      expect(actions.takePhoto, isTrue);
+      expect(actions.startRecording, isTrue);
+      expect(actions.startStreaming, isTrue);
+      expect(actions.photoOutputDirectory, '/photos');
+      expect(actions.videoOutputDirectory, '/videos');
+      expect(actions.recordingDurationMs, 8000);
+      expect(actions.photoJpegQuality, 85);
+      expect(actions.photoIntervalMs, 4000);
+      expect(actions.maxRecordingDurationMs, 60000);
+      expect(actions.videoBitrate, 2000000);
+
+      final stream = api.stream!;
+      expect(stream.fps, 10);
+      expect(stream.jpegQuality, 90);
+      expect(stream.maxWidth, 1280);
+      expect(stream.durationMs, 6000);
+      expect(stream.camera, ApiDetectionCamera.front);
+    });
+
+    test('no-argument call sends the documented defaults', () async {
+      await platform.startFrameAnalysis();
+
+      final api = hostApi.frameAnalysisConfig!;
+      expect(api.skipFrames, 3);
+      expect(api.enableHumanDetection, isFalse);
+      expect(api.motionThreshold, 0.05);
+      expect(api.motionDeadZone, 15);
+      expect(api.modelPath, isNull);
+      expect(api.detectionThreshold, 0.5);
+      expect(api.debounceMs, 3000);
+      expect(api.camera, ApiDetectionCamera.back);
+      expect(api.allowedClassIds, isEmpty);
+      expect(api.consecutiveHits, 1);
+      expect(api.lowLightThreshold, 0.15);
+      // Default actions trigger nothing.
+      expect(api.actions!.takePhoto, isFalse);
+      expect(api.actions!.startRecording, isFalse);
+      expect(api.actions!.startStreaming, isFalse);
+      // Null stream duration: native applies its 10s detection window.
+      expect(api.stream!.durationMs, isNull);
+    });
+
+    test('an unknown-only allowlist maps to [-1], not "accept all"',
+        () async {
+      await platform.startFrameAnalysis(
+        const DuetFrameAnalysisConfig(
+          allowedObjects: {DuetDetectedObject.unknown},
+        ),
+      );
+
+      expect(hostApi.frameAnalysisConfig!.allowedClassIds, [-1]);
+    });
+
+    test('unknown mixed into an allowlist keeps the real class ids',
+        () async {
+      await platform.startFrameAnalysis(
+        const DuetFrameAnalysisConfig(
+          allowedObjects: {
+            DuetDetectedObject.unknown,
+            DuetDetectedObject.person,
+          },
+        ),
+      );
+
+      expect(
+        hostApi.frameAnalysisConfig!.allowedClassIds,
+        unorderedEquals(<int>[-1, 0]),
+      );
+    });
+  });
+
+  group('startStreaming mapping', () {
+    test('default config streams until stopped (null duration)', () async {
+      await platform.startStreaming();
+
+      final api = hostApi.streamConfig!;
+      expect(api.durationMs, isNull);
+      expect(api.fps, 5);
+      expect(api.jpegQuality, 70);
+      expect(api.maxWidth, 640);
+      expect(api.camera, ApiDetectionCamera.back);
+    });
+
+    test('maps camera enum and explicit duration', () async {
+      await platform.startStreaming(
+        const DuetStreamConfig(
+          duration: Duration(seconds: 7),
+          camera: DuetDetectionCamera.both,
+        ),
+      );
+
+      final api = hostApi.streamConfig!;
+      expect(api.durationMs, 7000);
+      expect(api.camera, ApiDetectionCamera.both);
+    });
+  });
+
+  group('camera controls', () {
+    test('setTorch passes enabled and cameraId through', () async {
+      await platform.setTorch(true, cameraId: 'cam0');
+      expect(hostApi.torchArgs, [true, 'cam0']);
+
+      await platform.setTorch(false);
+      expect(hostApi.torchArgs, [false, null]);
+    });
+
+    test('setZoom passes zoom and cameraId through', () async {
+      await platform.setZoom(2.5, cameraId: 'cam1');
+      expect(hostApi.zoomArgs, [2.5, 'cam1']);
+    });
+
+    test('setFocusPoint maps Offset to x/y', () async {
+      await platform.setFocusPoint(const Offset(0.25, 0.75),
+          cameraId: 'cam0');
+      expect(hostApi.focusArgs, [0.25, 0.75, 'cam0']);
+    });
+
+    test('setFocusPoint null resets with null coordinates', () async {
+      await platform.setFocusPoint(null);
+      expect(hostApi.focusArgs, [null, null, null]);
+    });
+
+    test('setExposurePoint maps Offset to x/y and null resets', () async {
+      await platform.setExposurePoint(const Offset(0.5, 0.1));
+      expect(hostApi.exposureArgs, [0.5, 0.1, null]);
+
+      await platform.setExposurePoint(null, cameraId: 'cam1');
+      expect(hostApi.exposureArgs, [null, null, 'cam1']);
+    });
+  });
+
+  group('startRecording', () {
+    test('passes audioEnabled true by default', () async {
+      await platform.startRecording();
+      expect(hostApi.recordingArgs, [null, null, null, true]);
+    });
+
+    test('passes all arguments through', () async {
+      await platform.startRecording(
+        outputDirectory: '/videos',
+        videoBitrate: 1000000,
+        maxDuration: const Duration(seconds: 30),
+        audioEnabled: false,
+      );
+      expect(hostApi.recordingArgs, ['/videos', 1000000, 30000, false]);
+    });
+  });
+
+  group('analysis result mapping', () {
+    test('maps lens, luminance, low-light, and object type', () async {
+      final results = <DuetAnalysisResult>[];
+      final sub = platform.analysisStream.listen(results.add);
+      addTearDown(sub.cancel);
+
+      await sendFlutterApiMessage(
+        'onAnalysisResult',
+        ApiAnalysisResult(
+          motionDetected: true,
+          changePercentage: 0.4,
+          humanDetected: true,
+          humanConfidence: 0.9,
+          objectDetected: true,
+          objectClassId: 0,
+          objectScore: 0.8,
+          lensDirection: ApiLensDirection.front,
+          cameraId: 'cam1',
+          luminance: 0.12,
+          lowLight: true,
+        ),
+      );
+      await sendFlutterApiMessage(
+        'onAnalysisResult',
+        ApiAnalysisResult(
+          motionDetected: false,
+          changePercentage: 0,
+          humanDetected: false,
+          humanConfidence: 0,
+          objectDetected: false,
+          objectScore: 0,
+        ),
+      );
+      await pumpEventQueue();
+
+      expect(results, hasLength(2));
+      final detected = results.first;
+      expect(detected.motionDetected, isTrue);
+      expect(detected.changePercentage, 0.4);
+      expect(detected.humanDetected, isTrue);
+      expect(detected.humanConfidence, 0.9);
+      expect(detected.objectDetected, isTrue);
+      expect(detected.objectType, DuetDetectedObject.person);
+      expect(detected.objectScore, 0.8);
+      expect(detected.lensDirection, DuetLensDirection.front);
+      expect(detected.cameraId, 'cam1');
+      expect(detected.luminance, 0.12);
+      expect(detected.isLowLight, isTrue);
+
+      final idle = results.last;
+      expect(idle.objectType, DuetDetectedObject.unknown);
+      expect(idle.lensDirection, isNull);
+      expect(idle.luminance, isNull);
+      // A missing lowLight flag never reports a dark frame.
+      expect(idle.isLowLight, isFalse);
+    });
+  });
+
+  group('state transitions', () {
+    test('maps both Android and iOS state vocabularies', () async {
+      // Arm the FlutterApi handler.
+      platform.captureEventStream.listen((_) {});
+
+      const cases = <String, DuetRecordingState>{
+        'uninitialized': DuetUninitialized(),
+        'idle': DuetInitialized(),
+        'initialized': DuetInitialized(),
+        'preview': DuetPreviewing(),
+        'previewing': DuetPreviewing(),
+        'recording': DuetRecording(),
+        'paused': DuetPaused(),
+      };
+      for (final entry in cases.entries) {
+        await sendCaptureEvent(
+          ApiCaptureEvent(type: 'stateChanged', stateName: entry.key),
+        );
+        expect(platform.state, entry.value, reason: entry.key);
+      }
+    });
+
+    test('non-lifecycle state names leave the cached state unchanged',
+        () async {
+      platform.captureEventStream.listen((_) {});
+      await sendCaptureEvent(
+        ApiCaptureEvent(type: 'stateChanged', stateName: 'recording'),
+      );
+      await sendCaptureEvent(
+        ApiCaptureEvent(type: 'stateChanged', stateName: 'autoCapturing'),
+      );
+
+      expect(platform.state, const DuetRecording());
+    });
+
+    test('commands transition state on success', () async {
+      await platform.startPreview();
+      expect(platform.state, const DuetPreviewing());
+
+      await platform.startRecording();
+      expect(platform.state, const DuetRecording());
+
+      await platform.pauseRecording();
+      expect(platform.state, const DuetPaused());
+
+      await platform.resumeRecording();
+      expect(platform.state, const DuetRecording());
+
+      await platform.stopRecording();
+      expect(platform.state, const DuetPreviewing());
+
+      await platform.stopPreview();
+      expect(platform.state, const DuetInitialized());
+    });
+
+    test('a failed command transitions to DuetError and rethrows',
+        () async {
+      hostApi.error =
+          PlatformException(code: 'no_camera', message: 'Camera not opened');
+
+      await expectLater(
+        platform.startPreview(),
+        throwsA(isA<PlatformException>()),
+      );
+      expect(
+        platform.state,
+        const DuetError(message: 'Camera not opened', code: 'no_camera'),
+      );
+    });
+
+    test('an error event transitions to DuetError', () async {
+      platform.captureEventStream.listen((_) {});
+      await sendCaptureEvent(
+        ApiCaptureEvent(
+          type: 'error',
+          message: 'Camera disconnected',
+          code: DuetErrorCode.cameraDisconnected,
+        ),
+      );
+
+      expect(
+        platform.state,
+        const DuetError(
+          message: 'Camera disconnected',
+          code: DuetErrorCode.cameraDisconnected,
+        ),
+      );
+    });
+  });
+
+  group('stateStream', () {
+    test('emits on change only', () async {
+      final states = <DuetRecordingState>[];
+      final sub = platform.stateStream.listen(states.add);
+      addTearDown(sub.cancel);
+
+      await sendCaptureEvent(
+        ApiCaptureEvent(type: 'stateChanged', stateName: 'preview'),
+      );
+      // Same state again: no emission.
+      await sendCaptureEvent(
+        ApiCaptureEvent(type: 'stateChanged', stateName: 'previewing'),
+      );
+      await sendCaptureEvent(
+        ApiCaptureEvent(type: 'stateChanged', stateName: 'recording'),
+      );
+      await platform.stopRecording();
+      await pumpEventQueue();
+
+      expect(states, const [
+        DuetPreviewing(),
+        DuetRecording(),
+        DuetPreviewing(),
+      ]);
+    });
+
+    test('emits DuetError on capture errors', () async {
+      final states = <DuetRecordingState>[];
+      final sub = platform.stateStream.listen(states.add);
+      addTearDown(sub.cancel);
+
+      await sendCaptureEvent(
+        ApiCaptureEvent(type: 'error', message: 'boom', code: 'camera_error'),
+      );
+      await pumpEventQueue();
+
+      expect(states, const [DuetError(message: 'boom', code: 'camera_error')]);
+    });
+  });
+
+  group('malformed and unknown events', () {
+    test('videoFileReady without filePath emits a malformed_event error',
+        () async {
+      final events = <DuetCaptureEvent>[];
+      final sub = platform.captureEventStream.listen(events.add);
+      addTearDown(sub.cancel);
+
+      await sendCaptureEvent(
+        ApiCaptureEvent(type: 'videoFileReady', cameraId: 'cam0'),
+      );
+      await pumpEventQueue();
+
+      expect(events, hasLength(1));
+      final error = events.single as CaptureError;
+      expect(error.code, DuetErrorCode.malformedEvent);
+      expect(error.cameraId, 'cam0');
+    });
+
+    test('photoCaptured without cameraId emits a malformed_event error',
+        () async {
+      final events = <DuetCaptureEvent>[];
+      final sub = platform.captureEventStream.listen(events.add);
+      addTearDown(sub.cancel);
+
+      await sendCaptureEvent(
+        ApiCaptureEvent(type: 'photoCaptured', filePath: '/p.jpg'),
+      );
+      await pumpEventQueue();
+
+      expect(events.single, isA<CaptureError>());
+      expect(
+        (events.single as CaptureError).code,
+        DuetErrorCode.malformedEvent,
+      );
+    });
+
+    test('stateChanged without stateName emits a malformed_event error',
+        () async {
+      final events = <DuetCaptureEvent>[];
+      final sub = platform.captureEventStream.listen(events.add);
+      addTearDown(sub.cancel);
+
+      await sendCaptureEvent(ApiCaptureEvent(type: 'stateChanged'));
+      await pumpEventQueue();
+
+      expect(
+        (events.single as CaptureError).code,
+        DuetErrorCode.malformedEvent,
+      );
+    });
+
+    test('well-formed file events still map to their models', () async {
+      final events = <DuetCaptureEvent>[];
+      final sub = platform.captureEventStream.listen(events.add);
+      addTearDown(sub.cancel);
+
+      await sendCaptureEvent(
+        ApiCaptureEvent(
+          type: 'videoFileReady',
+          filePath: '/v.mp4',
+          cameraId: 'cam0',
+        ),
+      );
+      await sendCaptureEvent(
+        ApiCaptureEvent(
+          type: 'photoCaptured',
+          filePath: '/p.jpg',
+          cameraId: 'cam1',
+        ),
+      );
+      await pumpEventQueue();
+
+      expect(events, const [
+        VideoFileReady(filePath: '/v.mp4', cameraId: 'cam0'),
+        PhotoCaptured(filePath: '/p.jpg', cameraId: 'cam1'),
+      ]);
+    });
+
+    test('unknown event types are dropped, not surfaced as errors',
+        () async {
+      final events = <DuetCaptureEvent>[];
+      final sub = platform.captureEventStream.listen(events.add);
+      addTearDown(sub.cancel);
+
+      await sendCaptureEvent(ApiCaptureEvent(type: 'someFutureEventType'));
+      await pumpEventQueue();
+
+      expect(events, isEmpty);
+      expect(platform.state, isA<DuetUninitialized>());
+    });
+  });
+
+  group('dispose', () {
+    test('resets state and calls disposeCamera', () async {
+      await platform.startPreview();
+      await platform.dispose();
+
+      expect(hostApi.calls, contains('disposeCamera'));
+      expect(platform.state, isA<DuetUninitialized>());
+    });
+  });
+}

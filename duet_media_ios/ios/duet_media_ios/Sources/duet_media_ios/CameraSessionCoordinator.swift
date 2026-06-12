@@ -1,0 +1,330 @@
+@preconcurrency import Flutter
+import AVFoundation
+import Foundation
+
+/// Central coordinator managing the camera session lifecycle and Flutter texture
+/// registrations. Acts as the bridge between Pigeon host API calls and the
+/// underlying `CameraSessionProtocol` implementation.
+final class CameraSessionCoordinator {
+
+    // MARK: - Properties
+
+    private nonisolated(unsafe) let textureRegistry: FlutterTextureRegistry
+    private let flutterApi: DuetMediaFlutterApi
+
+    private var activeSession: CameraSessionProtocol?
+
+    /// Last known display rotation (0/90/180/270 degrees), replayed onto
+    /// newly created sessions. Confined to the plugin's camera queue, where
+    /// every coordinator call runs.
+    private var displayRotationDegrees: Int64 = 0
+
+    // Texture references for cleanup
+    private var primaryTexture: FlutterCameraTexture?
+    private var secondaryTexture: FlutterCameraTexture?
+    private var primaryTextureId: Int64?
+    private var secondaryTextureId: Int64?
+
+    // MARK: - Init
+
+    init(textureRegistry: FlutterTextureRegistry, flutterApi: DuetMediaFlutterApi) {
+        self.textureRegistry = textureRegistry
+        self.flutterApi = flutterApi
+    }
+
+    // MARK: - Public API
+
+    /// Queries the device's camera capabilities.
+    func queryDeviceCapabilities() -> ApiDeviceCapabilities {
+        return DeviceCapabilityInspector.queryCapabilities()
+    }
+
+    /// Initializes the camera session based on the given Pigeon mode and resolution configs.
+    ///
+    /// Returns an `ApiTextureIds` with primary (and optionally secondary) texture IDs.
+    func initialize(
+        mode: ApiCameraMode,
+        primaryResolution: ApiResolutionConfig?,
+        secondaryResolution: ApiResolutionConfig?
+    ) throws -> ApiTextureIds {
+        // Dispose any existing session first
+        disposeInternal()
+
+        let resolution = resolveResolution(primaryResolution)
+
+        let ids: ApiTextureIds
+        switch mode.type {
+        case .single:
+            ids = try initializeSingleCamera(
+                cameraId: mode.cameraId ?? "back_camera",
+                width: resolution.width,
+                height: resolution.height
+            )
+        case .dual:
+            let dualRes = resolveResolution(secondaryResolution, defaultPreset: .hd720)
+            ids = try initializeDualCamera(
+                frontCameraId: mode.frontCameraId ?? "front_camera",
+                backCameraId: mode.backCameraId ?? "back_camera",
+                width: resolution.width,
+                height: resolution.height,
+                secondaryWidth: dualRes.width,
+                secondaryHeight: dualRes.height
+            )
+        }
+        // Replay the current display rotation so the new session computes
+        // recording transforms / stream rotations correctly from the start.
+        activeSession?.setDisplayRotation(degrees: displayRotationDegrees)
+        return ids
+    }
+
+    /// Stores and forwards the display rotation pushed by the plugin on
+    /// every interface orientation change. Must run on the camera queue,
+    /// like every other coordinator call.
+    func setDisplayRotation(degrees: Int64) {
+        displayRotationDegrees = degrees
+        activeSession?.setDisplayRotation(degrees: degrees)
+    }
+
+    func startPreview() {
+        activeSession?.startPreview()
+    }
+
+    func startRecording(
+        outputDirectory: String?, videoBitrate: Int64?, maxDurationMs: Int64?,
+        audioEnabled: Bool?
+    ) {
+        activeSession?.startRecording(
+            outputDirectory: outputDirectory,
+            videoBitrate: videoBitrate,
+            maxDurationMs: maxDurationMs,
+            audioEnabled: audioEnabled
+        )
+    }
+
+    func pauseRecording() {
+        activeSession?.pauseRecording()
+    }
+
+    func resumeRecording() {
+        activeSession?.resumeRecording()
+    }
+
+    func stopRecording() {
+        activeSession?.stopRecording()
+    }
+
+    func stopPreview() {
+        activeSession?.stopPreview()
+    }
+
+    func takePicture(
+        cameraId: String?,
+        jpegQuality: Int64?,
+        completion: @escaping (Result<String, Error>) -> Void
+    ) {
+        guard let session = activeSession else {
+            completion(.failure(Self.noActiveSessionError()))
+            return
+        }
+        session.takePicture(
+            cameraId: cameraId, jpegQuality: jpegQuality, completion: completion
+        )
+    }
+
+    // MARK: - Camera Controls
+
+    func setTorch(
+        enabled: Bool, cameraId: String?,
+        completion: @escaping (Result<Void, Error>) -> Void
+    ) {
+        guard let session = activeSession else {
+            completion(.failure(Self.noActiveSessionError()))
+            return
+        }
+        session.setTorch(
+            enabled: enabled, cameraId: cameraId, completion: completion
+        )
+    }
+
+    func setZoom(
+        zoom: Double, cameraId: String?,
+        completion: @escaping (Result<Void, Error>) -> Void
+    ) {
+        guard let session = activeSession else {
+            completion(.failure(Self.noActiveSessionError()))
+            return
+        }
+        session.setZoom(
+            zoom: zoom, cameraId: cameraId, completion: completion
+        )
+    }
+
+    func setFocusPoint(
+        x: Double?, y: Double?, cameraId: String?,
+        completion: @escaping (Result<Void, Error>) -> Void
+    ) {
+        guard let session = activeSession else {
+            completion(.failure(Self.noActiveSessionError()))
+            return
+        }
+        session.setFocusPoint(
+            x: x, y: y, cameraId: cameraId, completion: completion
+        )
+    }
+
+    func setExposurePoint(
+        x: Double?, y: Double?, cameraId: String?,
+        completion: @escaping (Result<Void, Error>) -> Void
+    ) {
+        guard let session = activeSession else {
+            completion(.failure(Self.noActiveSessionError()))
+            return
+        }
+        session.setExposurePoint(
+            x: x, y: y, cameraId: cameraId, completion: completion
+        )
+    }
+
+    private static func noActiveSessionError() -> NSError {
+        NSError(domain: "DuetMedia", code: -1,
+                userInfo: [NSLocalizedDescriptionKey: "No active session"])
+    }
+
+    func startAutoCapture(config: ApiAutoCaptureConfig) {
+        activeSession?.startAutoCapture(config: config)
+    }
+
+    func stopAutoCapture() {
+        activeSession?.stopAutoCapture()
+    }
+
+    func startFrameAnalysis(config: ApiFrameAnalysisConfig) {
+        activeSession?.startFrameAnalysis(config: config, flutterApi: flutterApi)
+    }
+
+    func stopFrameAnalysis() {
+        activeSession?.stopFrameAnalysis()
+    }
+
+    func startStreaming(config: ApiStreamConfig) {
+        activeSession?.startStreaming(config: config)
+    }
+
+    func stopStreaming() {
+        activeSession?.stopStreaming()
+    }
+
+    func dispose() {
+        disposeInternal()
+    }
+
+    // MARK: - Private
+
+    private func disposeInternal() {
+        activeSession?.releaseSession()
+        activeSession = nil
+
+        if let id = primaryTextureId {
+            textureRegistry.unregisterTexture(id)
+        }
+        if let id = secondaryTextureId {
+            textureRegistry.unregisterTexture(id)
+        }
+
+        primaryTexture = nil
+        secondaryTexture = nil
+        primaryTextureId = nil
+        secondaryTextureId = nil
+    }
+
+    private func initializeSingleCamera(cameraId: String, width: Int, height: Int) throws -> ApiTextureIds {
+        let texture = FlutterCameraTexture()
+        let textureId = textureRegistry.register(texture)
+
+        primaryTexture = texture
+        primaryTextureId = textureId
+
+        let session = SingleCameraSession(
+            cameraId: cameraId,
+            cameraTexture: texture,
+            textureId: textureId,
+            textureRegistry: textureRegistry,
+            flutterApi: flutterApi,
+            width: width,
+            height: height
+        )
+        activeSession = session
+
+        return ApiTextureIds(
+            primary: textureId,
+            primaryWidth: Int64(width),
+            primaryHeight: Int64(height)
+        )
+    }
+
+    private func initializeDualCamera(
+        frontCameraId: String,
+        backCameraId: String,
+        width: Int,
+        height: Int,
+        secondaryWidth: Int,
+        secondaryHeight: Int
+    ) throws -> ApiTextureIds {
+        guard AVCaptureMultiCamSession.isMultiCamSupported else {
+            throw NSError(domain: "DuetMedia", code: -1,
+                          userInfo: [NSLocalizedDescriptionKey: "Multi-cam not supported on this device"])
+        }
+
+        let backTex = FlutterCameraTexture()
+        let backTexId = textureRegistry.register(backTex)
+
+        let frontTex = FlutterCameraTexture()
+        let frontTexId = textureRegistry.register(frontTex)
+
+        primaryTexture = backTex
+        primaryTextureId = backTexId
+        secondaryTexture = frontTex
+        secondaryTextureId = frontTexId
+
+        let session = DualCameraSession(
+            frontCameraId: frontCameraId,
+            backCameraId: backCameraId,
+            frontTexture: frontTex,
+            backTexture: backTex,
+            frontTextureId: frontTexId,
+            backTextureId: backTexId,
+            textureRegistry: textureRegistry,
+            flutterApi: flutterApi,
+            width: width,
+            height: height
+        )
+        activeSession = session
+
+        return ApiTextureIds(
+            primary: backTexId,
+            secondary: frontTexId,
+            primaryWidth: Int64(width),
+            primaryHeight: Int64(height),
+            secondaryWidth: Int64(secondaryWidth),
+            secondaryHeight: Int64(secondaryHeight)
+        )
+    }
+
+    private func resolveResolution(
+        _ config: ApiResolutionConfig?,
+        defaultPreset: ApiResolutionPreset = .fhd1080
+    ) -> (width: Int, height: Int) {
+        let preset = config?.preset ?? defaultPreset
+
+        switch preset {
+        case .uhd2160:
+            return (3840, 2160)
+        case .fhd1080:
+            return (1920, 1080)
+        case .hd720:
+            return (1280, 720)
+        case .sd480:
+            return (854, 480)
+        }
+    }
+}

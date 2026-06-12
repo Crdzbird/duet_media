@@ -1,0 +1,25 @@
+name: duet_media_platform_interface
+description: >-
+  A common platform interface for the duet_media plugin, defining the
+  contract for dual-camera capture, on-device detection, and frame streaming
+  that platform implementations must fulfil.
+version: 0.1.0+1
+homepage: https://github.com/Crdzbird/duet_media
+repository: https://github.com/Crdzbird/duet_media
+# TODO(publish): remove `publish_to: none` when ready to publish to pub.dev.
+publish_to: none
+
+environment:
+  sdk: ^3.11.0
+
+dependencies:
+  equatable: ^2.0.7
+  flutter:
+    sdk: flutter
+  plugin_platform_interface: ^2.1.8
+
+dev_dependencies:
+  flutter_test:
+    sdk: flutter
+  pigeon: ^22.7.4
+  very_good_analysis: ^10.2.0

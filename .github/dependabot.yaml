@@ -1,0 +1,27 @@
+version: 2
+enable-beta-ecosystems: true
+updates:
+  - package-ecosystem: "github-actions"
+    directory: "/"
+    schedule:
+      interval: "daily"
+  - package-ecosystem: "pub"
+    directory: "/duet_media"
+    schedule:
+      interval: "daily"
+  - package-ecosystem: "pub"
+    directory: "/duet_media/example"
+    schedule:
+      interval: "daily"
+  - package-ecosystem: "pub"
+    directory: "/duet_media_platform_interface"
+    schedule:
+      interval: "daily"
+  - package-ecosystem: "pub"
+    directory: "/duet_media_android"
+    schedule:
+      interval: "daily"
+  - package-ecosystem: "pub"
+    directory: "/duet_media_ios"
+    schedule:
+      interval: "daily"

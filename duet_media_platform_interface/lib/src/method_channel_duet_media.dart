@@ -1,0 +1,544 @@
+import 'dart:async';
+
+import 'package:duet_media_platform_interface/duet_media_platform_interface.dart';
+import 'package:flutter/foundation.dart' show debugPrint;
+import 'package:flutter/services.dart';
+
+/// Maps between public model types and Pigeon-generated API types.
+extension on DuetCameraMode {
+  ApiCameraMode toApi() => switch (this) {
+        SingleCameraMode(:final cameraId) => ApiCameraMode(
+            type: ApiCameraModeType.single,
+            cameraId: cameraId,
+          ),
+        DualCameraMode(:final frontCameraId, :final backCameraId) =>
+          ApiCameraMode(
+            type: ApiCameraModeType.dual,
+            frontCameraId: frontCameraId,
+            backCameraId: backCameraId,
+          ),
+      };
+}
+
+extension on DuetResolutionConfig {
+  ApiResolutionConfig toApi() => ApiResolutionConfig(
+        preset: ApiResolutionPreset.values.byName(preset.name),
+        fps: fps,
+      );
+}
+
+extension on DuetPhotoCaptureConfig {
+  ApiAutoCaptureConfig toApi() => switch (this) {
+        TimedPhotoCapture(:final interval) => ApiAutoCaptureConfig(
+            type: ApiAutoCaptureType.timed,
+            intervalMs: interval.inMilliseconds,
+          ),
+        FrameIntervalPhotoCapture(:final frameCount) => ApiAutoCaptureConfig(
+            type: ApiAutoCaptureType.frameInterval,
+            frameCount: frameCount,
+          ),
+      };
+}
+
+extension on ApiDeviceCapabilities {
+  DuetDeviceCapabilities toModel() => DuetDeviceCapabilities(
+        supportsDualCamera: supportsDualCamera,
+        maxSingleResolution:
+            DuetResolutionPreset.values.byName(maxSingleResolution.name),
+        maxDualResolution: maxDualResolution != null
+            ? DuetResolutionPreset.values.byName(maxDualResolution!.name)
+            : null,
+        cameras: cameras.map((c) => c.toModel()).toList(),
+      );
+}
+
+extension on ApiCameraDescription {
+  DuetCameraDescription toModel() => DuetCameraDescription(
+        id: id,
+        lensDirection: DuetLensDirection.values.byName(lensDirection.name),
+        sensorOrientation: sensorOrientation,
+      );
+}
+
+extension on ApiTextureIds {
+  DuetTextureIds toModel() => DuetTextureIds(
+        primary: primary,
+        secondary: secondary,
+        primaryOrientation: primaryOrientation ?? 0,
+        secondaryOrientation: secondaryOrientation ?? 0,
+        primaryWidth: primaryWidth ?? 1920,
+        primaryHeight: primaryHeight ?? 1080,
+        secondaryWidth: secondaryWidth ?? 1920,
+        secondaryHeight: secondaryHeight ?? 1080,
+      );
+}
+
+extension on ApiCaptureEvent {
+  /// Maps a native event to its model, or null when the event type is
+  /// unknown (logged and dropped — a newer native may emit event types an
+  /// older Dart layer has no use for, and surfacing them as errors would
+  /// be noise). Events of a known type that arrive without their required
+  /// fields map to a [CaptureError] with [DuetErrorCode.malformedEvent]
+  /// instead of throwing inside the platform-channel handler.
+  DuetCaptureEvent? toModel() {
+    CaptureError malformed() => CaptureError(
+          message: 'Malformed $type event from native '
+              '(filePath: $filePath, cameraId: $cameraId, '
+              'stateName: $stateName)',
+          code: DuetErrorCode.malformedEvent,
+          cameraId: cameraId,
+        );
+    switch (type) {
+      case 'videoFileReady':
+        final filePath = this.filePath;
+        final cameraId = this.cameraId;
+        if (filePath == null || cameraId == null) return malformed();
+        return VideoFileReady(filePath: filePath, cameraId: cameraId);
+      case 'photoCaptured':
+        final filePath = this.filePath;
+        final cameraId = this.cameraId;
+        if (filePath == null || cameraId == null) return malformed();
+        return PhotoCaptured(filePath: filePath, cameraId: cameraId);
+      case 'stateChanged':
+        final stateName = this.stateName;
+        if (stateName == null) return malformed();
+        return StateChanged(stateName: stateName);
+      case 'error':
+        return CaptureError(
+          message: message ?? 'Unknown error',
+          code: code,
+          cameraId: cameraId,
+        );
+      default:
+        debugPrint('duet_media: dropping unknown capture event "$type"');
+        return null;
+    }
+  }
+}
+
+/// An implementation of [DuetMediaPlatform] that uses Pigeon-generated
+/// type-safe bindings.
+class MethodChannelDuetMedia extends DuetMediaPlatform {
+  /// Creates a [MethodChannelDuetMedia].
+  ///
+  /// The [messageChannelSuffix] must match the suffix used on the native
+  /// side (e.g. `"android"` or `"ios"`) so that both [DuetMediaHostApi]
+  /// (Dart → Native) and [DuetMediaFlutterApi] (Native → Dart) use the
+  /// same channel names.
+  MethodChannelDuetMedia({
+    DuetMediaHostApi? hostApi,
+    BinaryMessenger? binaryMessenger,
+    String messageChannelSuffix = '',
+  })  : _hostApi = hostApi ??
+            DuetMediaHostApi(
+              binaryMessenger: binaryMessenger,
+              messageChannelSuffix: messageChannelSuffix,
+            ),
+        _messageChannelSuffix = messageChannelSuffix;
+
+  final DuetMediaHostApi _hostApi;
+  final String _messageChannelSuffix;
+
+  // Broadcast controllers are created lazily and torn down in [dispose], so a
+  // dispose() -> initialize() cycle re-arms cleanly (a closed broadcast
+  // controller cannot be reused).
+  StreamController<DuetCaptureEvent>? _eventController;
+  StreamController<DuetAnalysisResult>? _analysisController;
+  StreamController<DuetStreamFrame>? _streamFrameController;
+  StreamController<int>? _rotationController;
+  StreamController<DuetRecordingState>? _stateController;
+  DuetRecordingState _state = const DuetUninitialized();
+  bool _flutterApiSetUp = false;
+
+  StreamController<DuetCaptureEvent> get _events =>
+      _eventController ??= StreamController<DuetCaptureEvent>.broadcast();
+
+  StreamController<DuetAnalysisResult> get _analysis =>
+      _analysisController ??= StreamController<DuetAnalysisResult>.broadcast();
+
+  StreamController<DuetStreamFrame> get _streamFrames =>
+      _streamFrameController ??= StreamController<DuetStreamFrame>.broadcast();
+
+  StreamController<int> get _rotation =>
+      _rotationController ??= StreamController<int>.broadcast();
+
+  StreamController<DuetRecordingState> get _states => _stateController ??=
+      StreamController<DuetRecordingState>.broadcast();
+
+  /// Updates [_state] and notifies [stateStream] listeners — but only on
+  /// an actual change, so command successes that confirm the current
+  /// state stay silent.
+  void _setState(DuetRecordingState next) {
+    if (next == _state) return;
+    _state = next;
+    final controller = _stateController;
+    if (controller != null && !controller.isClosed) {
+      controller.add(next);
+    }
+  }
+
+  void _ensureFlutterApiSetUp() {
+    if (_flutterApiSetUp) return;
+    _flutterApiSetUp = true;
+    DuetMediaFlutterApi.setUp(
+      _DuetMediaFlutterApiHandler(this),
+      messageChannelSuffix: _messageChannelSuffix,
+    );
+  }
+
+  /// Maps a native state name to a [DuetRecordingState]. Tolerates both the
+  /// Android (`preview`/`idle`) and iOS (`previewing`/`initialized`)
+  /// vocabularies. Returns null for names that do not map to a lifecycle
+  /// state (e.g. `autoCapturing`), leaving the cached state unchanged.
+  static DuetRecordingState? _stateFromName(String name) => switch (name) {
+        'uninitialized' => const DuetUninitialized(),
+        'idle' || 'initialized' => const DuetInitialized(),
+        'preview' || 'previewing' => const DuetPreviewing(),
+        'recording' => const DuetRecording(),
+        'paused' => const DuetPaused(),
+        _ => null,
+      };
+
+  /// Applies a native capture event to [_state] (native is the source of
+  /// truth for the lifecycle) and forwards it to listeners.
+  void _handleCaptureEvent(DuetCaptureEvent event) {
+    switch (event) {
+      case StateChanged(:final stateName):
+        final mapped = _stateFromName(stateName);
+        if (mapped != null) _setState(mapped);
+      case CaptureError(:final message, :final code):
+        _setState(DuetError(message: message, code: code));
+      case VideoFileReady():
+      case PhotoCaptured():
+        break;
+    }
+    final controller = _eventController;
+    if (controller != null && !controller.isClosed) {
+      controller.add(event);
+    }
+  }
+
+  void _handleAnalysisResult(DuetAnalysisResult result) {
+    final controller = _analysisController;
+    if (controller != null && !controller.isClosed) {
+      controller.add(result);
+    }
+  }
+
+  void _handleStreamFrame(DuetStreamFrame frame) {
+    final controller = _streamFrameController;
+    if (controller != null && !controller.isClosed) {
+      controller.add(frame);
+    }
+  }
+
+  void _handleDeviceRotation(int degrees) {
+    final controller = _rotationController;
+    if (controller != null && !controller.isClosed) {
+      controller.add(degrees);
+    }
+  }
+
+  /// Runs a host-API command, transitioning to [DuetError] on a platform
+  /// failure (then rethrowing) or to [onSuccess] on success.
+  Future<void> _runCommand(
+    Future<void> Function() command, {
+    DuetRecordingState? onSuccess,
+  }) async {
+    try {
+      await command();
+      if (onSuccess != null) _setState(onSuccess);
+    } on PlatformException catch (e) {
+      _setState(
+        DuetError(message: e.message ?? 'Operation failed', code: e.code),
+      );
+      rethrow;
+    }
+  }
+
+  @override
+  DuetRecordingState get state => _state;
+
+  @override
+  Stream<DuetRecordingState> get stateStream {
+    _ensureFlutterApiSetUp();
+    return _states.stream;
+  }
+
+  @override
+  Stream<DuetCaptureEvent> get captureEventStream {
+    _ensureFlutterApiSetUp();
+    return _events.stream;
+  }
+
+  @override
+  @Deprecated('Use queryDeviceCapabilities instead')
+  Future<String?> getPlatformName() => _hostApi.getPlatformName();
+
+  @override
+  Future<DuetDeviceCapabilities> queryDeviceCapabilities() async {
+    final result = await _hostApi.queryDeviceCapabilities();
+    return result.toModel();
+  }
+
+  @override
+  Future<DuetTextureIds> initialize({
+    required DuetCameraMode mode,
+    DuetResolutionConfig? primaryResolution,
+    DuetResolutionConfig? secondaryResolution,
+  }) async {
+    _ensureFlutterApiSetUp();
+    try {
+      final result = await _hostApi.initialize(
+        mode.toApi(),
+        primaryResolution?.toApi(),
+        secondaryResolution?.toApi(),
+      );
+      _setState(const DuetInitialized());
+      return result.toModel();
+    } on PlatformException catch (e) {
+      _setState(
+        DuetError(message: e.message ?? 'initialize failed', code: e.code),
+      );
+      rethrow;
+    }
+  }
+
+  @override
+  Future<void> startPreview() =>
+      _runCommand(_hostApi.startPreview, onSuccess: const DuetPreviewing());
+
+  @override
+  Future<void> startRecording({
+    String? outputDirectory,
+    int? videoBitrate,
+    Duration? maxDuration,
+    bool audioEnabled = true,
+  }) =>
+      _runCommand(
+        () => _hostApi.startRecording(
+          outputDirectory,
+          videoBitrate,
+          maxDuration?.inMilliseconds,
+          audioEnabled,
+        ),
+        onSuccess: const DuetRecording(),
+      );
+
+  @override
+  Future<void> pauseRecording() =>
+      _runCommand(_hostApi.pauseRecording, onSuccess: const DuetPaused());
+
+  @override
+  Future<void> resumeRecording() =>
+      _runCommand(_hostApi.resumeRecording, onSuccess: const DuetRecording());
+
+  @override
+  Future<void> stopRecording() =>
+      _runCommand(_hostApi.stopRecording, onSuccess: const DuetPreviewing());
+
+  @override
+  Future<void> stopPreview() =>
+      _runCommand(_hostApi.stopPreview, onSuccess: const DuetInitialized());
+
+  @override
+  Future<void> dispose() async {
+    try {
+      await _hostApi.disposeCamera();
+    } finally {
+      _setState(const DuetUninitialized());
+      if (_flutterApiSetUp) {
+        DuetMediaFlutterApi.setUp(
+          null,
+          messageChannelSuffix: _messageChannelSuffix,
+        );
+        _flutterApiSetUp = false;
+      }
+      await _eventController?.close();
+      await _analysisController?.close();
+      await _streamFrameController?.close();
+      await _rotationController?.close();
+      await _stateController?.close();
+      _eventController = null;
+      _analysisController = null;
+      _streamFrameController = null;
+      _rotationController = null;
+      _stateController = null;
+    }
+  }
+
+  @override
+  Future<String> takePicture({String? cameraId, int? jpegQuality}) =>
+      _hostApi.takePicture(cameraId, jpegQuality);
+
+  @override
+  Future<void> startAutoCapture(DuetPhotoCaptureConfig config) =>
+      _hostApi.startAutoCapture(config.toApi());
+
+  @override
+  Future<void> stopAutoCapture() => _hostApi.stopAutoCapture();
+
+  @override
+  Future<void> startFrameAnalysis([
+    DuetFrameAnalysisConfig config = const DuetFrameAnalysisConfig(),
+  ]) async {
+    _ensureFlutterApiSetUp();
+    await _hostApi.startFrameAnalysis(config.toApi());
+  }
+
+  @override
+  Future<void> stopFrameAnalysis() async {
+    await _hostApi.stopFrameAnalysis();
+  }
+
+  @override
+  Future<void> startStreaming([
+    DuetStreamConfig config = const DuetStreamConfig(),
+  ]) async {
+    _ensureFlutterApiSetUp();
+    await _hostApi.startStreaming(config.toApi());
+  }
+
+  @override
+  Future<void> stopStreaming() => _hostApi.stopStreaming();
+
+  @override
+  Future<void> setTorch(bool enabled, {String? cameraId}) =>
+      _hostApi.setTorch(enabled, cameraId);
+
+  @override
+  Future<void> setZoom(double zoom, {String? cameraId}) =>
+      _hostApi.setZoom(zoom, cameraId);
+
+  @override
+  Future<void> setFocusPoint(Offset? point, {String? cameraId}) =>
+      _hostApi.setFocusPoint(point?.dx, point?.dy, cameraId);
+
+  @override
+  Future<void> setExposurePoint(Offset? point, {String? cameraId}) =>
+      _hostApi.setExposurePoint(point?.dx, point?.dy, cameraId);
+
+  @override
+  Stream<DuetStreamFrame> get streamFrameStream {
+    _ensureFlutterApiSetUp();
+    return _streamFrames.stream;
+  }
+
+  @override
+  Stream<int> get deviceRotationStream {
+    _ensureFlutterApiSetUp();
+    return _rotation.stream;
+  }
+
+  @override
+  Stream<DuetAnalysisResult> get analysisStream {
+    _ensureFlutterApiSetUp();
+    return _analysis.stream;
+  }
+}
+
+extension on DuetFrameAnalysisConfig {
+  /// Maps to the Pigeon config. [DuetFrameAnalysisConfig.allowedObjects]
+  /// maps every entry — including [DuetDetectedObject.unknown], whose
+  /// classId (-1) matches no real detection — so `{unknown}` becomes
+  /// `[-1]` (accept nothing) rather than `[]` (accept everything).
+  ApiFrameAnalysisConfig toApi() => ApiFrameAnalysisConfig(
+        skipFrames: skipFrames,
+        enableHumanDetection: enableHumanDetection,
+        motionThreshold: motionThreshold,
+        motionDeadZone: motionDeadZone,
+        modelPath: modelPath,
+        detectionThreshold: detectionThreshold,
+        actions: actions.toApi(),
+        debounceMs: debounce.inMilliseconds,
+        stream: stream.toApi(),
+        camera: ApiDetectionCamera.values.byName(camera.name),
+        allowedClassIds: allowedObjects.map((o) => o.classId).toList(),
+        consecutiveHits: consecutiveHits,
+        lowLightThreshold: lowLightThreshold,
+      );
+}
+
+extension on DuetStreamConfig {
+  ApiStreamConfig toApi() => ApiStreamConfig(
+        fps: fps,
+        jpegQuality: jpegQuality,
+        maxWidth: maxWidth,
+        durationMs: duration?.inMilliseconds,
+        camera: ApiDetectionCamera.values.byName(camera.name),
+      );
+}
+
+extension on DuetDetectionActions {
+  ApiDetectionActionConfig toApi() => ApiDetectionActionConfig(
+        takePhoto: takePhoto,
+        startRecording: startRecording,
+        startStreaming: startStreaming,
+        photoOutputDirectory: photoOutputDirectory,
+        videoOutputDirectory: videoOutputDirectory,
+        recordingDurationMs: recordingDuration?.inMilliseconds,
+        photoJpegQuality: photoJpegQuality,
+        photoIntervalMs: photoInterval?.inMilliseconds,
+        maxRecordingDurationMs: maxRecordingDuration?.inMilliseconds,
+        videoBitrate: videoBitrate,
+      );
+}
+
+extension on ApiAnalysisResult {
+  DuetAnalysisResult toModel() => DuetAnalysisResult(
+        motionDetected: motionDetected,
+        changePercentage: changePercentage,
+        humanDetected: humanDetected,
+        humanConfidence: humanConfidence,
+        objectDetected: objectDetected,
+        objectType: DuetDetectedObject.fromClassId(objectClassId),
+        objectScore: objectScore,
+        lensDirection: lensDirection != null
+            ? DuetLensDirection.values.byName(lensDirection!.name)
+            : null,
+        cameraId: cameraId,
+        luminance: luminance,
+        isLowLight: lowLight ?? false,
+      );
+}
+
+extension on ApiStreamFrame {
+  DuetStreamFrame toModel() => DuetStreamFrame(
+        jpegBytes: jpegBytes,
+        width: width,
+        height: height,
+        rotationDegrees: rotationDegrees ?? 0,
+        cameraId: cameraId,
+        timestamp: timestampMs != null
+            ? DateTime.fromMillisecondsSinceEpoch(timestampMs!)
+            : null,
+      );
+}
+
+/// Receives events from the native side via Pigeon FlutterApi and forwards
+/// them to the owning [MethodChannelDuetMedia], which holds the (lazily
+/// (re)created) stream controllers and the authoritative session state.
+class _DuetMediaFlutterApiHandler implements DuetMediaFlutterApi {
+  _DuetMediaFlutterApiHandler(this._owner);
+
+  final MethodChannelDuetMedia _owner;
+
+  @override
+  void onCaptureEvent(ApiCaptureEvent event) {
+    final model = event.toModel();
+    // Unknown event types are logged and dropped in toModel().
+    if (model != null) _owner._handleCaptureEvent(model);
+  }
+
+  @override
+  void onAnalysisResult(ApiAnalysisResult result) =>
+      _owner._handleAnalysisResult(result.toModel());
+
+  @override
+  void onStreamFrame(ApiStreamFrame frame) =>
+      _owner._handleStreamFrame(frame.toModel());
+
+  @override
+  void onDeviceOrientationChanged(int displayRotationDegrees) =>
+      _owner._handleDeviceRotation(displayRotationDegrees);
+}

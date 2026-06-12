@@ -1,0 +1,113 @@
+package ni.devotion.duet_media
+
+import android.content.Context
+import android.hardware.camera2.CameraCharacteristics
+import android.hardware.camera2.CameraManager
+import android.os.Build
+import android.util.Size
+
+/**
+ * Queries Camera2 hardware capabilities and returns Pigeon-typed
+ * [ApiDeviceCapabilities].
+ */
+object DeviceCapabilityChecker {
+
+    /**
+     * Map a pixel count to the corresponding [ApiResolutionPreset].
+     */
+    private fun resolutionPreset(size: Size): ApiResolutionPreset {
+        val pixels = size.width.toLong() * size.height.toLong()
+        return when {
+            pixels >= 3840L * 2160L -> ApiResolutionPreset.UHD2160
+            pixels >= 1920L * 1080L -> ApiResolutionPreset.FHD1080
+            pixels >= 1280L * 720L -> ApiResolutionPreset.HD720
+            else -> ApiResolutionPreset.SD480
+        }
+    }
+
+    private fun lensDirection(facing: Int): ApiLensDirection = when (facing) {
+        CameraCharacteristics.LENS_FACING_BACK -> ApiLensDirection.BACK
+        CameraCharacteristics.LENS_FACING_FRONT -> ApiLensDirection.FRONT
+        CameraCharacteristics.LENS_FACING_EXTERNAL -> ApiLensDirection.EXTERNAL_
+        else -> ApiLensDirection.EXTERNAL_
+    }
+
+    /**
+     * Returns [ApiDeviceCapabilities] describing all cameras and resolution limits.
+     */
+    fun queryCapabilities(context: Context): ApiDeviceCapabilities {
+        val cameraManager = context.getSystemService(Context.CAMERA_SERVICE) as CameraManager
+        val cameraIds = cameraManager.cameraIdList
+
+        val cameras = mutableListOf<ApiCameraDescription>()
+        var maxSingleSize = Size(640, 480)
+
+        for (id in cameraIds) {
+            val characteristics = cameraManager.getCameraCharacteristics(id)
+            val facing = characteristics.get(CameraCharacteristics.LENS_FACING) ?: continue
+            val orientation = characteristics.get(CameraCharacteristics.SENSOR_ORIENTATION) ?: 0
+
+            cameras.add(
+                ApiCameraDescription(
+                    id = id,
+                    lensDirection = lensDirection(facing),
+                    sensorOrientation = orientation.toLong(),
+                )
+            )
+
+            // Determine max output size for this camera
+            val configMap = characteristics.get(
+                CameraCharacteristics.SCALER_STREAM_CONFIGURATION_MAP
+            )
+            if (configMap != null) {
+                val outputSizes = configMap.getOutputSizes(android.graphics.ImageFormat.JPEG)
+                if (outputSizes != null) {
+                    for (size in outputSizes) {
+                        if (size.width.toLong() * size.height.toLong() >
+                            maxSingleSize.width.toLong() * maxSingleSize.height.toLong()
+                        ) {
+                            maxSingleSize = size
+                        }
+                    }
+                }
+            }
+        }
+
+        // Check concurrent / dual-camera support (API 30+)
+        var supportsDualCamera = false
+        var maxDualResolution: ApiResolutionPreset? = null
+
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
+            try {
+                val concurrentSets = cameraManager.concurrentCameraIds
+                for (set in concurrentSets) {
+                    if (set.size >= 2) {
+                        var hasFront = false
+                        var hasBack = false
+                        for (id in set) {
+                            val chars = cameraManager.getCameraCharacteristics(id)
+                            when (chars.get(CameraCharacteristics.LENS_FACING)) {
+                                CameraCharacteristics.LENS_FACING_FRONT -> hasFront = true
+                                CameraCharacteristics.LENS_FACING_BACK -> hasBack = true
+                            }
+                        }
+                        if (hasFront && hasBack) {
+                            supportsDualCamera = true
+                            maxDualResolution = ApiResolutionPreset.HD720
+                            break
+                        }
+                    }
+                }
+            } catch (_: Exception) {
+                // concurrentCameraIds may throw on some devices
+            }
+        }
+
+        return ApiDeviceCapabilities(
+            supportsDualCamera = supportsDualCamera,
+            maxSingleResolution = resolutionPreset(maxSingleSize),
+            maxDualResolution = maxDualResolution,
+            cameras = cameras,
+        )
+    }
+}
