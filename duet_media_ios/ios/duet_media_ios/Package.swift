@@ -15,7 +15,7 @@ let package = Package(
     targets: [
         .target(
             name: "duet_media_ios",
-            dependencies: [],
+            dependencies: ["duet_media_native"],
             resources: [
                 // TODO: If your plugin requires a privacy manifest
                 // (e.g. if it uses any required reason APIs), update the PrivacyInfo.xcprivacy file
@@ -28,6 +28,27 @@ let package = Package(
                 // the following instructions to add them:
                 // https://developer.apple.com/documentation/xcode/bundling-resources-with-a-swift-package
             ]
-        )
-    ]
+        ),
+        // Embedded C/C++ detection bridge (motion / human / TFLite object
+        // detection), exposed to Swift as the `duet_media_native` module via
+        // include/module.modulemap.
+        //
+        // NOTE: the canonical build is CocoaPods (duet_media_ios.podspec),
+        // which compiles object_detector.cpp against the TensorFlowLiteC pod
+        // with GUARD_NEST_TFLITE=1. SwiftPM cannot express that binary pod
+        // dependency, so this target excludes object_detector.cpp and builds
+        // without the define — bridge.cpp then degrades gracefully
+        // (detector_load_model reports "TFLite is not linked"). The example
+        // app pins CocoaPods via `enable-swift-package-manager: false`.
+        .target(
+            name: "duet_media_native",
+            exclude: [
+                "object_detector.cpp"
+            ],
+            cxxSettings: [
+                .headerSearchPath("include/duet_media_native")
+            ]
+        ),
+    ],
+    cxxLanguageStandard: .cxx17
 )

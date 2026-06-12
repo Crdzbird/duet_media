@@ -1,0 +1,10 @@
+// Exposes the embedded C detection bridge as the `duet_media_native` Clang
+// module so FrameAnalyzer.swift can `import duet_media_native` under BOTH
+// build systems:
+//   - SwiftPM finds this file automatically (custom module map convention:
+//     Sources/<target>/include/module.modulemap).
+//   - CocoaPods finds it via SWIFT_INCLUDE_PATHS in duet_media_ios.podspec.
+module duet_media_native {
+    umbrella header "duet_media_native/duet_media_native.h"
+    export *
+}

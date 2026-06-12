@@ -3,10 +3,10 @@ package ni.devotion.duet_media
 import android.os.Handler
 import android.os.Looper
 import android.os.SystemClock
-import ni.devotion.guard_nest_native.NativeDetector
 
 /**
- * Delegates frame analysis to the guard_nest_native C++ library via JNI.
+ * Delegates frame analysis to the plugin's embedded C++ detection library
+ * (duet_media_native) via JNI.
  *
  * Runs motion detection on every analyzed frame and, when a TFLite model is
  * configured, object detection too. When an object is detected above the

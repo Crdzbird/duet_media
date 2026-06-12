@@ -30,8 +30,9 @@ dev_dependencies:
 
 flutter:
   uses-material-design: true
-  # duet_media_ios imports the guard_nest_native module, which is provided by
-  # CocoaPods (no Package.swift). Mixed SPM+CocoaPods builds cannot resolve
-  # that cross-build-system module, so force CocoaPods for everything.
+  # duet_media_ios embeds its C/C++ detection bridge and links the
+  # TensorFlowLiteC binary pod, which SwiftPM cannot express -- under SPM the
+  # plugin would build without TFLite object detection. Force CocoaPods so
+  # the full pipeline (duet_media_ios.podspec) is what gets built.
   config:
     enable-swift-package-manager: false
