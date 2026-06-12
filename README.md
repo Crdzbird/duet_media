@@ -290,14 +290,10 @@ Always check `queryDeviceCapabilities().supportsDualCamera` before using `DualCa
 [very_good_analysis_badge]: https://img.shields.io/badge/style-very_good_analysis-B22C89.svg
 [very_good_analysis_link]: https://pub.dev/packages/very_good_analysis
 
-## Native detector dependency
+## Native detection bridge
 
-The platform implementations delegate motion/object detection to a native
-C library over a stable ABI (`detector_create/destroy/reset`,
-`detector_load_model`, `detector_last_error`, `detect_motion`,
-`detect_motion_bgra`, `detect_human`, `detect_objects_yuv`,
-`detect_objects_bgra`). The pubspecs currently resolve it as a **sibling
-checkout** named `guard_nest_native` next to this repository
-(`../guard_nest_native` relative to the repo root). Clone or symlink your
-detector library implementation there until it is published as a hosted
-dependency.
+The frame-analysis C++ (motion, human heuristic, TFLite object detection)
+is embedded in the platform packages and compiled automatically by the
+plugin's own build — CMake/NDK on Android, the CocoaPods target (with a
+`TensorFlowLiteC` dependency) on iOS. Adding `duet_media` as a dependency
+is the entire setup; there is nothing native to install or configure.

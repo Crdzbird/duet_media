@@ -36,14 +36,18 @@ android {
 
     defaultConfig {
         minSdkVersion 21
+        // JNI surface (NativeDetector + RegisterNatives) must survive the
+        // consuming app's R8 pass — see consumer-rules.pro.
+        consumerProguardFiles 'consumer-rules.pro'
+    }
+
+    externalNativeBuild {
+        cmake {
+            path 'CMakeLists.txt'
+        }
     }
 
     dependencies {
-        // guard_nest_native provides NativeDetector for motion/human
-        // detection via C++ JNI. Both plugins are loaded in the same
-        // app process, so compileOnly avoids duplicate packaging.
-        compileOnly project(':guard_nest_native')
-
         testImplementation 'org.jetbrains.kotlin:kotlin-test'
         testImplementation 'org.mockito:mockito-core:5.0.0'
     }

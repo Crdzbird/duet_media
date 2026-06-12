@@ -1,8 +1,8 @@
 import CoreVideo
 import Foundation
-import guard_nest_native
+import duet_media_native
 
-/// Delegates frame analysis to the guard_nest_native C++ library.
+/// Delegates frame analysis to the embedded duet_media_native C++ bridge.
 ///
 /// Runs motion detection on every analyzed frame and, when a TFLite model is
 /// configured, object detection too — feeding the full-color BGRA frame

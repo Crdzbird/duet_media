@@ -6,7 +6,6 @@ on:
     branches: [main]
 
 jobs:
-  # Pure-Dart packages analyze/test without the native detector dependency.
   platform_interface:
     runs-on: ubuntu-latest
     defaults:
@@ -22,23 +21,46 @@ jobs:
       - run: flutter analyze
       - run: flutter test
 
-  # The platform implementations depend on the native detector library
-  # (expected as a sibling checkout named `guard_nest_native` — see README),
-  # so full builds run only when that dependency is available. Until the
-  # detector library is published, this job validates what it can.
   facade:
     runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: duet_media
     steps:
       - uses: actions/checkout@v4
       - uses: subosito/flutter-action@v2
         with:
           channel: stable
-      - name: pub get (tolerated failure until detector dependency is published)
-        working-directory: duet_media
-        run: flutter pub get || echo "::warning::native detector dependency unavailable — skipping facade analyze/test"
-      - name: analyze + test when resolvable
-        working-directory: duet_media
-        run: |
-          if [ -f .dart_tool/package_config.json ]; then
-            flutter analyze && flutter test
-          fi
+      - run: flutter pub get
+      - run: flutter analyze
+      - run: flutter test
+
+  android_build:
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: duet_media/example
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+      - uses: subosito/flutter-action@v2
+        with:
+          channel: stable
+      - run: flutter pub get
+      - run: flutter build apk --debug --target-platform android-arm64
+
+  ios_build:
+    runs-on: macos-latest
+    defaults:
+      run:
+        working-directory: duet_media/example
+    steps:
+      - uses: actions/checkout@v4
+      - uses: subosito/flutter-action@v2
+        with:
+          channel: stable
+      - run: flutter pub get
+      - run: flutter build ios --debug --no-codesign

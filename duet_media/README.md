@@ -246,7 +246,7 @@ duet_media_ios/                # Swift/AVFoundation implementation
 ```
 
 Native detection (motion + TFLite inference) is implemented in C++ in the
-`guard_nest_native` package and shared by both platform implementations.
+platform packages themselves and compiled by the standard plugin build.
 
 [license_badge]: https://img.shields.io/badge/license-MIT-blue.svg
 [license_link]: https://opensource.org/licenses/MIT
