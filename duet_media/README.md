@@ -1,0 +1,254 @@
+# duet_media
+
+[![style: very good analysis][very_good_analysis_badge]][very_good_analysis_link]
+[![License: MIT][license_badge]][license_link]
+
+Dual-camera capture for Flutter: simultaneous front+back preview, recording
+and photos, on-device TFLite person/object detection with configurable
+auto-actions, JPEG frame streaming, and low-light reporting.
+
+This is the app-facing package of the federated `duet_media` plugin.
+
+## Features
+
+- **Single-camera** video capture (default) on all devices
+- **Dual-camera** simultaneous front + back capture (opt-in, device-dependent)
+- **Live preview** via Flutter `Texture` widgets (zero-copy GPU rendering)
+- **Recording** with pause/resume, bitrate and max-duration caps, optional audio
+- **Photos** on demand or automatic timed/frame-interval capture, configurable JPEG quality
+- **On-device detection** (motion + optional TFLite object detection) running
+  entirely in native code — no pixel data crosses the platform channel
+- **Detection auto-actions**: any combination of take-photo, record-video, and
+  stream-frames, targeting the camera that detected
+- **JPEG frame streaming** (manual or detection-triggered), frames tagged with
+  their source camera — ready for `Image.memory` or upload
+- **Camera controls**: torch, zoom, tap-to-focus, exposure point
+- **Low-light reporting** with configurable luminance threshold
+- Type-safe Pigeon bindings (no raw MethodChannel serialization)
+
+## Platform support
+
+| Feature | Android | iOS |
+|---|---|---|
+| Single camera | API 24+ | iOS 15+ |
+| Dual camera | API 30+ (device must support `getConcurrentCameraIds()`) | iOS 15+ (`AVCaptureMultiCamSession.isMultiCamSupported`, A12 Bionic+ — iPhone XS/XR and newer) |
+| Default dual resolution | 720p @ 30fps | 1080p @ 30fps |
+| TFLite detection | Yes (XNNPACK-accelerated) | Yes (XNNPACK-accelerated) |
+
+Always check `queryDeviceCapabilities().supportsDualCamera` before using
+`DualCameraMode` — the plugin throws a `PlatformException` with code
+`DUAL_CAMERA_NOT_SUPPORTED` if the device cannot handle it.
+
+## Setup
+
+### Android
+
+Add permissions to your `AndroidManifest.xml`:
+
+```xml
+<uses-permission android:name="android.permission.CAMERA" />
+<uses-permission android:name="android.permission.RECORD_AUDIO" />
+```
+
+### iOS
+
+Add usage descriptions to your `Info.plist`:
+
+```xml
+<key>NSCameraUsageDescription</key>
+<string>Camera access is required for video capture.</string>
+<key>NSMicrophoneUsageDescription</key>
+<string>Microphone access is required for audio recording.</string>
+```
+
+## Quick start
+
+```dart
+import 'package:duet_media/duet_media.dart';
+
+final media = DuetMedia();
+
+// 1. Discover cameras and dual-camera support.
+final caps = await media.queryDeviceCapabilities();
+final back = caps.cameras.firstWhere(
+  (c) => c.lensDirection == DuetLensDirection.back,
+);
+
+// 2. Initialize (single camera here; see below for dual).
+final textures = await media.initialize(
+  mode: SingleCameraMode(cameraId: back.id),
+);
+
+// 3. Start preview and render the texture.
+await media.startPreview();
+// Texture(textureId: textures.primary) in your widget tree
+```
+
+### Dual camera
+
+```dart
+if (caps.supportsDualCamera) {
+  final front = caps.cameras
+      .firstWhere((c) => c.lensDirection == DuetLensDirection.front);
+  final textures = await media.initialize(
+    mode: DualCameraMode(frontCameraId: front.id, backCameraId: back.id),
+    primaryResolution:
+        const DuetResolutionConfig(preset: DuetResolutionPreset.hd720),
+    secondaryResolution:
+        const DuetResolutionConfig(preset: DuetResolutionPreset.hd720),
+  );
+  await media.startPreview();
+  // textures.primary (back) and textures.secondary (front)
+}
+```
+
+### Recording and photos
+
+```dart
+await media.startRecording(
+  videoBitrate: 8_000_000,            // optional, bits/second
+  maxDuration: const Duration(minutes: 5), // optional auto-stop
+);
+await media.pauseRecording();
+await media.resumeRecording();
+await media.stopRecording(); // emits VideoFileReady on captureEventStream
+
+final photoPath = await media.takePicture(jpegQuality: 90);
+
+// Automatic capture: every 3 seconds, or every N frames.
+await media.startAutoCapture(
+  const TimedPhotoCapture(interval: Duration(seconds: 3)),
+);
+await media.stopAutoCapture();
+
+media.captureEventStream.listen((event) {
+  switch (event) {
+    case VideoFileReady(:final filePath):  // saved video
+    case PhotoCaptured(:final filePath):   // captured photo
+    case StateChanged(:final stateName):   // lifecycle
+    case CaptureError(:final message):     // errors
+  }
+});
+```
+
+### Detection with auto-actions
+
+Detection runs natively on the camera thread. Without a model it does
+motion-only analysis; point `modelPath` at a TFLite object-detection model
+(e.g. EfficientDet-Lite0) to enable object/person detection.
+
+```dart
+await media.startFrameAnalysis(
+  DuetFrameAnalysisConfig(
+    modelPath: modelFile.path,            // TFLite model on disk
+    detectionThreshold: 0.55,             // min confidence
+    camera: DuetDetectionCamera.both,     // back / front / both
+    allowedObjects: {DuetDetectedObject.person}, // class allowlist
+    consecutiveHits: 3,                   // debounce one-frame misfires
+    debounce: const Duration(seconds: 2), // min gap between triggers
+    actions: const DuetDetectionActions(
+      takePhoto: true,                    // photo of the detecting camera
+      startRecording: true,               // record on detection
+      recordingDuration: Duration(seconds: 10), // stop after last hit
+      startStreaming: true,               // stream JPEG frames
+    ),
+    stream: const DuetStreamConfig(duration: Duration(seconds: 5)),
+  ),
+);
+
+media.analysisStream.listen((r) {
+  if (r.objectDetected) {
+    print('${r.objectType.label} ${(r.objectScore * 100).round()}%');
+  } else if (r.isLowLight) {
+    print('Low light — detection unreliable (${r.luminance})');
+  }
+});
+
+await media.stopFrameAnalysis();
+```
+
+### Frame streaming
+
+Manual streaming is independent of detection and runs until stopped (or for
+a fixed `duration`):
+
+```dart
+await media.startStreaming(
+  const DuetStreamConfig(
+    camera: DuetDetectionCamera.both, // stream both cameras at once
+    fps: 5,
+    jpegQuality: 70,
+    maxWidth: 640,
+  ),
+);
+
+media.streamFrameStream.listen((frame) {
+  // frame.jpegBytes, frame.cameraId, frame.rotationDegrees
+  // ready for Image.memory(...) or upload to a backend
+});
+
+await media.stopStreaming();
+```
+
+### Camera controls
+
+```dart
+await media.setTorch(true);                 // torch on (back camera)
+await media.setZoom(2.0);                   // clamped to supported range
+await media.setFocusPoint(const Offset(0.5, 0.5)); // tap-to-focus (normalized)
+await media.setExposurePoint(const Offset(0.5, 0.3));
+await media.setFocusPoint(null);            // back to continuous AF
+```
+
+All controls accept an optional `cameraId` to target a camera in dual mode.
+
+### Orientation
+
+`DuetTextureIds` carries each camera's sensor orientation, and
+`deviceRotationStream` emits display-rotation changes. Keep previews upright
+with:
+
+```dart
+// back:  (sensorOrientation - displayRotation + 360) % 360
+// front: (sensorOrientation + displayRotation) % 360, then mirror
+RotatedBox(
+  quarterTurns: rotationDegrees ~/ 90,
+  child: Texture(textureId: textures.primary),
+);
+```
+
+### Lifecycle
+
+```dart
+await media.stopPreview();
+await media.dispose(); // release everything; initialize() to reuse
+```
+
+## Model asset setup
+
+The TFLite model is loaded from a **file path**, not a Flutter asset. Either
+bundle a model as an asset and copy it to disk once, or download it on first
+use (see the example app, which downloads
+[EfficientDet-Lite0](https://www.kaggle.com/models/tensorflow/efficientdet)
+— Apache-2.0, © The TensorFlow Authors — into the app-support directory).
+Any single-input object-detection model with the standard
+boxes/classes/scores/count output signature works.
+
+## Architecture
+
+Federated plugin with 4 packages:
+
+```
+duet_media/                    # Public facade (this package)
+duet_media_platform_interface/ # Abstract contract + Pigeon schema
+duet_media_android/            # Kotlin/Camera2 implementation
+duet_media_ios/                # Swift/AVFoundation implementation
+```
+
+Native detection (motion + TFLite inference) is implemented in C++ in the
+`guard_nest_native` package and shared by both platform implementations.
+
+[license_badge]: https://img.shields.io/badge/license-MIT-blue.svg
+[license_link]: https://opensource.org/licenses/MIT
+[very_good_analysis_badge]: https://img.shields.io/badge/style-very_good_analysis-B22C89.svg
+[very_good_analysis_link]: https://pub.dev/packages/very_good_analysis

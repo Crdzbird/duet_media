@@ -1,0 +1,411 @@
+package ni.devotion.duet_media
+
+import android.content.Context
+import android.hardware.camera2.CameraCharacteristics
+import android.hardware.camera2.CameraManager
+import android.os.Build
+import android.os.Handler
+import android.os.Looper
+import android.util.Size
+import io.flutter.view.TextureRegistry
+
+/**
+ * Central coordinator for camera sessions.
+ *
+ * Manages texture entries, delegates to [SingleCameraSession] or [DualCameraSession],
+ * and provides the bridge between the Flutter plugin and the Camera2 API.
+ *
+ * Events are sent back to Dart via the Pigeon-generated [DuetMediaFlutterApi].
+ */
+class CameraSessionManager(
+    private val textureRegistry: TextureRegistry,
+    private val applicationContext: Context,
+    val flutterApi: DuetMediaFlutterApi,
+) {
+    private var activeSession: CameraSession? = null
+    private var primarySurfaceProducer: TextureRegistry.SurfaceProducer? = null
+    private var secondarySurfaceProducer: TextureRegistry.SurfaceProducer? = null
+
+    // Current display rotation in degrees (0/90/180/270). Written by the
+    // plugin's display listener on the main thread and read by sessions on
+    // their camera threads at capture/record start time, so output is
+    // oriented for the rotation in effect when the capture begins.
+    @Volatile
+    var displayRotationDegrees: Int = 0
+
+    // -------------------------------------------------------------------------
+    // Public API called from DuetMediaPlugin
+    // -------------------------------------------------------------------------
+
+    fun queryDeviceCapabilities(): ApiDeviceCapabilities {
+        return DeviceCapabilityChecker.queryCapabilities(applicationContext)
+    }
+
+    /**
+     * Initialize a camera session using Pigeon types.
+     *
+     * @param mode Pigeon [ApiCameraMode] describing single/dual and camera IDs
+     * @param primaryResolution optional resolution config for the primary camera
+     * @param secondaryResolution optional resolution config for the secondary camera (dual only)
+     * @return [ApiTextureIds] containing the Flutter texture IDs
+     */
+    /**
+     * Creates texture entries on the current thread (must be main thread).
+     *
+     * Call this from the main thread before dispatching [initializeSession]
+     * to a background thread.
+     */
+    fun createTextures(isDual: Boolean) {
+        dispose()
+        primarySurfaceProducer = textureRegistry.createSurfaceProducer()
+        if (isDual) {
+            secondarySurfaceProducer = textureRegistry.createSurfaceProducer()
+        }
+    }
+
+    /**
+     * Sets up the camera session. Safe to call from a background thread
+     * after [createTextures] has been called on the main thread.
+     */
+    fun initializeSession(
+        mode: ApiCameraMode,
+        primaryResolution: ApiResolutionConfig?,
+        secondaryResolution: ApiResolutionConfig?,
+    ): ApiTextureIds {
+        return if (mode.type == ApiCameraModeType.DUAL) {
+            initializeDualSession(mode, primaryResolution, secondaryResolution)
+        } else {
+            initializeSingleSession(
+                mode,
+                resolutionFromPreset(primaryResolution?.preset ?: ApiResolutionPreset.FHD1080),
+            )
+        }
+    }
+
+    fun startPreview() {
+        activeSession?.startPreview()
+    }
+
+    fun startRecording(
+        outputDirectory: String?,
+        videoBitrate: Long?,
+        maxDurationMs: Long?,
+        audioEnabled: Boolean?,
+    ) {
+        activeSession?.startRecording(
+            outputDirectory, videoBitrate, maxDurationMs, audioEnabled,
+        )
+    }
+
+    fun pauseRecording() {
+        activeSession?.pauseRecording()
+    }
+
+    fun resumeRecording() {
+        activeSession?.resumeRecording()
+    }
+
+    fun stopRecording() {
+        activeSession?.stopRecording()
+    }
+
+    fun stopPreview() {
+        activeSession?.stopPreview()
+    }
+
+    fun takePicture(
+        cameraId: String?,
+        jpegQuality: Long?,
+        onResult: (Result<String>) -> Unit,
+    ) {
+        val session = activeSession
+        if (session == null) {
+            onResult(Result.failure(IllegalStateException("No active session")))
+            return
+        }
+        session.takePicture(cameraId, jpegQuality, onResult)
+    }
+
+    fun startAutoCapture(config: ApiAutoCaptureConfig) {
+        activeSession?.startAutoCapture(config)
+    }
+
+    fun stopAutoCapture() {
+        activeSession?.stopAutoCapture()
+    }
+
+    /**
+     * Starts frame analysis. [onReady] resolves once the session has
+     * configured (including the synchronous TFLite model load — see
+     * [CameraSession.startFrameAnalysis]); with no active session the call
+     * is the historical no-op and resolves success immediately.
+     */
+    fun startFrameAnalysis(config: ApiFrameAnalysisConfig, onReady: (Result<Unit>) -> Unit) {
+        val session = activeSession
+        if (session == null) {
+            onReady(Result.success(Unit))
+            return
+        }
+        session.startFrameAnalysis(config, flutterApi, onReady)
+    }
+
+    fun stopFrameAnalysis() {
+        activeSession?.stopFrameAnalysis()
+    }
+
+    fun startStreaming(config: ApiStreamConfig) {
+        activeSession?.startStreaming(config)
+    }
+
+    fun stopStreaming() {
+        activeSession?.stopStreaming()
+    }
+
+    // -------------------------------------------------------------------------
+    // Capture controls — forwarded to the active session, which dispatches
+    // through its camera-handler confinement. Callbacks may be invoked from
+    // the camera thread; the plugin hops back to main before Pigeon.
+    // -------------------------------------------------------------------------
+
+    fun setTorch(enabled: Boolean, cameraId: String?, onResult: (Result<Unit>) -> Unit) {
+        withSession(onResult) { it.setTorch(enabled, cameraId, onResult) }
+    }
+
+    fun setZoom(zoom: Double, cameraId: String?, onResult: (Result<Unit>) -> Unit) {
+        withSession(onResult) { it.setZoom(zoom, cameraId, onResult) }
+    }
+
+    fun setFocusPoint(
+        x: Double?,
+        y: Double?,
+        cameraId: String?,
+        onResult: (Result<Unit>) -> Unit,
+    ) {
+        withSession(onResult) { it.setFocusPoint(x, y, cameraId, onResult) }
+    }
+
+    fun setExposurePoint(
+        x: Double?,
+        y: Double?,
+        cameraId: String?,
+        onResult: (Result<Unit>) -> Unit,
+    ) {
+        withSession(onResult) { it.setExposurePoint(x, y, cameraId, onResult) }
+    }
+
+    /** Runs [block] with the active session, or fails [onResult] without one. */
+    private inline fun withSession(
+        onResult: (Result<Unit>) -> Unit,
+        block: (CameraSession) -> Unit,
+    ) {
+        val session = activeSession
+        if (session == null) {
+            onResult(
+                Result.failure(
+                    FlutterError("no_session", "No active camera session"),
+                ),
+            )
+            return
+        }
+        block(session)
+    }
+
+    fun dispose() {
+        activeSession?.release()
+        activeSession = null
+        primarySurfaceProducer?.release()
+        primarySurfaceProducer = null
+        secondarySurfaceProducer?.release()
+        secondarySurfaceProducer = null
+    }
+
+    // -------------------------------------------------------------------------
+    // Event helpers — used by camera sessions to send events to Dart
+    // -------------------------------------------------------------------------
+
+    private val mainHandler = Handler(Looper.getMainLooper())
+
+    fun sendCaptureEvent(event: ApiCaptureEvent) {
+        mainHandler.post { flutterApi.onCaptureEvent(event) {} }
+    }
+
+    fun sendStateChanged(state: String) {
+        sendCaptureEvent(ApiCaptureEvent(type = "stateChanged", stateName = state))
+    }
+
+    fun sendError(code: String, message: String, cameraId: String? = null) {
+        sendCaptureEvent(
+            ApiCaptureEvent(
+                type = "error",
+                code = code,
+                message = message,
+                cameraId = cameraId,
+            )
+        )
+    }
+
+    fun sendVideoFileReady(filePath: String, cameraId: String) {
+        sendCaptureEvent(
+            ApiCaptureEvent(
+                type = "videoFileReady",
+                filePath = filePath,
+                cameraId = cameraId,
+            )
+        )
+    }
+
+    fun sendPhotoCaptured(filePath: String, cameraId: String) {
+        sendCaptureEvent(
+            ApiCaptureEvent(
+                type = "photoCaptured",
+                filePath = filePath,
+                cameraId = cameraId,
+            )
+        )
+    }
+
+    // -------------------------------------------------------------------------
+    // Private helpers
+    // -------------------------------------------------------------------------
+
+    private fun initializeSingleSession(
+        mode: ApiCameraMode,
+        resolution: Size,
+    ): ApiTextureIds {
+        val cameraManager =
+            applicationContext.getSystemService(Context.CAMERA_SERVICE) as CameraManager
+
+        // Use cameraId from mode if provided, otherwise default to back camera
+        val cameraId = mode.cameraId
+            ?: findCameraId(cameraManager, CameraCharacteristics.LENS_FACING_BACK)
+            ?: cameraManager.cameraIdList.firstOrNull()
+            ?: throw IllegalStateException("No cameras available")
+
+        val sensorOrientation = getSensorOrientation(cameraManager, cameraId)
+
+        val producer = primarySurfaceProducer!!
+        producer.setSize(resolution.width, resolution.height)
+
+        activeSession = SingleCameraSession(
+            context = applicationContext,
+            cameraId = cameraId,
+            surfaceProducer = producer,
+            resolution = resolution,
+            sessionManager = this,
+        )
+
+        return ApiTextureIds(
+            primary = producer.id(),
+            secondary = null,
+            primaryOrientation = sensorOrientation.toLong(),
+            primaryWidth = resolution.width.toLong(),
+            primaryHeight = resolution.height.toLong(),
+        )
+    }
+
+    private fun initializeDualSession(
+        mode: ApiCameraMode,
+        primaryResolution: ApiResolutionConfig?,
+        secondaryResolution: ApiResolutionConfig?,
+    ): ApiTextureIds {
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.R) {
+            throw UnsupportedOperationException("Dual camera requires API 30+")
+        }
+
+        // Concurrent camera streams are budgeted far tighter than
+        // single-camera ones: clamp BOTH dual streams to the capability
+        // checker's dual limit (HD720 if the checker reports nothing better),
+        // keeping a lower user-requested preset as-is. DualCameraSession may
+        // still step further down at session-configuration time when
+        // isSessionConfigurationSupported rejects the planned surfaces.
+        val maxDual = DeviceCapabilityChecker.queryCapabilities(applicationContext)
+            .maxDualResolution ?: ApiResolutionPreset.HD720
+        val primarySize = resolutionFromPreset(
+            minPreset(primaryResolution?.preset ?: ApiResolutionPreset.FHD1080, maxDual),
+        )
+        val secondarySize = resolutionFromPreset(
+            minPreset(secondaryResolution?.preset ?: ApiResolutionPreset.HD720, maxDual),
+        )
+
+        val cameraManager =
+            applicationContext.getSystemService(Context.CAMERA_SERVICE) as CameraManager
+
+        val backId = mode.backCameraId
+            ?: findCameraId(cameraManager, CameraCharacteristics.LENS_FACING_BACK)
+            ?: throw IllegalStateException("No back camera found")
+        val frontId = mode.frontCameraId
+            ?: findCameraId(cameraManager, CameraCharacteristics.LENS_FACING_FRONT)
+            ?: throw IllegalStateException("No front camera found")
+
+        val primaryProducer = primarySurfaceProducer!!
+        val secondaryProducer = secondarySurfaceProducer!!
+
+        primaryProducer.setSize(primarySize.width, primarySize.height)
+        secondaryProducer.setSize(secondarySize.width, secondarySize.height)
+
+        activeSession = DualCameraSession(
+            context = applicationContext,
+            primaryCameraId = backId,
+            secondaryCameraId = frontId,
+            primarySurfaceProducer = primaryProducer,
+            secondarySurfaceProducer = secondaryProducer,
+            primaryResolution = primarySize,
+            secondaryResolution = secondarySize,
+            sessionManager = this,
+        )
+
+        val backOrientation = getSensorOrientation(cameraManager, backId)
+        val frontOrientation = getSensorOrientation(cameraManager, frontId)
+
+        return ApiTextureIds(
+            primary = primaryProducer.id(),
+            secondary = secondaryProducer.id(),
+            primaryOrientation = backOrientation.toLong(),
+            secondaryOrientation = frontOrientation.toLong(),
+            primaryWidth = primarySize.width.toLong(),
+            primaryHeight = primarySize.height.toLong(),
+            secondaryWidth = secondarySize.width.toLong(),
+            secondaryHeight = secondarySize.height.toLong(),
+        )
+    }
+
+    private fun getSensorOrientation(manager: CameraManager, cameraId: String): Int {
+        val chars = manager.getCameraCharacteristics(cameraId)
+        return chars.get(CameraCharacteristics.SENSOR_ORIENTATION) ?: 0
+    }
+
+    private fun findCameraId(manager: CameraManager, lensFacing: Int): String? {
+        for (id in manager.cameraIdList) {
+            val characteristics = manager.getCameraCharacteristics(id)
+            if (characteristics.get(CameraCharacteristics.LENS_FACING) == lensFacing) {
+                return id
+            }
+        }
+        return null
+    }
+
+    companion object {
+        fun resolutionFromPreset(preset: ApiResolutionPreset): Size = when (preset) {
+            ApiResolutionPreset.UHD2160 -> Size(3840, 2160)
+            ApiResolutionPreset.FHD1080 -> Size(1920, 1080)
+            ApiResolutionPreset.HD720 -> Size(1280, 720)
+            ApiResolutionPreset.SD480 -> Size(640, 480)
+        }
+
+        /**
+         * The smaller (by pixel area) of two presets — used to clamp the
+         * dual-camera streams to the device's concurrent-camera limit while
+         * honoring a lower user-requested preset.
+         */
+        fun minPreset(
+            requested: ApiResolutionPreset,
+            limit: ApiResolutionPreset,
+        ): ApiResolutionPreset {
+            val requestedArea = resolutionFromPreset(requested)
+                .let { it.width.toLong() * it.height }
+            val limitArea = resolutionFromPreset(limit)
+                .let { it.width.toLong() * it.height }
+            return if (requestedArea <= limitArea) requested else limit
+        }
+    }
+}

@@ -1,0 +1,501 @@
+import 'package:pigeon/pigeon.dart';
+
+@ConfigurePigeon(
+  PigeonOptions(
+    dartOut: 'lib/src/generated/duet_media_api.g.dart',
+    kotlinOut:
+        '../duet_media_android/android/src/main/kotlin/ni/devotion/duet_media/DuetMediaApi.g.kt',
+    kotlinOptions: KotlinOptions(package: 'ni.devotion.duet_media'),
+    swiftOut:
+        '../duet_media_ios/ios/duet_media_ios/Sources/duet_media_ios/DuetMediaApi.g.swift',
+  ),
+)
+
+// ---------------------------------------------------------------------------
+// Enums
+// ---------------------------------------------------------------------------
+
+enum ApiLensDirection {
+  front,
+  back,
+  external_,
+}
+
+enum ApiResolutionPreset {
+  sd480,
+  hd720,
+  fhd1080,
+  uhd2160,
+}
+
+enum ApiCameraModeType {
+  single,
+  dual,
+}
+
+enum ApiAutoCaptureType {
+  timed,
+  frameInterval,
+}
+
+/// Actions to run automatically when object detection fires (debounced).
+/// Any combination may be enabled; each action targets the camera whose
+/// analyzer detected.
+class ApiDetectionActionConfig {
+  ApiDetectionActionConfig({
+    this.takePhoto,
+    this.startRecording,
+    this.startStreaming,
+    this.photoOutputDirectory,
+    this.videoOutputDirectory,
+    this.recordingDurationMs,
+  });
+
+  /// Capture a still photo (default false).
+  final bool? takePhoto;
+
+  /// Start video recording (default false). No-op while already recording.
+  final bool? startRecording;
+
+  /// Stream JPEG frames from the detecting camera (default false).
+  final bool? startStreaming;
+
+  /// Directory for auto-captured photos. Null uses the platform cache.
+  final String? photoOutputDirectory;
+
+  /// Directory for auto-recorded videos. Null uses the platform cache.
+  final String? videoOutputDirectory;
+
+  /// Auto-stop window for detection-triggered recording; each new detection
+  /// extends it. Null records until [DuetMediaHostApi.stopRecording].
+  final int? recordingDurationMs;
+
+  /// JPEG quality 1–100 for auto-captured photos. Null uses the platform
+  /// default.
+  final int? photoJpegQuality;
+
+  /// Minimum interval between auto-captured photos. Null falls back to the
+  /// event debounce, i.e. at most one photo per detection event.
+  final int? photoIntervalMs;
+
+  /// Hard cap on a detection-triggered recording's total length. Unlike
+  /// [recordingDurationMs] (a sliding window that re-detections extend),
+  /// extensions can never push past this. Null means uncapped.
+  final int? maxRecordingDurationMs;
+
+  /// Video encoding bitrate in bits/second for detection-triggered
+  /// recordings. Null uses the platform default.
+  final int? videoBitrate;
+}
+
+/// Which camera stream(s) frame analysis runs on.
+///
+/// In single mode, analysis runs only when the active camera's lens matches
+/// ([both] always matches). In dual mode, each selected stream gets its own
+/// analyzer instance.
+enum ApiDetectionCamera {
+  back,
+  front,
+  both,
+}
+
+// ---------------------------------------------------------------------------
+// Data classes
+// ---------------------------------------------------------------------------
+
+class ApiCameraDescription {
+  ApiCameraDescription({
+    required this.id,
+    required this.lensDirection,
+    required this.sensorOrientation,
+  });
+
+  final String id;
+  final ApiLensDirection lensDirection;
+  final int sensorOrientation;
+}
+
+class ApiCameraMode {
+  ApiCameraMode({
+    required this.type,
+    this.cameraId,
+    this.frontCameraId,
+    this.backCameraId,
+  });
+
+  final ApiCameraModeType type;
+  final String? cameraId;
+  final String? frontCameraId;
+  final String? backCameraId;
+}
+
+class ApiResolutionConfig {
+  ApiResolutionConfig({
+    required this.preset,
+    required this.fps,
+  });
+
+  final ApiResolutionPreset preset;
+  final int fps;
+}
+
+class ApiDeviceCapabilities {
+  ApiDeviceCapabilities({
+    required this.supportsDualCamera,
+    required this.maxSingleResolution,
+    required this.cameras,
+    this.maxDualResolution,
+  });
+
+  final bool supportsDualCamera;
+  final ApiResolutionPreset maxSingleResolution;
+  final ApiResolutionPreset? maxDualResolution;
+  final List<ApiCameraDescription> cameras;
+}
+
+class ApiTextureIds {
+  ApiTextureIds({
+    required this.primary,
+    this.secondary,
+    this.primaryOrientation,
+    this.secondaryOrientation,
+    this.primaryWidth,
+    this.primaryHeight,
+    this.secondaryWidth,
+    this.secondaryHeight,
+  });
+
+  final int primary;
+  final int? secondary;
+
+  /// Clockwise rotation in degrees to apply to the primary texture
+  /// for correct orientation (0, 90, 180, 270).
+  final int? primaryOrientation;
+
+  /// Clockwise rotation in degrees for the secondary texture.
+  final int? secondaryOrientation;
+
+  /// Resolution width of the primary camera stream.
+  final int? primaryWidth;
+
+  /// Resolution height of the primary camera stream.
+  final int? primaryHeight;
+
+  /// Resolution width of the secondary camera stream.
+  final int? secondaryWidth;
+
+  /// Resolution height of the secondary camera stream.
+  final int? secondaryHeight;
+}
+
+class ApiAutoCaptureConfig {
+  ApiAutoCaptureConfig({
+    required this.type,
+    this.intervalMs,
+    this.frameCount,
+  });
+
+  final ApiAutoCaptureType type;
+  final int? intervalMs;
+  final int? frameCount;
+}
+
+/// Configuration for JPEG frame streaming (manual or detection-triggered).
+class ApiStreamConfig {
+  ApiStreamConfig({
+    this.fps,
+    this.jpegQuality,
+    this.maxWidth,
+    this.durationMs,
+  });
+
+  /// Target frames per second (default 5).
+  final int? fps;
+
+  /// JPEG compression quality 1–100 (default 70).
+  final int? jpegQuality;
+
+  /// Longest-side cap in pixels; frames are downscaled to fit (default 640).
+  final int? maxWidth;
+
+  /// For detection-triggered streaming: stop this long after the last
+  /// triggering detection. Null streams until [stopStreaming] (default 10s).
+  final int? durationMs;
+
+  /// For MANUAL streaming: which camera(s) to stream (default back).
+  /// In dual mode, [ApiDetectionCamera.both] streams both cameras
+  /// concurrently — frames are distinguished by [ApiStreamFrame.cameraId].
+  /// Ignored for detection-triggered streams, which always follow the
+  /// detecting camera.
+  final ApiDetectionCamera? camera;
+}
+
+/// A single streamed camera frame, JPEG-compressed.
+class ApiStreamFrame {
+  ApiStreamFrame({
+    required this.jpegBytes,
+    required this.width,
+    required this.height,
+    this.rotationDegrees,
+    this.cameraId,
+    this.timestampMs,
+  });
+
+  final Uint8List jpegBytes;
+
+  /// Dimensions of the encoded JPEG (after any downscale).
+  final int width;
+  final int height;
+
+  /// Clockwise rotation to apply for upright display (0/90/180/270).
+  final int? rotationDegrees;
+
+  final String? cameraId;
+
+  /// Capture timestamp, epoch milliseconds.
+  final int? timestampMs;
+}
+
+class ApiFrameAnalysisConfig {
+  ApiFrameAnalysisConfig({
+    this.skipFrames,
+    this.enableHumanDetection,
+    this.motionThreshold,
+    this.motionDeadZone,
+    this.modelPath,
+    this.detectionThreshold,
+    this.actions,
+    this.debounceMs,
+    this.stream,
+  });
+
+  /// Process every Nth frame (default 3 = ~10fps at 30fps capture).
+  final int? skipFrames;
+
+  /// Whether to run human shape detection (heavier, ~5-15ms).
+  final bool? enableHumanDetection;
+
+  /// Motion sensitivity 0.0–1.0 (default 0.05 = 5% pixel change).
+  final double? motionThreshold;
+
+  /// Pixel diff threshold to ignore sensor noise (default 15).
+  final int? motionDeadZone;
+
+  /// Absolute path to a TFLite object-detection model. When set, native runs
+  /// the model on analyzed frames (in addition to motion). Null disables it.
+  final String? modelPath;
+
+  /// Minimum detection score (0.0–1.0, default 0.5) to report/act on.
+  final double? detectionThreshold;
+
+  /// Actions to auto-trigger when an object is detected. Null or all-false
+  /// triggers nothing (analysis results still stream to Dart).
+  final ApiDetectionActionConfig? actions;
+
+  /// Minimum interval between auto-triggered action events (default 3000ms).
+  final int? debounceMs;
+
+  /// Streaming parameters used when [actions] enables `startStreaming`.
+  final ApiStreamConfig? stream;
+
+  /// Camera stream(s) to analyze. Defaults to [ApiDetectionCamera.back].
+  final ApiDetectionCamera? camera;
+
+  /// Raw COCO class ids to report/act on. The native side picks the
+  /// highest-scoring detection whose class is in this list, ignoring others.
+  /// Null or empty accepts every class.
+  final List<int>? allowedClassIds;
+
+  /// Number of consecutive analyzed frames the same class must appear in
+  /// before it is reported or triggers [actions] (default 1). Raising
+  /// this suppresses single-frame misclassifications.
+  final int? consecutiveHits;
+
+  /// Average-luminance threshold (0.0–1.0, default 0.15) below which a
+  /// frame is reported as low-light. Detection models are unreliable in
+  /// the dark; callers can surface a warning or switch behavior.
+  final double? lowLightThreshold;
+}
+
+class ApiAnalysisResult {
+  ApiAnalysisResult({
+    required this.motionDetected,
+    required this.changePercentage,
+    required this.humanDetected,
+    required this.humanConfidence,
+    required this.objectDetected,
+    required this.objectScore,
+    this.objectClassId,
+    this.lensDirection,
+    this.cameraId,
+  });
+
+  final bool motionDetected;
+  final double changePercentage;
+  final bool humanDetected;
+  final double humanConfidence;
+
+  /// Whether the TFLite model detected an object above threshold.
+  final bool objectDetected;
+
+  /// Raw model class id of the top detected object (COCO 90-slot index).
+  /// Mapped to a typed enum on the Dart side — natives stay label-free.
+  final int? objectClassId;
+
+  /// Score of the top detected object (0.0–1.0).
+  final double objectScore;
+
+  /// Lens of the camera stream this result came from. Lets callers tell
+  /// streams apart when [ApiDetectionCamera.both] is configured.
+  final ApiLensDirection? lensDirection;
+
+  /// Platform id of the source camera.
+  final String? cameraId;
+
+  /// Average frame luminance, 0.0 (black) – 1.0 (white).
+  final double? luminance;
+
+  /// Whether [luminance] is below the configured low-light threshold.
+  final bool? lowLight;
+}
+
+class ApiCaptureEvent {
+  ApiCaptureEvent({
+    required this.type,
+    this.filePath,
+    this.cameraId,
+    this.stateName,
+    this.message,
+    this.code,
+  });
+
+  final String type;
+  final String? filePath;
+  final String? cameraId;
+  final String? stateName;
+  final String? message;
+  final String? code;
+}
+
+// ---------------------------------------------------------------------------
+// Host API — Dart → Native
+// ---------------------------------------------------------------------------
+
+@HostApi()
+abstract class DuetMediaHostApi {
+  String getPlatformName();
+
+  ApiDeviceCapabilities queryDeviceCapabilities();
+
+  @async
+  ApiTextureIds initialize(
+    ApiCameraMode mode,
+    ApiResolutionConfig? primaryResolution,
+    ApiResolutionConfig? secondaryResolution,
+  );
+
+  @async
+  void startPreview();
+
+  /// [videoBitrate] is bits/second (null = platform default); recording
+  /// stops automatically after [maxDurationMs] when set, emitting the usual
+  /// file-ready events. [audioEnabled] false records video-only (null=true).
+  @async
+  void startRecording(
+    String? outputDirectory,
+    int? videoBitrate,
+    int? maxDurationMs,
+    bool? audioEnabled,
+  );
+
+  @async
+  void pauseRecording();
+
+  @async
+  void resumeRecording();
+
+  @async
+  void stopRecording();
+
+  @async
+  void stopPreview();
+
+  @async
+  void disposeCamera();
+
+  /// [jpegQuality] is 1–100 (null = platform default).
+  @async
+  String takePicture(String? cameraId, int? jpegQuality);
+
+  void startAutoCapture(ApiAutoCaptureConfig config);
+
+  void stopAutoCapture();
+
+  /// Starts native-side frame analysis (motion + optional human detection).
+  ///
+  /// Results are delivered via [DuetMediaFlutterApi.onAnalysisResult]
+  /// without sending pixel data across the channel. Async because it loads
+  /// the TFLite model from [ApiFrameAnalysisConfig.modelPath].
+  @async
+  void startFrameAnalysis(ApiFrameAnalysisConfig config);
+
+  /// Stops native-side frame analysis.
+  @async
+  void stopFrameAnalysis();
+
+  /// Starts streaming JPEG frames to [DuetMediaFlutterApi.onStreamFrame],
+  /// independent of detection. Replaces any active stream config.
+  @async
+  void startStreaming(ApiStreamConfig config);
+
+  /// Stops frame streaming (manual or detection-triggered).
+  @async
+  void stopStreaming();
+
+  /// Turns the torch on/off. [cameraId] selects the camera in dual mode
+  /// (null = the camera that has a torch, typically back). No-op with an
+  /// error event if the camera has no flash unit.
+  @async
+  void setTorch(bool enabled, String? cameraId);
+
+  /// Sets the zoom level (1.0 = no zoom) clamped to the camera's supported
+  /// range. [cameraId] selects the camera in dual mode (null = primary).
+  @async
+  void setZoom(double zoom, String? cameraId);
+
+  /// Sets the auto-focus/metering point in normalized preview coordinates
+  /// (0.0–1.0, x right, y down, relative to the upright preview). Null
+  /// coordinates reset to continuous auto-focus. [cameraId] selects the
+  /// camera in dual mode (null = primary).
+  @async
+  void setFocusPoint(double? x, double? y, String? cameraId);
+
+  /// Sets the auto-exposure metering point (same coordinate contract as
+  /// [setFocusPoint]); null coordinates reset to default metering.
+  @async
+  void setExposurePoint(double? x, double? y, String? cameraId);
+}
+
+// ---------------------------------------------------------------------------
+// Flutter API — Native → Dart (replaces EventChannel)
+// ---------------------------------------------------------------------------
+
+@FlutterApi()
+abstract class DuetMediaFlutterApi {
+  void onCaptureEvent(ApiCaptureEvent event);
+
+  /// Called from native with motion/human detection results.
+  /// No pixel data — only small result struct.
+  void onAnalysisResult(ApiAnalysisResult result);
+
+  /// Called from native with a JPEG-compressed camera frame while
+  /// streaming is active (manual or detection-triggered).
+  void onStreamFrame(ApiStreamFrame frame);
+
+  /// Called from native when the display rotation changes (0/90/180/270),
+  /// and once on startup. Combine with the per-camera sensor orientation to
+  /// keep previews upright across device rotation:
+  /// back camera: (sensorOrientation - rotation + 360) % 360,
+  /// front camera: (sensorOrientation + rotation) % 360 (then mirrored).
+  void onDeviceOrientationChanged(int displayRotationDegrees);
+}

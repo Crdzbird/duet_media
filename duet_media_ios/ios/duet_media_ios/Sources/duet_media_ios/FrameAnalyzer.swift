@@ -1,0 +1,342 @@
+import CoreVideo
+import Foundation
+import guard_nest_native
+
+/// Delegates frame analysis to the guard_nest_native C++ library.
+///
+/// Runs motion detection on every analyzed frame and, when a TFLite model is
+/// configured, object detection too — feeding the full-color BGRA frame
+/// directly (`detect_objects_bgra`), which scores far better than grayscale.
+/// When an object is detected above the threshold it emits the result to Dart
+/// and (when the config enables any detection action) fires the debounced
+/// `onDetectionEvent` callback once per event rather than every frame; the
+/// owning session executes every enabled action.
+///
+/// Detections can be narrowed with a class allowlist and stabilized with a
+/// consecutive-hit requirement (the same class must win N analyzed frames in
+/// a row before it is reported or acted on).
+///
+/// Each analyzer owns its own native detector context (one per camera
+/// stream); results are stamped with the source lens and camera id so callers
+/// can tell streams apart.
+final class FrameAnalyzer {
+
+    private let flutterApi: DuetMediaFlutterApi
+    private let onDetectionEvent: () -> Void
+
+    /// Invoked with (code, message) when the analyzer hits a load-time error —
+    /// currently only a failed TFLite model load during [configure]. Never
+    /// fired per frame, so the owning session can forward it to Dart as a
+    /// capture error event without spam. Set before calling [configure].
+    var onAnalyzerError: ((String, String) -> Void)?
+
+    /// Lens and platform id of the camera stream feeding this analyzer.
+    private let lensDirection: ApiLensDirection
+    private let cameraId: String
+
+    /// Per-stream native detector context. Owned by this analyzer so the
+    /// frame-differencing state is never shared with another camera stream.
+    private let detectorContext: OpaquePointer?
+
+    private var frameCounter: Int = 0
+    private var skipFrames: Int = 3
+    private var motionThreshold: Float = 0.05
+    private var deadZone: Int = 15
+    private var enableHumanDetection: Bool = false
+    /// Average-luminance threshold (0.0–1.0) below which a frame is
+    /// reported as low-light.
+    private var lowLightThreshold: Double = 0.15
+
+    // Object detection (TFLite)
+    private var modelLoaded = false
+    private var detectionThreshold: Float = 0.5
+    /// Whether the config enables at least one detection action; gates the
+    /// `onDetectionEvent` callback (all-false or nil actions fire nothing).
+    private var actionsEnabled: Bool = false
+    private var lastActionUptime: TimeInterval = 0
+    private var actionDebounceSeconds: TimeInterval = 3.0
+    private static let maxDetections = 16
+
+    /// Classes eligible to win a frame. Empty accepts every class.
+    private var allowedClassIds: Set<Int32> = []
+    /// Consecutive analyzed frames the same class must win before it is
+    /// reported / acted on (>= 1; 1 keeps single-frame behavior).
+    private var requiredConsecutiveHits: Int = 1
+    /// Class id of the current winning run, -1 when no run is active.
+    private var runClassId: Int32 = -1
+    /// Length of the current winning run in analyzed frames.
+    private var runLength: Int = 0
+
+    private(set) var isAnalyzing: Bool = false
+
+    init(
+        flutterApi: DuetMediaFlutterApi,
+        lensDirection: ApiLensDirection,
+        cameraId: String,
+        onDetectionEvent: @escaping () -> Void = {}
+    ) {
+        self.flutterApi = flutterApi
+        self.lensDirection = lensDirection
+        self.cameraId = cameraId
+        self.onDetectionEvent = onDetectionEvent
+        self.detectorContext = detector_create()
+    }
+
+    deinit {
+        detector_destroy(detectorContext)
+    }
+
+    func configure(config: ApiFrameAnalysisConfig) {
+        // Analyze 1 of every N frames (N >= 1). N = 1 analyzes every frame.
+        skipFrames = max(1, config.skipFrames.map { Int($0) } ?? 3)
+        motionThreshold = config.motionThreshold.map { Float($0) } ?? 0.05
+        deadZone = config.motionDeadZone.map { Int($0) } ?? 15
+        enableHumanDetection = config.enableHumanDetection ?? false
+        lowLightThreshold = min(max(config.lowLightThreshold ?? 0.15, 0.0), 1.0)
+        detectionThreshold = config.detectionThreshold.map { Float($0) } ?? 0.5
+        let actions = config.actions
+        actionsEnabled = (actions?.takePhoto ?? false)
+            || (actions?.startRecording ?? false)
+            || (actions?.startStreaming ?? false)
+        actionDebounceSeconds = Double(config.debounceMs ?? 3000) / 1000.0
+        allowedClassIds = Set((config.allowedClassIds ?? []).map { Int32($0) })
+        requiredConsecutiveHits = max(1, config.consecutiveHits.map { Int($0) } ?? 1)
+        frameCounter = 0
+        lastActionUptime = 0
+        runClassId = -1
+        runLength = 0
+
+        // Reset the C++ motion detector so we start clean.
+        detector_reset(detectorContext)
+
+        if let path = config.modelPath {
+            modelLoaded = detector_load_model(detectorContext, path) != 0
+            if !modelLoaded {
+                // Per-context message from the C library, read on this thread
+                // immediately after the failing call (the bridge contract).
+                let detail = detector_last_error(detectorContext)
+                    .map { String(cString: $0) } ?? ""
+                onAnalyzerError?(
+                    "model_load_failed",
+                    detail.isEmpty
+                        ? "Failed to load detection model at \(path)"
+                        : detail
+                )
+            }
+        } else {
+            modelLoaded = false
+        }
+
+        isAnalyzing = true
+    }
+
+    func stop() {
+        isAnalyzing = false
+    }
+
+    /// Analyzes a BGRA `CVPixelBuffer` for motion, optional human presence,
+    /// and optional TFLite object detection.
+    ///
+    /// Call this from the video capture queue.
+    func analyzeBGRAPixelBuffer(_ pixelBuffer: CVPixelBuffer) {
+        guard isAnalyzing else { return }
+
+        // Process every Nth frame, including the first.
+        let process = frameCounter % skipFrames == 0
+        frameCounter = (frameCounter + 1) % skipFrames
+        guard process else { return }
+
+        let width = CVPixelBufferGetWidth(pixelBuffer)
+        let height = CVPixelBufferGetHeight(pixelBuffer)
+
+        // One lock scope covers every native read of this frame (motion,
+        // optional human grayscale, optional TFLite). CVPixelBuffer lock
+        // counts nest, but a single scope keeps the discipline obvious and
+        // avoids re-resolving the base address per call.
+        CVPixelBufferLockBaseAddress(pixelBuffer, .readOnly)
+        defer { CVPixelBufferUnlockBaseAddress(pixelBuffer, .readOnly) }
+
+        guard let baseAddress = CVPixelBufferGetBaseAddress(pixelBuffer) else {
+            return
+        }
+        let bytesPerRow = CVPixelBufferGetBytesPerRow(pixelBuffer)
+        let bgra = baseAddress.assumingMemoryBound(to: UInt8.self)
+
+        // Motion + average luminance in a single native pass over the BGRA
+        // frame (detect_motion_bgra samples its fixed 160x120 grid directly),
+        // replacing the old full-resolution Swift grayscale walk and the
+        // separate luminance subsample. out = [change_pct, motion_flag,
+        // avg_luma]; the lowLight comparison stays here in Swift.
+        var motionOut: [Float] = [0, 0, 0]
+        motionOut.withUnsafeMutableBufferPointer { buf in
+            detect_motion_bgra(
+                detectorContext,
+                bgra,
+                Int32(width),
+                Int32(height),
+                Int32(bytesPerRow),
+                motionThreshold,
+                Int32(deadZone),
+                buf.baseAddress
+            )
+        }
+
+        let changePercentage = motionOut[0]
+        let motionDetected = motionOut[1] != 0
+        let luminance = Double(motionOut[2])
+
+        // Human detection (heuristic; depends on the motion diff buffer that
+        // detect_motion_bgra just filled). detect_human still consumes a
+        // caller-extracted full-resolution grayscale frame, so that walk is
+        // kept — but ONLY behind this gate: when human detection is disabled
+        // (the common path) no grayscale is ever extracted.
+        var humanDetected = false
+        var humanConfidence: Double = 0.0
+
+        if enableHumanDetection && motionDetected {
+            let grayscale = extractGrayscale(
+                from: bgra, width: width, height: height,
+                bytesPerRow: bytesPerRow
+            )
+            let humanResult = grayscale.withUnsafeBufferPointer { ptr -> HumanResult in
+                guard let grayBase = ptr.baseAddress else {
+                    return HumanResult(human_detected: 0, detection_count: 0, confidence: 0)
+                }
+                return detect_human(
+                    detectorContext,
+                    grayBase,
+                    Int32(width),
+                    Int32(height),
+                    Int32(width)
+                )
+            }
+            humanDetected = humanResult.human_detected != 0
+            humanConfidence = Double(humanResult.confidence)
+        }
+
+        // Object detection (TFLite, full-color from the BGRA frame).
+        var objectDetected = false
+        var objectClassId: Int64?
+        var objectScore: Double = 0.0
+
+        if modelLoaded {
+            if let winner = detectObjects(
+                bgra: bgra, width: width, height: height,
+                bytesPerRow: bytesPerRow
+            ) {
+                // Consecutive-hit gate: the same class must win N analyzed
+                // frames in a row before it is reported or acted on.
+                if winner.class_id == runClassId {
+                    runLength += 1
+                } else {
+                    runClassId = winner.class_id
+                    runLength = 1
+                }
+                if runLength >= requiredConsecutiveHits {
+                    objectDetected = true
+                    objectClassId = Int64(winner.class_id)
+                    objectScore = Double(winner.score)
+                    maybeTriggerEvent()
+                }
+            } else {
+                // A frame without an allowed winner breaks the run.
+                runClassId = -1
+                runLength = 0
+            }
+        }
+
+        let result = ApiAnalysisResult(
+            motionDetected: motionDetected,
+            changePercentage: Double(changePercentage),
+            humanDetected: humanDetected,
+            humanConfidence: humanConfidence,
+            objectDetected: objectDetected,
+            objectClassId: objectClassId,
+            objectScore: objectScore,
+            lensDirection: lensDirection,
+            cameraId: cameraId,
+            luminance: luminance,
+            lowLight: luminance < lowLightThreshold
+        )
+
+        DispatchQueue.main.async { [weak self] in
+            self?.flutterApi.onAnalysisResult(result: result) { _ in }
+        }
+    }
+
+    // MARK: - Private
+
+    /// Runs the TFLite detector on the BGRA base address; returns the winning
+    /// detection or nil when nothing qualifies. The native side returns
+    /// detections sorted by score descending and pre-filtered to >= threshold,
+    /// so the first allowed entry is the top allowed detection (with an empty
+    /// allowlist that is simply the top detection).
+    ///
+    /// `bgra` must point into a pixel buffer the caller has locked with
+    /// CVPixelBufferLockBaseAddress — analyzeBGRAPixelBuffer holds one lock
+    /// scope around every native call on the frame.
+    private func detectObjects(
+        bgra: UnsafePointer<UInt8>, width: Int, height: Int, bytesPerRow: Int
+    ) -> Detection? {
+        var detections = [Detection](
+            repeating: Detection(), count: Self.maxDetections
+        )
+        let count = detections.withUnsafeMutableBufferPointer { buf -> Int32 in
+            detect_objects_bgra(
+                detectorContext,
+                bgra,
+                Int32(width),
+                Int32(height),
+                Int32(bytesPerRow),
+                detectionThreshold,
+                buf.baseAddress,
+                Int32(Self.maxDetections)
+            )
+        }
+        guard count > 0 else { return nil }
+        guard !allowedClassIds.isEmpty else { return detections[0] }
+        return detections[0..<Int(count)].first {
+            allowedClassIds.contains($0.class_id)
+        }
+    }
+
+    /// Fires the detection-event callback at most once per debounce window.
+    private func maybeTriggerEvent() {
+        guard actionsEnabled else { return }
+        let now = ProcessInfo.processInfo.systemUptime
+        guard now - lastActionUptime >= actionDebounceSeconds else { return }
+        lastActionUptime = now
+        onDetectionEvent()
+    }
+
+    /// Extracts tightly packed grayscale bytes from a locked BGRA base
+    /// address using a fast luminance approximation: (R + G + G + B) >> 2.
+    ///
+    /// This full-frame walk exists ONLY for the heuristic human detector,
+    /// whose native entry point (detect_human) consumes a caller-provided
+    /// full-resolution grayscale frame. It runs solely when
+    /// enableHumanDetection is true AND motion was detected; the common path
+    /// gets motion + luminance from detect_motion_bgra without ever
+    /// extracting grayscale. The caller must hold the pixel-buffer lock.
+    private func extractGrayscale(
+        from ptr: UnsafePointer<UInt8>,
+        width: Int,
+        height: Int,
+        bytesPerRow: Int
+    ) -> [UInt8] {
+        var grayscale = [UInt8](repeating: 0, count: width * height)
+
+        for y in 0..<height {
+            for x in 0..<width {
+                let offset = y * bytesPerRow + x * 4
+                // BGRA: B=0, G=1, R=2, A=3
+                let b = Int(ptr[offset])
+                let g = Int(ptr[offset + 1])
+                let r = Int(ptr[offset + 2])
+                grayscale[y * width + x] = UInt8((r + g + g + b) >> 2)
+            }
+        }
+
+        return grayscale
+    }
+}

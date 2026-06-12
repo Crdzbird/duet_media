@@ -1,0 +1,110 @@
+package ni.devotion.duet_media
+
+/**
+ * Contract for a camera session — either single-camera or dual-camera.
+ *
+ * Completion callbacks ([onResult]/[onReady]) may be invoked from the
+ * session's camera handler thread (or inline on the caller's thread for
+ * early failures); callers — the plugin — are responsible for hopping back
+ * to the main thread before touching Pigeon.
+ */
+sealed interface CameraSession {
+    fun startPreview()
+    /**
+     * Starts video recording. [videoBitrate] is the video encoding bitrate in
+     * bits/second (null = platform default; values are coerced to a sane
+     * minimum). A non-null [maxDurationMs] auto-stops the recording through
+     * the same [stopRecording] path used by detection auto-stop, so the usual
+     * VideoFileReady event fires; a manual [stopRecording] cancels the timer.
+     * [audioEnabled] false records video-only — no audio source or encoder is
+     * attached to the MediaRecorder(s) (null = true). Detection-triggered
+     * recordings pass a null [maxDurationMs] and arm the shared auto-stop
+     * slot themselves — only one recording (manual OR detection) exists at a
+     * time, so the slot is never contended.
+     */
+    fun startRecording(
+        outputDirectory: String?,
+        videoBitrate: Long?,
+        maxDurationMs: Long?,
+        audioEnabled: Boolean?,
+    )
+    fun pauseRecording()
+    fun resumeRecording()
+    fun stopRecording()
+    fun stopPreview()
+    /**
+     * Captures a still photo asynchronously. The capture is issued into a
+     * persistent JPEG target on the *live* session (no teardown, no preview
+     * interruption); [onResult] is invoked from the camera callback thread
+     * with the file path on success or the failure. [jpegQuality] (1–100)
+     * overrides the platform default JPEG compression (null = default).
+     */
+    fun takePicture(cameraId: String?, jpegQuality: Long?, onResult: (Result<String>) -> Unit)
+    fun startAutoCapture(config: ApiAutoCaptureConfig)
+    fun stopAutoCapture()
+    /**
+     * Starts native-side frame analysis. [onReady] resolves once the
+     * configuration — including the synchronous TFLite model load when
+     * [ApiFrameAnalysisConfig.modelPath] is set — has completed on the
+     * camera thread: success when analysis is armed (or is a documented
+     * no-op, e.g. a lens mismatch in single mode), failure when a configured
+     * model failed to load (the `model_load_failed` error event still fires
+     * for event-channel listeners; motion-only analysis keeps running).
+     */
+    fun startFrameAnalysis(
+        config: ApiFrameAnalysisConfig,
+        flutterApi: DuetMediaFlutterApi,
+        onReady: (Result<Unit>) -> Unit,
+    )
+    fun stopFrameAnalysis()
+    /**
+     * Starts (or reconfigures) JPEG frame streaming independent of detection.
+     * Works without frame analysis active: the YUV pipeline runs in
+     * pass-through mode (frames flow, detection skipped). A null duration
+     * streams until [stopStreaming].
+     *
+     * [ApiStreamConfig.camera] selects which camera(s) to stream (null =
+     * back). Single sessions stream their one camera when its lens matches
+     * (BOTH always matches) and report a `stream_camera_unavailable` error
+     * otherwise; dual sessions stream the primary (back), the secondary
+     * (front), or both concurrently.
+     */
+    fun startStreaming(config: ApiStreamConfig)
+    /** Stops frame streaming, whether manual or detection-triggered. */
+    fun stopStreaming()
+
+    // ---------------------------------------------------------------------
+    // Capture controls. All dispatched through the camera-handler
+    // confinement like every other mutator; the stored control state
+    // (torch/zoom/regions) is composed into EVERY repeating-request rebuild
+    // via CameraControlState.applyTo, so it survives preview/recording/
+    // analysis-surface rebuilds. [cameraId] selects the target camera in
+    // dual mode (null = primary); single sessions require null or their own
+    // id and fail the callback otherwise.
+    // ---------------------------------------------------------------------
+
+    /**
+     * Turns the torch on/off on the target camera's live repeating request.
+     * Fails with `torch_unavailable` when the camera has no flash unit.
+     */
+    fun setTorch(enabled: Boolean, cameraId: String?, onResult: (Result<Unit>) -> Unit)
+    /**
+     * Sets the zoom (1.0 = none), clamped to the camera's supported range
+     * (CONTROL_ZOOM_RATIO on API 30+, SCALER_CROP_REGION math below).
+     */
+    fun setZoom(zoom: Double, cameraId: String?, onResult: (Result<Unit>) -> Unit)
+    /**
+     * Sets the tap-to-focus point in normalized upright-preview coordinates
+     * (0.0–1.0, x right, y down): AF regions + AF_MODE_AUTO + a one-shot
+     * AF trigger. Null coordinates reset to continuous auto-focus and clear
+     * the regions.
+     */
+    fun setFocusPoint(x: Double?, y: Double?, cameraId: String?, onResult: (Result<Unit>) -> Unit)
+    /**
+     * Sets the auto-exposure metering point (same coordinate contract as
+     * [setFocusPoint]); null coordinates reset to default metering.
+     */
+    fun setExposurePoint(x: Double?, y: Double?, cameraId: String?, onResult: (Result<Unit>) -> Unit)
+
+    fun release()
+}

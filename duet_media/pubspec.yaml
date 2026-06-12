@@ -1,0 +1,38 @@
+name: duet_media
+description: >-
+  Dual-camera capture for Flutter: simultaneous front+back preview, recording
+  and photos, on-device TFLite person detection with configurable
+  auto-actions, JPEG frame streaming, and low-light reporting.
+version: 0.1.0+1
+homepage: https://github.com/Crdzbird/duet_media
+repository: https://github.com/Crdzbird/duet_media
+# TODO(publish): remove `publish_to: none` when ready to publish to pub.dev.
+publish_to: none
+
+environment:
+  sdk: ^3.11.0
+
+flutter:
+  plugin:
+    platforms:
+      android:
+        default_package: duet_media_android
+      ios:
+        default_package: duet_media_ios
+
+dependencies:
+  duet_media_android:
+    path: ../duet_media_android
+  duet_media_ios:
+    path: ../duet_media_ios
+  duet_media_platform_interface:
+    path: ../duet_media_platform_interface
+  flutter:
+    sdk: flutter
+
+dev_dependencies:
+  flutter_test:
+    sdk: flutter
+  mocktail: ^1.0.4
+  plugin_platform_interface: ^2.1.8
+  very_good_analysis: ^10.2.0

@@ -1,0 +1,231 @@
+import 'dart:ui' show Offset;
+
+import 'package:duet_media_platform_interface/duet_media_platform_interface.dart';
+
+/// Public API for the duet_media plugin.
+///
+/// Provides single-camera (default) and dual-camera (opt-in) video
+/// capture with photo capture support during recording.
+///
+/// ```dart
+/// final media = DuetMedia();
+/// final caps = await media.queryDeviceCapabilities();
+/// final cameras = caps.cameras;
+/// final back = cameras.firstWhere(
+///   (c) => c.lensDirection == DuetLensDirection.back,
+/// );
+///
+/// final textures = await media.initialize(
+///   mode: SingleCameraMode(cameraId: back.id),
+/// );
+/// await media.startPreview();
+/// // Use Texture(textureId: textures.primary) in your widget tree
+/// ```
+class DuetMedia {
+  /// Creates a [DuetMedia] instance.
+  ///
+  /// Optionally inject a [platform] for testing.
+  DuetMedia({DuetMediaPlatform? platform})
+      : _platform = platform ?? DuetMediaPlatform.instance;
+
+  final DuetMediaPlatform _platform;
+
+  /// The current recording state.
+  DuetRecordingState get state => _platform.state;
+
+  /// Stream of lifecycle-state changes, emitted whenever [state] changes
+  /// — whether from native state events, command successes, or failures.
+  Stream<DuetRecordingState> get stateStream => _platform.stateStream;
+
+  /// Stream of capture events from the native session.
+  ///
+  /// Emits [VideoFileReady], [PhotoCaptured], [StateChanged], and
+  /// [CaptureError] events.
+  Stream<DuetCaptureEvent> get captureEventStream =>
+      _platform.captureEventStream;
+
+  /// Queries the device for camera capabilities.
+  ///
+  /// Call this before [initialize] to discover available cameras
+  /// and whether dual-camera is supported.
+  Future<DuetDeviceCapabilities> queryDeviceCapabilities() =>
+      _platform.queryDeviceCapabilities();
+
+  /// Initializes the camera session.
+  ///
+  /// For single-camera, pass [SingleCameraMode]:
+  /// ```dart
+  /// await media.initialize(
+  ///   mode: SingleCameraMode(cameraId: camera.id),
+  /// );
+  /// ```
+  ///
+  /// For dual-camera, pass [DualCameraMode]:
+  /// ```dart
+  /// await media.initialize(
+  ///   mode: DualCameraMode(
+  ///     frontCameraId: front.id,
+  ///     backCameraId: back.id,
+  ///   ),
+  ///   primaryResolution: DuetResolutionConfig(
+  ///     preset: DuetResolutionPreset.hd720,
+  ///   ),
+  /// );
+  /// ```
+  ///
+  /// Returns [DuetTextureIds] for use with `Texture` widgets.
+  Future<DuetTextureIds> initialize({
+    required DuetCameraMode mode,
+    DuetResolutionConfig? primaryResolution,
+    DuetResolutionConfig? secondaryResolution,
+  }) =>
+      _platform.initialize(
+        mode: mode,
+        primaryResolution: primaryResolution,
+        secondaryResolution: secondaryResolution,
+      );
+
+  /// Starts the camera preview.
+  Future<void> startPreview() => _platform.startPreview();
+
+  /// Starts recording video to file(s).
+  ///
+  /// [videoBitrate] is bits/second (null = platform default). When
+  /// [maxDuration] is set, recording stops automatically after that long.
+  /// Pass [audioEnabled] false to record video-only.
+  Future<void> startRecording({
+    String? outputDirectory,
+    int? videoBitrate,
+    Duration? maxDuration,
+    bool audioEnabled = true,
+  }) =>
+      _platform.startRecording(
+        outputDirectory: outputDirectory,
+        videoBitrate: videoBitrate,
+        maxDuration: maxDuration,
+        audioEnabled: audioEnabled,
+      );
+
+  /// Pauses the current recording.
+  Future<void> pauseRecording() => _platform.pauseRecording();
+
+  /// Resumes a paused recording.
+  Future<void> resumeRecording() => _platform.resumeRecording();
+
+  /// Stops recording. Listen on [captureEventStream] for
+  /// [VideoFileReady] events with the output file path(s).
+  Future<void> stopRecording() => _platform.stopRecording();
+
+  /// Stops the camera preview.
+  Future<void> stopPreview() => _platform.stopPreview();
+
+  /// Releases all resources. Call [initialize] to reuse.
+  Future<void> dispose() => _platform.dispose();
+
+  /// Takes a single photo on demand.
+  ///
+  /// Returns the absolute file path of the captured photo.
+  /// In dual mode, [cameraId] selects which camera to use.
+  Future<String> takePicture({String? cameraId, int? jpegQuality}) =>
+      _platform.takePicture(cameraId: cameraId, jpegQuality: jpegQuality);
+
+  /// Starts automatic photo capture with the given [config].
+  ///
+  /// Photos are emitted as [PhotoCaptured] events.
+  Future<void> startAutoCapture(DuetPhotoCaptureConfig config) =>
+      _platform.startAutoCapture(config);
+
+  /// Stops automatic photo capture.
+  Future<void> stopAutoCapture() => _platform.stopAutoCapture();
+
+  /// Starts native-side frame analysis for motion/human detection.
+  ///
+  /// Detection runs entirely in native code on the camera thread.
+  /// Results are emitted on [analysisStream] — no pixel data crosses
+  /// the platform channel.
+  ///
+  /// When [DuetFrameAnalysisConfig.modelPath] points to a TFLite
+  /// object-detection model, native runs it on analyzed frames;
+  /// detections appear on [analysisStream] and auto-trigger whatever
+  /// [DuetFrameAnalysisConfig.actions] enables — any combination of
+  /// photo, recording, and streaming, each targeting the camera that
+  /// detected. See [DuetFrameAnalysisConfig] for every knob and its
+  /// default; the no-argument call runs motion-only analysis on the
+  /// back camera.
+  ///
+  /// Detection-triggered streaming stops
+  /// [DuetStreamConfig.duration] after the last detection (each new
+  /// detection extends the window; null uses the native 10-second
+  /// default). Detection-triggered recording stops
+  /// [DuetDetectionActions.recordingDuration] after the last detection
+  /// (null records until stopped manually).
+  Future<void> startFrameAnalysis([
+    DuetFrameAnalysisConfig config = const DuetFrameAnalysisConfig(),
+  ]) =>
+      _platform.startFrameAnalysis(config);
+
+  /// Stops native-side frame analysis.
+  Future<void> stopFrameAnalysis() => _platform.stopFrameAnalysis();
+
+  /// Stream of motion/human detection results from native analysis.
+  Stream<DuetAnalysisResult> get analysisStream =>
+      _platform.analysisStream;
+
+  /// Starts streaming JPEG frames to [streamFrameStream], independent of
+  /// detection.
+  ///
+  /// With the default config ([DuetStreamConfig.duration] null) the
+  /// stream runs until [stopStreaming]; set a duration to auto-stop
+  /// after that long. (Detection-triggered streams configured via
+  /// [startFrameAnalysis] treat a null duration as the native 10-second
+  /// post-detection window instead.)
+  Future<void> startStreaming([
+    DuetStreamConfig config = const DuetStreamConfig(),
+  ]) =>
+      _platform.startStreaming(config);
+
+  /// Stops frame streaming (manual or detection-triggered).
+  Future<void> stopStreaming() => _platform.stopStreaming();
+
+  /// Turns the torch on or off.
+  ///
+  /// [cameraId] selects the camera in dual mode (null = the camera that
+  /// has a torch, typically back). Emits a [CaptureError] event if the
+  /// camera has no flash unit.
+  // The on/off flag IS the operation — a name would only restate it.
+  // ignore: avoid_positional_boolean_parameters
+  Future<void> setTorch(bool enabled, {String? cameraId}) =>
+      _platform.setTorch(enabled, cameraId: cameraId);
+
+  /// Sets the zoom level (1.0 = no zoom), clamped to the camera's
+  /// supported range. [cameraId] selects the camera in dual mode
+  /// (null = primary).
+  Future<void> setZoom(double zoom, {String? cameraId}) =>
+      _platform.setZoom(zoom, cameraId: cameraId);
+
+  /// Sets the auto-focus/metering point in normalized preview
+  /// coordinates (0.0–1.0, x right, y down, relative to the upright
+  /// preview) — e.g. from a tap on the preview.
+  ///
+  /// A null [point] resets to continuous auto-focus. [cameraId] selects
+  /// the camera in dual mode (null = primary).
+  Future<void> setFocusPoint(Offset? point, {String? cameraId}) =>
+      _platform.setFocusPoint(point, cameraId: cameraId);
+
+  /// Sets the auto-exposure metering point (same coordinate contract as
+  /// [setFocusPoint]). A null [point] resets to default metering.
+  Future<void> setExposurePoint(Offset? point, {String? cameraId}) =>
+      _platform.setExposurePoint(point, cameraId: cameraId);
+
+  /// Stream of JPEG camera frames emitted while streaming is active —
+  /// ready for `Image.memory` display or upload to a backend.
+  Stream<DuetStreamFrame> get streamFrameStream =>
+      _platform.streamFrameStream;
+
+  /// Stream of display-rotation changes in degrees (0/90/180/270), emitted
+  /// on device rotation and once at startup. Combine with each camera's
+  /// sensor orientation to keep previews upright:
+  /// back camera: `(sensorOrientation - rotation + 360) % 360`,
+  /// front camera: `(sensorOrientation + rotation) % 360` (then mirrored).
+  Stream<int> get deviceRotationStream => _platform.deviceRotationStream;
+}

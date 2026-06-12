@@ -1,0 +1,421 @@
+package ni.devotion.duet_media
+
+import android.Manifest
+import android.content.Context
+import android.content.pm.PackageManager
+import android.hardware.display.DisplayManager
+import android.os.Build
+import android.os.Handler
+import android.os.Looper
+import android.view.Display
+import io.flutter.embedding.engine.plugins.FlutterPlugin
+import io.flutter.view.TextureRegistry
+import java.util.concurrent.Executors
+
+/**
+ * Flutter plugin entry point for duet_media on Android.
+ *
+ * Implements [DuetMediaHostApi] (Pigeon-generated) so that all method calls
+ * from Dart are handled via type-safe Pigeon bindings.
+ *
+ * Heavy camera operations are dispatched to a background executor to avoid
+ * blocking the main thread. Pigeon callbacks are always posted back to main.
+ */
+class DuetMediaPlugin : FlutterPlugin, DuetMediaHostApi {
+
+    private var sessionManager: CameraSessionManager? = null
+    private var flutterApi: DuetMediaFlutterApi? = null
+    private var textureRegistry: TextureRegistry? = null
+    private var applicationContext: Context? = null
+
+    private val executor = Executors.newSingleThreadExecutor()
+    private val mainHandler = Handler(Looper.getMainLooper())
+
+    private var displayManager: DisplayManager? = null
+    private var lastRotationDegrees = -1
+
+    // Registered with the main-thread handler, so emits run on main —
+    // required for FlutterApi calls.
+    private val displayListener = object : DisplayManager.DisplayListener {
+        override fun onDisplayAdded(displayId: Int) {}
+        override fun onDisplayRemoved(displayId: Int) {}
+        override fun onDisplayChanged(displayId: Int) {
+            if (displayId == Display.DEFAULT_DISPLAY) emitDisplayRotation()
+        }
+    }
+
+    /**
+     * Reports the default display's rotation (0/90/180/270) to Dart so
+     * previews can stay upright across device rotation. Deduplicated —
+     * onDisplayChanged also fires for non-rotation changes.
+     */
+    private fun emitDisplayRotation() {
+        val rotation = displayManager
+            ?.getDisplay(Display.DEFAULT_DISPLAY)?.rotation ?: return
+        val degrees = rotation * 90
+        // Keep the session manager's snapshot current so sessions orient
+        // stills/recordings for the rotation in effect at capture time.
+        sessionManager?.displayRotationDegrees = degrees
+        if (degrees == lastRotationDegrees) return
+        lastRotationDegrees = degrees
+        flutterApi?.onDeviceOrientationChanged(degrees.toLong()) {}
+    }
+
+    // -------------------------------------------------------------------------
+    // FlutterPlugin
+    // -------------------------------------------------------------------------
+
+    override fun onAttachedToEngine(binding: FlutterPlugin.FlutterPluginBinding) {
+        val messenger = binding.binaryMessenger
+
+        DuetMediaHostApi.setUp(
+            messenger, this, messageChannelSuffix = "android",
+        )
+
+        flutterApi = DuetMediaFlutterApi(
+            messenger, messageChannelSuffix = "android",
+        )
+        textureRegistry = binding.textureRegistry
+        applicationContext = binding.applicationContext
+
+        sessionManager = CameraSessionManager(
+            textureRegistry = binding.textureRegistry,
+            applicationContext = binding.applicationContext,
+            flutterApi = flutterApi!!,
+        )
+
+        displayManager = binding.applicationContext
+            .getSystemService(Context.DISPLAY_SERVICE) as DisplayManager
+        displayManager?.registerDisplayListener(displayListener, mainHandler)
+        mainHandler.post { emitDisplayRotation() }
+    }
+
+    override fun onDetachedFromEngine(binding: FlutterPlugin.FlutterPluginBinding) {
+        DuetMediaHostApi.setUp(
+            binding.binaryMessenger, null, messageChannelSuffix = "android",
+        )
+        displayManager?.unregisterDisplayListener(displayListener)
+        displayManager = null
+        lastRotationDegrees = -1
+        sessionManager?.dispose()
+        sessionManager = null
+        flutterApi = null
+        textureRegistry = null
+        applicationContext = null
+    }
+
+    // -------------------------------------------------------------------------
+    // DuetMediaHostApi — synchronous (lightweight, safe on main thread)
+    // -------------------------------------------------------------------------
+
+    override fun getPlatformName(): String {
+        return "Android ${android.os.Build.VERSION.RELEASE}"
+    }
+
+    override fun queryDeviceCapabilities(): ApiDeviceCapabilities {
+        val ctx = applicationContext
+            ?: throw FlutterError("no_engine", "Plugin not attached to engine")
+        return DeviceCapabilityChecker.queryCapabilities(ctx)
+    }
+
+    override fun startAutoCapture(config: ApiAutoCaptureConfig) {
+        val manager = sessionManager
+            ?: throw FlutterError("no_engine", "Plugin not attached to engine")
+        manager.startAutoCapture(config)
+    }
+
+    override fun stopAutoCapture() {
+        val manager = sessionManager
+            ?: throw FlutterError("no_engine", "Plugin not attached to engine")
+        manager.stopAutoCapture()
+    }
+
+    // -------------------------------------------------------------------------
+    // DuetMediaHostApi — async (dispatched to background executor)
+    // -------------------------------------------------------------------------
+
+    override fun initialize(
+        mode: ApiCameraMode,
+        primaryResolution: ApiResolutionConfig?,
+        secondaryResolution: ApiResolutionConfig?,
+        callback: (Result<ApiTextureIds>) -> Unit,
+    ) {
+        val manager = sessionManager
+        if (manager == null) {
+            callback(
+                Result.failure(
+                    FlutterError("no_engine", "Plugin not attached"),
+                ),
+            )
+            return
+        }
+        // Fail fast with a typed error instead of letting openCamera throw a
+        // raw SecurityException. The host app is responsible for requesting
+        // the permission (see the example, which uses permission_handler).
+        if (!hasPermission(Manifest.permission.CAMERA)) {
+            callback(
+                Result.failure(
+                    FlutterError(
+                        "permission_denied",
+                        "Camera permission not granted",
+                    ),
+                ),
+            )
+            return
+        }
+        // TextureRegistry calls must happen on the main thread.
+        manager.createTextures(isDual = mode.type == ApiCameraModeType.DUAL)
+        // Camera setup can run in the background.
+        executor.execute {
+            try {
+                val ids = manager.initializeSession(
+                    mode, primaryResolution, secondaryResolution,
+                )
+                mainHandler.post { callback(Result.success(ids)) }
+            } catch (e: Exception) {
+                val error = FlutterError("init_error", e.message)
+                mainHandler.post { callback(Result.failure(error)) }
+            }
+        }
+    }
+
+    override fun startPreview(callback: (Result<Unit>) -> Unit) {
+        runInBackground(callback) { manager -> manager.startPreview() }
+    }
+
+    override fun startRecording(
+        outputDirectory: String?,
+        videoBitrate: Long?,
+        maxDurationMs: Long?,
+        audioEnabled: Boolean?,
+        callback: (Result<Unit>) -> Unit,
+    ) {
+        // Recording captures audio unless explicitly disabled; only an
+        // audio-enabled recording touches the microphone, so the permission
+        // is only required then (audioEnabled = false skips the audio
+        // source/encoder entirely).
+        if (audioEnabled != false && !hasPermission(Manifest.permission.RECORD_AUDIO)) {
+            callback(
+                Result.failure(
+                    FlutterError(
+                        "permission_denied",
+                        "Microphone permission not granted",
+                    ),
+                ),
+            )
+            return
+        }
+        runInBackground(callback) { manager ->
+            manager.startRecording(outputDirectory, videoBitrate, maxDurationMs, audioEnabled)
+        }
+    }
+
+    override fun pauseRecording(callback: (Result<Unit>) -> Unit) {
+        runInBackground(callback) { manager -> manager.pauseRecording() }
+    }
+
+    override fun resumeRecording(callback: (Result<Unit>) -> Unit) {
+        runInBackground(callback) { manager -> manager.resumeRecording() }
+    }
+
+    override fun stopRecording(callback: (Result<Unit>) -> Unit) {
+        runInBackground(callback) { manager -> manager.stopRecording() }
+    }
+
+    override fun stopPreview(callback: (Result<Unit>) -> Unit) {
+        runInBackground(callback) { manager -> manager.stopPreview() }
+    }
+
+    override fun disposeCamera(callback: (Result<Unit>) -> Unit) {
+        runInBackground(callback) { manager -> manager.dispose() }
+    }
+
+    override fun takePicture(
+        cameraId: String?,
+        jpegQuality: Long?,
+        callback: (Result<String>) -> Unit,
+    ) {
+        val manager = sessionManager
+        if (manager == null) {
+            callback(
+                Result.failure(
+                    FlutterError("no_engine", "Plugin not attached to engine"),
+                ),
+            )
+            return
+        }
+        // Build the request off the main thread; the capture itself is async
+        // (resolved from the camera callback thread), so nothing blocks and the
+        // preview/recording is not interrupted.
+        executor.execute {
+            manager.takePicture(cameraId, jpegQuality) { result ->
+                mainHandler.post { callback(result) }
+            }
+        }
+    }
+
+    override fun startFrameAnalysis(
+        config: ApiFrameAnalysisConfig,
+        callback: (Result<Unit>) -> Unit,
+    ) {
+        // Unlike the other fire-and-forget hops, this one resolves only once
+        // the session reports configuration complete — the TFLite model load
+        // runs synchronously on the camera thread inside the hop, so load
+        // failures surface in the Dart future (the model_load_failed event
+        // still fires for event-channel listeners).
+        dispatchWithResult(callback) { manager, onResult ->
+            manager.startFrameAnalysis(config, onResult)
+        }
+    }
+
+    // stopFrameAnalysis/startStreaming/stopStreaming post a fire-and-forget
+    // hop onto the session's camera handler; the callback resolves success
+    // once that hop is queued (runInBackground), and any in-hop failure
+    // surfaces through the capture-event channel as before.
+
+    override fun stopFrameAnalysis(callback: (Result<Unit>) -> Unit) {
+        runInBackground(callback) { manager -> manager.stopFrameAnalysis() }
+    }
+
+    override fun startStreaming(config: ApiStreamConfig, callback: (Result<Unit>) -> Unit) {
+        runInBackground(callback) { manager -> manager.startStreaming(config) }
+    }
+
+    override fun stopStreaming(callback: (Result<Unit>) -> Unit) {
+        runInBackground(callback) { manager -> manager.stopStreaming() }
+    }
+
+    // -------------------------------------------------------------------------
+    // DuetMediaHostApi — capture controls (torch / zoom / focus / exposure).
+    // Same delivery pattern as takePicture: dispatched off the main thread,
+    // resolved from the camera handler thread by the session, and the Pigeon
+    // callback is always posted back to main.
+    // -------------------------------------------------------------------------
+
+    override fun setTorch(
+        enabled: Boolean,
+        cameraId: String?,
+        callback: (Result<Unit>) -> Unit,
+    ) {
+        dispatchWithResult(callback) { manager, onResult ->
+            manager.setTorch(enabled, cameraId, onResult)
+        }
+    }
+
+    override fun setZoom(
+        zoom: Double,
+        cameraId: String?,
+        callback: (Result<Unit>) -> Unit,
+    ) {
+        dispatchWithResult(callback) { manager, onResult ->
+            manager.setZoom(zoom, cameraId, onResult)
+        }
+    }
+
+    override fun setFocusPoint(
+        x: Double?,
+        y: Double?,
+        cameraId: String?,
+        callback: (Result<Unit>) -> Unit,
+    ) {
+        dispatchWithResult(callback) { manager, onResult ->
+            manager.setFocusPoint(x, y, cameraId, onResult)
+        }
+    }
+
+    override fun setExposurePoint(
+        x: Double?,
+        y: Double?,
+        cameraId: String?,
+        callback: (Result<Unit>) -> Unit,
+    ) {
+        dispatchWithResult(callback) { manager, onResult ->
+            manager.setExposurePoint(x, y, cameraId, onResult)
+        }
+    }
+
+    // -------------------------------------------------------------------------
+    // Helpers
+    // -------------------------------------------------------------------------
+
+    /**
+     * Dispatch for host methods whose completion is reported by the session
+     * itself (capture controls, frame-analysis start): [block] runs on the
+     * background executor and hands the manager a result callback that may
+     * fire from any thread — typically the camera handler. The Pigeon
+     * [callback] is always posted back to the main thread, matching how
+     * [takePicture] delivers its result.
+     */
+    private fun dispatchWithResult(
+        callback: (Result<Unit>) -> Unit,
+        block: (CameraSessionManager, (Result<Unit>) -> Unit) -> Unit,
+    ) {
+        val manager = sessionManager
+        if (manager == null) {
+            callback(
+                Result.failure(
+                    FlutterError("no_engine", "Plugin not attached to engine"),
+                ),
+            )
+            return
+        }
+        executor.execute {
+            try {
+                block(manager) { result ->
+                    mainHandler.post { callback(result) }
+                }
+            } catch (e: Exception) {
+                val error = FlutterError(
+                    "operation_error",
+                    e.message ?: "Unknown error",
+                )
+                mainHandler.post { callback(Result.failure(error)) }
+            }
+        }
+    }
+
+    /**
+     * Whether [permission] is currently granted. Runtime permissions only
+     * apply on API 23+; on older releases they are granted at install time.
+     */
+    private fun hasPermission(permission: String): Boolean {
+        val ctx = applicationContext ?: return false
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.M) return true
+        return ctx.checkSelfPermission(permission) ==
+            PackageManager.PERMISSION_GRANTED
+    }
+
+    /**
+     * Runs [block] on the background executor, then posts the result back
+     * to the main thread via [callback].
+     *
+     * This keeps Camera2 operations (which involve latches, device open/close,
+     * and session configuration) off the main thread entirely.
+     */
+    private fun <T> runInBackground(
+        callback: (Result<T>) -> Unit,
+        block: (CameraSessionManager) -> T,
+    ) {
+        val manager = sessionManager
+        if (manager == null) {
+            callback(
+                Result.failure(
+                    FlutterError("no_engine", "Plugin not attached to engine"),
+                ),
+            )
+            return
+        }
+        executor.execute {
+            try {
+                val result = block(manager)
+                mainHandler.post { callback(Result.success(result)) }
+            } catch (e: Exception) {
+                val error = FlutterError(
+                    "operation_error",
+                    e.message ?: "Unknown error",
+                )
+                mainHandler.post { callback(Result.failure(error)) }
+            }
+        }
+    }
+}
