@@ -12,7 +12,7 @@ status=0
 for f in bridge.cpp detector_context.h \
          motion_detector.cpp motion_detector.h \
          human_detector.cpp human_detector.h \
-         object_detector.cpp object_detector.h; do
+         object_detector.cpp object_detector.h resample.h; do
     if ! cmp -s "$ANDROID/$f" "$IOS/$f"; then
         echo "DRIFT: $f differs between the Android and iOS copies" >&2
         status=1
