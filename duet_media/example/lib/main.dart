@@ -48,6 +48,11 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
   // follows the camera that detected, so both can stream at once.
   final Map<String, DuetStreamFrame> _lastFrames = {};
   String? _frontCameraId;
+  String? _backCameraId;
+  // The camera a single-mode session currently runs (kept in sync by
+  // _initialize and _switchCamera; capabilities carry its sensor
+  // orientation, lens, and zoom range).
+  String? _activeCameraId;
   DuetDetectionCamera _detectionCamera = DuetDetectionCamera.back;
   // Detection actions are freely combinable; streaming-only by default.
   bool _actionPhoto = false;
@@ -61,6 +66,9 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
   void initState() {
     super.initState();
     WidgetsBinding.instance.addObserver(this);
+    // Seed from the cached value so a subscription made after the one-shot
+    // startup event still starts upright, then follow the stream.
+    _displayRotation = _media.deviceRotation ?? 0;
     _rotationSubscription = _media.deviceRotationStream.listen((degrees) {
       if (mounted) setState(() => _displayRotation = degrees);
     });
@@ -114,6 +122,10 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
         _capabilities = caps;
         _frontCameraId = caps.cameras
             .where((c) => c.lensDirection == DuetLensDirection.front)
+            .firstOrNull
+            ?.id;
+        _backCameraId = caps.cameras
+            .where((c) => c.lensDirection == DuetLensDirection.back)
             .firstOrNull
             ?.id;
         _statusMessage = '${caps.cameras.length} camera(s) found'
@@ -183,8 +195,38 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
       (c) => c.lensDirection == DuetLensDirection.back,
       orElse: () => caps.cameras.first,
     );
+    _activeCameraId = camera.id;
     return SingleCameraMode(cameraId: camera.id);
   }
+
+  /// Flips a single-mode session between the front and back cameras in
+  /// place — texture and preview survive, no re-initialize. Detection and
+  /// streaming stop natively on switch (their config is lens-specific).
+  Future<void> _switchCamera() async {
+    final target =
+        _activeCameraId == _backCameraId ? _frontCameraId : _backCameraId;
+    if (target == null) return;
+    try {
+      await _media.switchCamera(target);
+      if (!mounted) return;
+      setState(() {
+        _activeCameraId = target;
+        _isDetecting = false;
+        _isManualStreaming = false;
+        _lastFrames.clear();
+        _frameCount = 0;
+        _statusMessage =
+            'Switched to ${target == _frontCameraId ? 'front' : 'back'} camera';
+      });
+    } on Exception catch (e) {
+      _setStatus('Switch error: $e');
+    }
+  }
+
+  /// Capabilities entry for [id] (null when capabilities are not loaded).
+  DuetCameraDescription? _cameraInfo(String? id) => _capabilities?.cameras
+      .where((c) => c.id == id)
+      .firstOrNull;
 
   void _listenToEvents() {
     unawaited(_eventSubscription?.cancel());
@@ -584,6 +626,64 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
     );
   }
 
+  /// Interactive preview for one camera: pinch-to-zoom (clamped to the
+  /// camera's real range from capabilities), tap-to-focus with a focus
+  /// ring, double-tap zoom reset, and a live detection-box overlay fed by
+  /// the analysis stream filtered to this camera.
+  Widget _interactivePreview({
+    required DuetTextureIds ids,
+    required DuetPreviewCamera camera,
+    required String? cameraId,
+    required bool front,
+    String? label,
+  }) {
+    final info = _cameraInfo(cameraId);
+    final sensorOrientation =
+        info?.sensorOrientation ??
+            (camera == DuetPreviewCamera.primary
+                ? ids.primaryOrientation
+                : ids.secondaryOrientation);
+    Widget preview = DuetCameraPreview(
+      media: _media,
+      textureIds: ids,
+      camera: camera,
+      // Dual-mode gestures must reach the right lens; single mode's null
+      // targets the (only) primary camera even after a switch.
+      cameraId: camera == DuetPreviewCamera.secondary ? cameraId : null,
+      rotationDegrees: _uprightRotation(sensorOrientation, front: front),
+      mirror: front,
+      maxZoom: info?.maxZoom ?? 8.0,
+      onZoomChanged: (z) => _setStatus('Zoom ${z.toStringAsFixed(1)}x'),
+      overlay: DuetDetectionOverlay(
+        results: _media.analysisStream
+            .where((r) => cameraId == null || r.cameraId == cameraId),
+      ),
+    );
+    preview = Center(child: preview);
+    if (label == null) return preview;
+    return Stack(
+      fit: StackFit.expand,
+      children: [
+        preview,
+        Positioned(
+          left: 8,
+          top: 8,
+          child: Container(
+            padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
+            decoration: BoxDecoration(
+              color: Colors.black54,
+              borderRadius: BorderRadius.circular(4),
+            ),
+            child: Text(
+              label,
+              style: const TextStyle(color: Colors.white, fontSize: 12),
+            ),
+          ),
+        ),
+      ],
+    );
+  }
+
   Widget _buildPreviewArea() {
     final ids = _textureIds;
     if (ids == null || !_isPreviewing) {
@@ -596,32 +696,33 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
       return Row(
         children: [
           Expanded(
-            child: _CameraPreview(
-              textureId: ids.primary,
+            child: _interactivePreview(
+              ids: ids,
+              camera: DuetPreviewCamera.primary,
+              cameraId: _backCameraId,
+              front: false,
               label: 'Back',
-              rotationDegrees: _uprightRotation(ids.primaryOrientation),
-              aspectRatio: ids.primaryAspectRatio,
             ),
           ),
           const VerticalDivider(width: 2),
           Expanded(
-            child: _CameraPreview(
-              textureId: ids.secondary!,
+            child: _interactivePreview(
+              ids: ids,
+              camera: DuetPreviewCamera.secondary,
+              cameraId: _frontCameraId,
+              front: true,
               label: 'Front',
-              mirror: true,
-              rotationDegrees:
-                  _uprightRotation(ids.secondaryOrientation, front: true),
-              aspectRatio: ids.secondaryAspectRatio,
             ),
           ),
         ],
       );
     }
 
-    return _CameraPreview(
-      textureId: ids.primary,
-      rotationDegrees: _uprightRotation(ids.primaryOrientation),
-      aspectRatio: ids.primaryAspectRatio,
+    return _interactivePreview(
+      ids: ids,
+      camera: DuetPreviewCamera.primary,
+      cameraId: _activeCameraId,
+      front: _activeCameraId == _frontCameraId,
     );
   }
 
@@ -678,6 +779,15 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
                     label: 'Photo',
                     onPressed: _takePicture,
                   ),
+                  if (!_isDualMode &&
+                      !_isRecording &&
+                      _frontCameraId != null &&
+                      _backCameraId != null)
+                    _ControlButton(
+                      icon: Icons.cameraswitch,
+                      label: 'Flip',
+                      onPressed: _switchCamera,
+                    ),
                   _ControlButton(
                     icon: Icons.close,
                     label: 'End',
@@ -696,66 +806,6 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
 // ---------------------------------------------------------------------------
 // Presentation widgets
 // ---------------------------------------------------------------------------
-
-class _CameraPreview extends StatelessWidget {
-  const _CameraPreview({
-    required this.textureId,
-    this.label,
-    this.mirror = false,
-    this.rotationDegrees = 0,
-    this.aspectRatio = 16 / 9,
-  });
-
-  final int textureId;
-  final String? label;
-  final bool mirror;
-  final int rotationDegrees;
-  final double aspectRatio;
-
-  @override
-  Widget build(BuildContext context) {
-    Widget preview = Texture(textureId: textureId);
-
-    if (rotationDegrees != 0) {
-      preview = RotatedBox(
-        quarterTurns: rotationDegrees ~/ 90,
-        child: preview,
-      );
-    }
-
-    if (mirror) {
-      preview = Transform.flip(flipX: true, child: preview);
-    }
-
-    return Stack(
-      fit: StackFit.expand,
-      children: [
-        Center(
-          child: AspectRatio(
-            aspectRatio: aspectRatio,
-            child: preview,
-          ),
-        ),
-        if (label != null)
-          Positioned(
-            left: 8,
-            top: 8,
-            child: Container(
-              padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
-              decoration: BoxDecoration(
-                color: Colors.black54,
-                borderRadius: BorderRadius.circular(4),
-              ),
-              child: Text(
-                label!,
-                style: const TextStyle(color: Colors.white, fontSize: 12),
-              ),
-            ),
-          ),
-      ],
-    );
-  }
-}
 
 /// Live view of the detection-triggered JPEG stream: most recent frame
 /// plus a running count, proving frames are crossing the channel.
