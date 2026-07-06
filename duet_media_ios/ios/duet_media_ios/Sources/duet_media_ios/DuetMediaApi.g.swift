@@ -890,6 +890,14 @@ protocol DuetMediaHostApi {
   func queryDeviceCapabilities(completion: @escaping (Result<ApiDeviceCapabilities, Error>) -> Void)
   func initialize(mode: ApiCameraMode, primaryResolution: ApiResolutionConfig?, secondaryResolution: ApiResolutionConfig?, completion: @escaping (Result<ApiTextureIds, Error>) -> Void)
   func startPreview(completion: @escaping (Result<Void, Error>) -> Void)
+  /// Switches a single-camera session to [cameraId] in place: the texture,
+  /// preview surface, and session survive, so the UI never goes black and
+  /// no re-initialize is needed. Frame analysis and streaming are stopped
+  /// (their configuration is lens-specific); restart them after the switch.
+  /// Rejected with `unsupported` while recording and in dual mode (a dual
+  /// session already runs both cameras), and with `no_camera` for an
+  /// unknown id.
+  func switchCamera(cameraId: String, completion: @escaping (Result<Void, Error>) -> Void)
   /// [videoBitrate] is bits/second (null = platform default); recording
   /// stops automatically after [maxDurationMs] when set, emitting the usual
   /// file-ready events. [audioEnabled] false records video-only (null=true).
@@ -1003,6 +1011,30 @@ class DuetMediaHostApiSetup {
       }
     } else {
       startPreviewChannel.setMessageHandler(nil)
+    }
+    /// Switches a single-camera session to [cameraId] in place: the texture,
+    /// preview surface, and session survive, so the UI never goes black and
+    /// no re-initialize is needed. Frame analysis and streaming are stopped
+    /// (their configuration is lens-specific); restart them after the switch.
+    /// Rejected with `unsupported` while recording and in dual mode (a dual
+    /// session already runs both cameras), and with `no_camera` for an
+    /// unknown id.
+    let switchCameraChannel = FlutterBasicMessageChannel(name: "dev.flutter.pigeon.duet_media_platform_interface.DuetMediaHostApi.switchCamera\(channelSuffix)", binaryMessenger: binaryMessenger, codec: codec)
+    if let api = api {
+      switchCameraChannel.setMessageHandler { message, reply in
+        let args = message as! [Any?]
+        let cameraIdArg = args[0] as! String
+        api.switchCamera(cameraId: cameraIdArg) { result in
+          switch result {
+          case .success:
+            reply(wrapResult(nil))
+          case .failure(let error):
+            reply(wrapError(error))
+          }
+        }
+      }
+    } else {
+      switchCameraChannel.setMessageHandler(nil)
     }
     /// [videoBitrate] is bits/second (null = platform default); recording
     /// stops automatically after [maxDurationMs] when set, emitting the usual

@@ -60,6 +60,16 @@ abstract class DuetMediaPlatform extends PlatformInterface {
   /// Starts the camera preview, emitting frames to the registered textures.
   Future<void> startPreview();
 
+  /// Switches a single-camera session to [cameraId] in place — the texture
+  /// and preview survive, so the UI never goes black and no re-initialize
+  /// is needed. Frame analysis and streaming are stopped (their
+  /// configuration is lens-specific); restart them after the switch.
+  /// Rejected with `unsupported` while recording and in dual mode, and
+  /// with `no_camera` for an unknown id.
+  Future<void> switchCamera(String cameraId) {
+    throw UnimplementedError('switchCamera() has not been implemented.');
+  }
+
   /// Starts recording video to file(s).
   ///
   /// If [outputDirectory] is provided, files are saved there. Otherwise

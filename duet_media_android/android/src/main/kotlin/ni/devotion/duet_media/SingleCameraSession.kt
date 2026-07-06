@@ -36,11 +36,15 @@ import java.util.*
  */
 class SingleCameraSession(
     private val context: Context,
-    private val cameraId: String,
+    initialCameraId: String,
     private val surfaceProducer: TextureRegistry.SurfaceProducer,
     private val resolution: Size,
     private val sessionManager: CameraSessionManager,
 ) : CameraSession {
+
+    // Mutable so switchCamera can retarget the session in place; camera-
+    // thread-confined like every other session field.
+    private var cameraId: String = initialCameraId
 
     // ALL mutable session state below is confined to the camera thread
     // (cameraThread): every public mutator hops onto it via
@@ -186,8 +190,22 @@ class SingleCameraSession(
     // confined like everything else. Composed into EVERY repeating request
     // via controlState.applyTo() — the single application point — so the
     // controls survive preview/recording/analysis-surface rebuilds.
-    // Lazy because characteristics lookups belong on the camera thread.
-    private val controlState by lazy { CameraControlState(characteristics()) }
+    // Created on first use (characteristics lookups belong on the camera
+    // thread) and reset by switchCamera — the ranges/regions are
+    // per-camera.
+    private var controlStateBacking: CameraControlState? = null
+    private val controlState: CameraControlState
+        get() = controlStateBacking
+            ?: CameraControlState(characteristics()).also {
+                controlStateBacking = it
+            }
+
+    // Whether the SurfaceProducer currently has a valid Surface. Flipped by
+    // the producer lifecycle callbacks (onPreviewSurfaceCleanup/Available);
+    // while false, session (re)builds omit the preview target — with
+    // Impeller the Surface is destroyed on app background, and targeting an
+    // abandoned Surface kills the whole capture session.
+    private var previewSurfaceValid = true
 
     // The builder behind the CURRENT repeating request (preview or record),
     // stored in onConfigured so live control changes can re-apply the
@@ -767,6 +785,82 @@ class SingleCameraSession(
         }
     }
 
+    override fun switchCamera(cameraId: String, onResult: (Result<Unit>) -> Unit) {
+        runOnCameraThread {
+            if (isRecording || recordingStartPending) {
+                onResult(
+                    Result.failure(
+                        FlutterError(
+                            "unsupported", "Cannot switch cameras while recording",
+                        ),
+                    ),
+                )
+                return@runOnCameraThread
+            }
+            if (cameraId == this.cameraId) {
+                onResult(Result.success(Unit))
+                return@runOnCameraThread
+            }
+            val cm = context.getSystemService(Context.CAMERA_SERVICE) as CameraManager
+            if (cameraId !in cm.cameraIdList) {
+                onResult(
+                    Result.failure(
+                        FlutterError("no_camera", "Unknown cameraId: $cameraId"),
+                    ),
+                )
+                return@runOnCameraThread
+            }
+
+            val wasPreviewing = cameraDevice != null
+
+            // Lens-specific consumers stop: the analyzer stamps results with
+            // the old lens/camera id and the streamer tags frames with it.
+            // Both run inline (we are on the camera thread).
+            stopFrameAnalysis()
+            stopStreaming()
+
+            // Tear down everything device-scoped; the SurfaceProducer and
+            // its texture are the whole point of switching in place — they
+            // survive untouched.
+            captureSession?.close()
+            captureSession = null
+            repeatingBuilder = null
+            photoReader?.close()
+            photoReader = null
+            cameraDevice?.close()
+            cameraDevice = null
+
+            this.cameraId = cameraId
+            // Zoom ranges, flash availability, and metering limits are
+            // per-camera: rebuild the control state for the new one.
+            controlStateBacking = null
+
+            if (wasPreviewing) startPreviewOnCameraThread()
+            onResult(Result.success(Unit))
+        }
+    }
+
+    override fun onPreviewSurfaceAvailable(isPrimary: Boolean) {
+        runOnCameraThread {
+            previewSurfaceValid = true
+            if (cameraDevice == null) return@runOnCameraThread
+            // Recording-aware: re-attaches the preview target to whichever
+            // session type is live.
+            rebuildPreviewSession()
+        }
+    }
+
+    override fun onPreviewSurfaceCleanup(isPrimary: Boolean) {
+        runOnCameraThread {
+            previewSurfaceValid = false
+            if (cameraDevice == null) return@runOnCameraThread
+            // Rebuild without the preview target: a live recording keeps
+            // encoding; a plain preview tears down until the surface is
+            // back. Either way the abandoned Surface is never targeted.
+            rebuildPreviewSession()
+        }
+    }
+
     // -------------------------------------------------------------------------
     // Capture controls (torch / zoom / focus / exposure)
     // -------------------------------------------------------------------------
@@ -1339,12 +1433,21 @@ class SingleCameraSession(
 
     private fun createPreviewSession() {
         val device = cameraDevice ?: return
-        val previewSurface = surfaceProducer.surface
 
         // Close the old session before creating a new one to prevent
         // the race where the old onConfigured fires on a closed session.
         captureSession?.close()
         captureSession = null
+
+        if (!previewSurfaceValid) {
+            // Flutter destroyed the producer's Surface (app backgrounded
+            // with Impeller): stay torn down — targeting the abandoned
+            // Surface would kill any new session too. The producer's
+            // onSurfaceAvailable rebuilds when the app resumes.
+            repeatingBuilder = null
+            return
+        }
+        val previewSurface = surfaceProducer.surface
 
         // Capture the analysis surface reference NOW so that the same
         // surface used to configure the session is the one added to the
@@ -1459,7 +1562,11 @@ class SingleCameraSession(
     }
 
     private fun createRecordingSession(device: CameraDevice) {
-        val previewSurface = surfaceProducer.surface
+        // Null while the producer's Surface is destroyed (app backgrounded
+        // with Impeller): the recording session then runs without a preview
+        // target and the recorder keeps encoding.
+        val previewSurface =
+            if (previewSurfaceValid) surfaceProducer.surface else null
         val recorderSurface = mediaRecorder!!.surface
 
         captureSession?.close()
@@ -1469,7 +1576,8 @@ class SingleCameraSession(
         // is used for both session configuration and CaptureRequest targets.
         val analysisSurface = analysisReader?.surface
 
-        val surfaces = mutableListOf(previewSurface, recorderSurface)
+        val surfaces = mutableListOf(recorderSurface)
+        previewSurface?.let { surfaces.add(0, it) }
         analysisSurface?.let { surfaces.add(it) }
         photoReader?.surface?.let { surfaces.add(it) }
 
@@ -1496,7 +1604,7 @@ class SingleCameraSession(
                     captureSession = session
                     try {
                         val builder = device.createCaptureRequest(CameraDevice.TEMPLATE_RECORD)
-                        builder.addTarget(previewSurface)
+                        previewSurface?.let { builder.addTarget(it) }
                         builder.addTarget(recorderSurface)
                         analysisSurface?.let { builder.addTarget(it) }
                         // Central control-state application: torch/zoom/

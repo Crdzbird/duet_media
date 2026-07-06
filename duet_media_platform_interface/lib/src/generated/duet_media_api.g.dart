@@ -1012,6 +1012,35 @@ class DuetMediaHostApi {
     }
   }
 
+  /// Switches a single-camera session to [cameraId] in place: the texture,
+  /// preview surface, and session survive, so the UI never goes black and
+  /// no re-initialize is needed. Frame analysis and streaming are stopped
+  /// (their configuration is lens-specific); restart them after the switch.
+  /// Rejected with `unsupported` while recording and in dual mode (a dual
+  /// session already runs both cameras), and with `no_camera` for an
+  /// unknown id.
+  Future<void> switchCamera(String cameraId) async {
+    final String pigeonVar_channelName = 'dev.flutter.pigeon.duet_media_platform_interface.DuetMediaHostApi.switchCamera$pigeonVar_messageChannelSuffix';
+    final BasicMessageChannel<Object?> pigeonVar_channel = BasicMessageChannel<Object?>(
+      pigeonVar_channelName,
+      pigeonChannelCodec,
+      binaryMessenger: pigeonVar_binaryMessenger,
+    );
+    final List<Object?>? pigeonVar_replyList =
+        await pigeonVar_channel.send(<Object?>[cameraId]) as List<Object?>?;
+    if (pigeonVar_replyList == null) {
+      throw _createConnectionError(pigeonVar_channelName);
+    } else if (pigeonVar_replyList.length > 1) {
+      throw PlatformException(
+        code: pigeonVar_replyList[0]! as String,
+        message: pigeonVar_replyList[1] as String?,
+        details: pigeonVar_replyList[2],
+      );
+    } else {
+      return;
+    }
+  }
+
   /// [videoBitrate] is bits/second (null = platform default); recording
   /// stops automatically after [maxDurationMs] when set, emitting the usual
   /// file-ready events. [audioEnabled] false records video-only (null=true).

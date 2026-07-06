@@ -210,6 +210,23 @@ public class DuetMediaPlugin: NSObject, FlutterPlugin, DuetMediaHostApi {
         }
     }
 
+    func switchCamera(
+        cameraId: String,
+        completion: @escaping (Result<Void, Error>) -> Void
+    ) {
+        guard let coordinator = coordinator else {
+            completion(.failure(pigeonNotInitialized()))
+            return
+        }
+        cameraQueue.async {
+            coordinator.switchCamera(to: cameraId) { result in
+                // The session resolves on its sessionQueue; Pigeon channel
+                // replies are platform-thread-only.
+                DispatchQueue.main.async { completion(result) }
+            }
+        }
+    }
+
     func startRecording(
         outputDirectory: String?,
         videoBitrate: Int64?,

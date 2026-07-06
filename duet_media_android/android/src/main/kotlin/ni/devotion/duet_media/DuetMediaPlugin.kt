@@ -208,6 +208,22 @@ class DuetMediaPlugin : FlutterPlugin, DuetMediaHostApi {
         runInBackground(callback) { manager -> manager.startPreview() }
     }
 
+    override fun switchCamera(cameraId: String, callback: (Result<Unit>) -> Unit) {
+        val manager = sessionManager ?: run {
+            callback(
+                Result.failure(
+                    FlutterError("no_engine", "Plugin not attached to engine"),
+                ),
+            )
+            return
+        }
+        // The session resolves the result on its camera thread; hop back to
+        // main — Pigeon channel replies are platform-thread-only.
+        manager.switchCamera(cameraId) { result ->
+            mainHandler.post { callback(result) }
+        }
+    }
+
     override fun startRecording(
         outputDirectory: String?,
         videoBitrate: Long?,

@@ -408,6 +408,18 @@ final class DualCameraSession: NSObject, CameraSessionProtocol {
         }
     }
 
+    func switchCamera(
+        to cameraId: String,
+        completion: @escaping (Result<Void, Error>) -> Void
+    ) {
+        // A dual session already runs both cameras — there is nothing to
+        // switch to; the Flutter side picks which texture to feature.
+        completion(.failure(PigeonError(
+            code: "unsupported",
+            message: "switchCamera is not available in dual mode",
+            details: nil)))
+    }
+
     func takePicture(
         cameraId: String?,
         jpegQuality: Int64?,

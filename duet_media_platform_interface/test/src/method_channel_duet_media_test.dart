@@ -29,6 +29,14 @@ class _RecordingHostApi extends DuetMediaHostApi {
   @override
   Future<void> stopPreview() async => _record('stopPreview');
 
+  String? switchedCameraId;
+
+  @override
+  Future<void> switchCamera(String cameraId) async {
+    switchedCameraId = cameraId;
+    _record('switchCamera');
+  }
+
   @override
   Future<void> startRecording(
     String? outputDirectory,
@@ -533,6 +541,31 @@ void main() {
           code: DuetErrorCode.cameraDisconnected,
         ),
       );
+    });
+
+    test('switchCamera passes the id through and keeps the state', () async {
+      platform.captureEventStream.listen((_) {});
+      await sendCaptureEvent(
+        ApiCaptureEvent(type: 'stateChanged', stateName: 'preview'),
+      );
+      await platform.switchCamera('front_camera');
+      expect(hostApi.calls, contains('switchCamera'));
+      expect(hostApi.switchedCameraId, 'front_camera');
+      // No state transition: previewing keeps previewing on the new camera.
+      expect(platform.state, const DuetPreviewing());
+    });
+
+    test('a rejected switchCamera rethrows and keeps the state', () async {
+      hostApi.error = PlatformException(
+        code: 'unsupported',
+        message: 'Cannot switch cameras while recording',
+      );
+      final before = platform.state;
+      await expectLater(
+        platform.switchCamera('front_camera'),
+        throwsA(isA<PlatformException>()),
+      );
+      expect(platform.state, before);
     });
 
     test(
