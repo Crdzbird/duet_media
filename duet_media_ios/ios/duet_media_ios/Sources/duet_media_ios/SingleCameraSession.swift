@@ -25,8 +25,33 @@ final class SingleCameraSession: NSObject, CameraSessionProtocol {
     private let flutterApi: DuetMediaFlutterApi
     private let cameraId: String
 
-    private var mediaWriter: MediaFileWriter?
-    private var isRecording = false
+    /// Guards every field `captureOutput` reads per frame on the video/audio
+    /// capture queues while `sessionQueue` mutates it: the recording flag and
+    /// writer, the frame analyzer, the frame streamer, and the frame-interval
+    /// auto-capture counters. Without it a reference swap on sessionQueue
+    /// races the capture-queue read — a torn ARC load can over-release and
+    /// crash. Held only for pointer-sized loads/stores, never across calls
+    /// into the guarded objects.
+    private let captureStateLock = NSLock()
+
+    private func withCaptureState<T>(_ body: () -> T) -> T {
+        captureStateLock.lock()
+        defer { captureStateLock.unlock() }
+        return body()
+    }
+
+    // Recording state: written on sessionQueue, read per-frame in
+    // `captureOutput` — all access goes through the capture-state lock.
+    private var _mediaWriter: MediaFileWriter?
+    private var _isRecording = false
+    private var mediaWriter: MediaFileWriter? {
+        get { withCaptureState { _mediaWriter } }
+        set { withCaptureState { _mediaWriter = newValue } }
+    }
+    private var isRecording: Bool {
+        get { withCaptureState { _isRecording } }
+        set { withCaptureState { _isRecording = newValue } }
+    }
 
     /// The capture device backing this session, resolved during
     /// configuration. Confined to `sessionQueue` (set in
@@ -40,19 +65,29 @@ final class SingleCameraSession: NSObject, CameraSessionProtocol {
     /// recovery, media-services reset).
     private var storedTorchEnabled: Bool?
 
-    // Auto-capture
+    // Auto-capture. The timer is sessionQueue-confined; the frame-interval
+    // fields are advanced per-frame in `captureOutput`, so they live under
+    // the capture-state lock (see `frameIntervalCaptureDue`).
     private var autoCaptureTimer: DispatchSourceTimer?
-    private var autoCaptureFrameCounter: Int = 0
-    private var autoCaptureFrameInterval: Int?
+    private var _autoCaptureFrameCounter: Int = 0
+    private var _autoCaptureFrameInterval: Int?
 
-    // Photo capture completion storage
-    private var photoCaptureCompletion: ((Result<String, Error>) -> Void)?
-    /// Directory the next captured photo is written to. Nil uses the platform
-    /// temp dir. Set per trigger (manual, timer, detection) before capture.
-    private var photoCaptureDirectory: String?
+    /// In-flight photo captures keyed by their settings' uniqueID.
+    /// `AVCapturePhotoOutput` does not retain capture delegates, so each
+    /// capture's `PhotoCaptureDelegate` is kept alive here until its final
+    /// callback. Entries are added from whichever queue triggered the capture
+    /// (plugin camera queue, sessionQueue, or the video queue's timer) and
+    /// removed on the photo output's delegate queue — hence the lock.
+    private let photoDelegatesLock = NSLock()
+    private var photoDelegates: [Int64: PhotoCaptureDelegate] = [:]
 
-    // Frame analysis
-    private var frameAnalyzer: FrameAnalyzer?
+    // Frame analysis: written on sessionQueue, read per-frame in
+    // `captureOutput` — all access goes through the capture-state lock.
+    private var _frameAnalyzer: FrameAnalyzer?
+    private var frameAnalyzer: FrameAnalyzer? {
+        get { withCaptureState { _frameAnalyzer } }
+        set { withCaptureState { _frameAnalyzer = newValue } }
+    }
 
     // Detection-triggered recording, all state confined to sessionQueue.
     /// Pending auto-stop for the active recording. A single slot is enough
@@ -73,8 +108,14 @@ final class SingleCameraSession: NSObject, CameraSessionProtocol {
     /// otherwise every debounced detection event captures (default behavior).
     private var lastAutoPhotoNs: UInt64 = 0
 
-    // Frame streaming (manual or detection-triggered)
-    private var frameStreamer: FrameStreamer?
+    // Frame streaming (manual or detection-triggered). The auto-stop item is
+    // sessionQueue-confined; the streamer reference is read per-frame in
+    // `captureOutput`, so its access goes through the capture-state lock.
+    private var _frameStreamer: FrameStreamer?
+    private var frameStreamer: FrameStreamer? {
+        get { withCaptureState { _frameStreamer } }
+        set { withCaptureState { _frameStreamer = newValue } }
+    }
     private var streamAutoStopWorkItem: DispatchWorkItem?
 
     /// Default auto-stop window for detection-triggered streaming when no
@@ -154,6 +195,25 @@ final class SingleCameraSession: NSObject, CameraSessionProtocol {
         outputDirectory: String?, videoBitrate: Int64?, maxDurationMs: Int64?,
         audioEnabled: Bool?
     ) {
+        // Hop to sessionQueue so the !isRecording guard is not a
+        // check-then-act race against the detection-triggered recording path
+        // (which runs on sessionQueue and calls the OnSessionQueue variant
+        // directly).
+        sessionQueue.async { [weak self] in
+            self?.startRecordingOnSessionQueue(
+                outputDirectory: outputDirectory,
+                videoBitrate: videoBitrate,
+                maxDurationMs: maxDurationMs,
+                audioEnabled: audioEnabled
+            )
+        }
+    }
+
+    /// Must run on `sessionQueue`.
+    private func startRecordingOnSessionQueue(
+        outputDirectory: String?, videoBitrate: Int64?, maxDurationMs: Int64?,
+        audioEnabled: Bool?
+    ) {
         guard !isRecording else { return }
 
         let dir = outputDirectory ?? NSTemporaryDirectory()
@@ -183,11 +243,9 @@ final class SingleCameraSession: NSObject, CameraSessionProtocol {
             // recording (manual or detection) runs at a time. The stop goes
             // through the normal stopRecording path so videoFileReady fires.
             if let maxMs = maxDurationMs {
-                sessionQueue.async { [weak self] in
-                    self?.scheduleRecordingAutoStopOnSessionQueue(
-                        at: .now() + .milliseconds(Int(maxMs))
-                    )
-                }
+                scheduleRecordingAutoStopOnSessionQueue(
+                    at: .now() + .milliseconds(Int(maxMs))
+                )
             }
         } catch {
             sendError(
@@ -199,25 +257,35 @@ final class SingleCameraSession: NSObject, CameraSessionProtocol {
     }
 
     func pauseRecording() {
-        guard isRecording else { return }
-        mediaWriter?.pause()
-        sendStateChanged("paused")
+        sessionQueue.async { [weak self] in
+            guard let self = self, self.isRecording else { return }
+            self.mediaWriter?.pause()
+            self.sendStateChanged("paused")
+        }
     }
 
     func resumeRecording() {
-        guard isRecording else { return }
-        mediaWriter?.resume()
-        sendStateChanged("recording")
+        sessionQueue.async { [weak self] in
+            guard let self = self, self.isRecording else { return }
+            self.mediaWriter?.resume()
+            self.sendStateChanged("recording")
+        }
     }
 
     func stopRecording() {
+        sessionQueue.async { [weak self] in
+            self?.stopRecordingOnSessionQueue()
+        }
+    }
+
+    /// Must run on `sessionQueue` — serialized with startRecording and the
+    /// detection auto-stop so the isRecording guard cannot race them.
+    private func stopRecordingOnSessionQueue() {
         guard isRecording else { return }
         isRecording = false
         // The recording is ending (manually or via the detection auto-stop
         // itself), so any pending auto-stop no longer applies.
-        sessionQueue.async { [weak self] in
-            self?.cancelRecordingAutoStopOnSessionQueue()
-        }
+        cancelRecordingAutoStopOnSessionQueue()
         let camId = cameraId
         let api = flutterApi
         mediaWriter?.finishWriting { url, error in
@@ -264,13 +332,79 @@ final class SingleCameraSession: NSObject, CameraSessionProtocol {
         let settings = detectionPhotoSettings(
             for: photoOutput, jpegQuality: jpegQuality
         )
-        photoCaptureDirectory = nil
-        photoCaptureCompletion = completion
-        photoOutput.capturePhoto(with: settings, delegate: self)
+        capturePhoto(with: settings, directory: nil, completion: completion)
+    }
+
+    /// Starts one photo capture with its own `PhotoCaptureDelegate`, retained
+    /// in `photoDelegates` until the capture's final callback (the output
+    /// does not retain delegates). Safe to call from any queue — concurrent
+    /// captures from different triggers each keep their own directory and
+    /// completion.
+    ///
+    /// A nil [completion] means an auto/detection capture: the result is
+    /// delivered as a `photoCaptured` or error capture event instead.
+    private func capturePhoto(
+        with settings: AVCapturePhotoSettings,
+        directory: String?,
+        completion: ((Result<String, Error>) -> Void)?
+    ) {
+        let camId = cameraId
+        let delegate = PhotoCaptureDelegate(
+            uniqueID: settings.uniqueID,
+            cameraId: camId,
+            directory: directory,
+            completion: { [weak self] result in
+                if let completion = completion {
+                    completion(result)
+                    return
+                }
+                guard let self = self else { return }
+                switch result {
+                case .success(let filePath):
+                    let event = ApiCaptureEvent(
+                        type: "photoCaptured",
+                        filePath: filePath,
+                        cameraId: camId
+                    )
+                    DispatchQueue.main.async { [weak self] in
+                        self?.flutterApi.onCaptureEvent(event: event) { _ in }
+                    }
+                case .failure(let error):
+                    self.sendError(
+                        message: error.localizedDescription,
+                        code: "PHOTO_CAPTURE_FAILED",
+                        cameraId: camId
+                    )
+                }
+            },
+            onFinished: { [weak self] uniqueID in
+                guard let self = self else { return }
+                self.photoDelegatesLock.lock()
+                self.photoDelegates[uniqueID] = nil
+                self.photoDelegatesLock.unlock()
+            }
+        )
+        photoDelegatesLock.lock()
+        photoDelegates[settings.uniqueID] = delegate
+        photoDelegatesLock.unlock()
+        photoOutput.capturePhoto(with: settings, delegate: delegate)
     }
 
     func startAutoCapture(config: ApiAutoCaptureConfig) {
-        stopAutoCapture()
+        sessionQueue.async { [weak self] in
+            self?.startAutoCaptureOnSessionQueue(config: config)
+        }
+    }
+
+    func stopAutoCapture() {
+        sessionQueue.async { [weak self] in
+            self?.stopAutoCaptureOnSessionQueue()
+        }
+    }
+
+    /// Must run on `sessionQueue`.
+    private func startAutoCaptureOnSessionQueue(config: ApiAutoCaptureConfig) {
+        stopAutoCaptureOnSessionQueue()
 
         switch config.type {
         case .timed:
@@ -284,20 +418,50 @@ final class SingleCameraSession: NSObject, CameraSessionProtocol {
             timer.resume()
             autoCaptureTimer = timer
         case .frameInterval:
-            autoCaptureFrameInterval = config.frameCount.map { Int($0) } ?? 30
-            autoCaptureFrameCounter = 0
+            withCaptureState {
+                _autoCaptureFrameInterval = config.frameCount.map { Int($0) } ?? 30
+                _autoCaptureFrameCounter = 0
+            }
         }
     }
 
-    func stopAutoCapture() {
+    /// Must run on `sessionQueue`.
+    private func stopAutoCaptureOnSessionQueue() {
         autoCaptureTimer?.cancel()
         autoCaptureTimer = nil
-        autoCaptureFrameInterval = nil
-        autoCaptureFrameCounter = 0
+        withCaptureState {
+            _autoCaptureFrameInterval = nil
+            _autoCaptureFrameCounter = 0
+        }
+    }
+
+    /// Called per frame from `captureOutput`: advances the frame-interval
+    /// counter and reports whether an auto photo is due. One lock scope, so a
+    /// concurrent start/stopAutoCapture reset can never interleave
+    /// mid-update.
+    private func frameIntervalCaptureDue() -> Bool {
+        withCaptureState {
+            guard let interval = _autoCaptureFrameInterval else { return false }
+            _autoCaptureFrameCounter += 1
+            guard _autoCaptureFrameCounter >= interval else { return false }
+            _autoCaptureFrameCounter = 0
+            return true
+        }
     }
 
     func startFrameAnalysis(config: ApiFrameAnalysisConfig, flutterApi: DuetMediaFlutterApi) {
-        stopFrameAnalysis()
+        sessionQueue.async { [weak self] in
+            self?.startFrameAnalysisOnSessionQueue(
+                config: config, flutterApi: flutterApi
+            )
+        }
+    }
+
+    /// Must run on `sessionQueue`.
+    private func startFrameAnalysisOnSessionQueue(
+        config: ApiFrameAnalysisConfig, flutterApi: DuetMediaFlutterApi
+    ) {
+        stopFrameAnalysisOnSessionQueue()
         // Honor the camera target: when this session's lens is not selected,
         // analysis stays off. Manual frame streaming is independent of the
         // analyzer and keeps working either way.
@@ -305,7 +469,7 @@ final class SingleCameraSession: NSObject, CameraSessionProtocol {
             return
         }
         // Fresh analysis, fresh photo cadence gate.
-        sessionQueue.async { [weak self] in self?.lastAutoPhotoNs = 0 }
+        lastAutoPhotoNs = 0
         // Captured by the analyzer's event closure so the action set and
         // stream parameters live exactly as long as the analysis they belong
         // to. The analyzer only fires when at least one action is enabled.
@@ -330,17 +494,22 @@ final class SingleCameraSession: NSObject, CameraSessionProtocol {
         frameAnalyzer = analyzer
     }
 
-    /// Stops frame analysis. A detection-started recording loses its
-    /// extension source (and its auto-stop scheduler) when the analyzer goes
-    /// away, so the pending auto-stop is cancelled and the recording is
-    /// stopped through the normal stopRecording path — videoFileReady events
-    /// still fire. A manually-started recording is left running.
     func stopFrameAnalysis() {
+        sessionQueue.async { [weak self] in
+            self?.stopFrameAnalysisOnSessionQueue()
+        }
+    }
+
+    /// Must run on `sessionQueue`. Stops frame analysis. A detection-started
+    /// recording loses its extension source (and its auto-stop scheduler)
+    /// when the analyzer goes away, so the pending auto-stop is cancelled and
+    /// the recording is stopped through the normal stopRecording path —
+    /// videoFileReady events still fire. A manually-started recording is left
+    /// running.
+    private func stopFrameAnalysisOnSessionQueue() {
         frameAnalyzer?.stop()
         frameAnalyzer = nil
-        sessionQueue.async { [weak self] in
-            self?.finishDetectionRecordingOnSessionQueue()
-        }
+        finishDetectionRecordingOnSessionQueue()
     }
 
     func startStreaming(config: ApiStreamConfig) {
@@ -374,18 +543,23 @@ final class SingleCameraSession: NSObject, CameraSessionProtocol {
     }
 
     func releaseSession() {
-        stopAutoCapture()
-        stopFrameAnalysis()
-        if isRecording {
-            mediaWriter?.cancelWriting()
-            isRecording = false
-        }
         NotificationCenter.default.removeObserver(self)
-        // Stop synchronously so the session is fully torn down before the
-        // coordinator unregisters the texture (no late frames into a dead id).
+        // Tear down synchronously (and on sessionQueue, serialized with every
+        // other state mutation) so the session is fully stopped before the
+        // coordinator unregisters the texture (no late frames into a dead
+        // id). An active recording is cancelled, not finalized: release is
+        // teardown, so no videoFileReady fires.
         sessionQueue.sync {
             previewIntended = false
+            stopAutoCaptureOnSessionQueue()
             cancelRecordingAutoStopOnSessionQueue()
+            if isRecording {
+                isRecording = false
+                mediaWriter?.cancelWriting()
+                mediaWriter = nil
+            }
+            frameAnalyzer?.stop()
+            frameAnalyzer = nil
             stopStreamerOnSessionQueue()
             if captureSession.isRunning {
                 captureSession.stopRunning()
@@ -634,11 +808,14 @@ final class SingleCameraSession: NSObject, CameraSessionProtocol {
     /// (1–100) requests an explicit JPEG quality; nil — or an output without
     /// JPEG support — keeps the platform-default settings.
     private func captureDetectionPhoto(directory: String?, jpegQuality: Int64?) {
-        photoCaptureDirectory = ensureOutputDirectory(directory)
         let settings = detectionPhotoSettings(
             for: photoOutput, jpegQuality: jpegQuality
         )
-        photoOutput.capturePhoto(with: settings, delegate: self)
+        capturePhoto(
+            with: settings,
+            directory: ensureOutputDirectory(directory),
+            completion: nil
+        )
     }
 
     /// Must run on `sessionQueue`. Starts a detection-triggered recording
@@ -659,7 +836,7 @@ final class SingleCameraSession: NSObject, CameraSessionProtocol {
             // maxDurationMs is enforced via the cap deadline below (clamping
             // every extension), not via startRecording's manual auto-stop.
             // Detection recordings always keep audio (audioEnabled nil=true).
-            startRecording(
+            startRecordingOnSessionQueue(
                 outputDirectory: ensureOutputDirectory(outputDirectory),
                 videoBitrate: videoBitrate,
                 maxDurationMs: nil,
@@ -708,7 +885,7 @@ final class SingleCameraSession: NSObject, CameraSessionProtocol {
             self.recordingAutoStopWorkItem = nil
             self.isDetectionTriggeredRecording = false
             self.detectionRecordingCapDeadline = nil
-            self.stopRecording()
+            self.stopRecordingOnSessionQueue()
         }
         recordingAutoStopWorkItem = item
         sessionQueue.asyncAfter(deadline: deadline, execute: item)
@@ -731,7 +908,7 @@ final class SingleCameraSession: NSObject, CameraSessionProtocol {
         guard isDetectionTriggeredRecording else { return }
         isDetectionTriggeredRecording = false
         detectionRecordingCapDeadline = nil
-        stopRecording()
+        stopRecordingOnSessionQueue()
     }
 
     // MARK: - Frame Streaming
@@ -946,9 +1123,11 @@ final class SingleCameraSession: NSObject, CameraSessionProtocol {
     }
 
     private func captureAutoPhoto() {
-        let settings = AVCapturePhotoSettings()
-        photoCaptureDirectory = nil
-        photoOutput.capturePhoto(with: settings, delegate: self)
+        capturePhoto(
+            with: AVCapturePhotoSettings(),
+            directory: nil,
+            completion: nil
+        )
     }
 }
 
@@ -962,6 +1141,15 @@ extension SingleCameraSession: AVCaptureVideoDataOutputSampleBufferDelegate, AVC
         from connection: AVCaptureConnection
     ) {
         if output == videoDataOutput {
+            // One atomic snapshot of everything this frame needs: sessionQueue
+            // swaps these references concurrently, and using them via the
+            // snapshot (which retains them) instead of re-reading the fields
+            // prevents torn loads and use-after-release.
+            let (analyzer, streamer, writer) = withCaptureState {
+                (_frameAnalyzer,
+                 _frameStreamer,
+                 _isRecording ? _mediaWriter : nil)
+            }
             // Update Flutter texture
             if let pixelBuffer = CMSampleBufferGetImageBuffer(sampleBuffer) {
                 cameraTexture.updatePixelBuffer(pixelBuffer)
@@ -971,92 +1159,24 @@ extension SingleCameraSession: AVCaptureVideoDataOutputSampleBufferDelegate, AVC
                 }
 
                 // Frame analysis (runs on the video queue)
-                frameAnalyzer?.analyzeBGRAPixelBuffer(pixelBuffer)
+                analyzer?.analyzeBGRAPixelBuffer(pixelBuffer)
 
                 // Frame streaming (pass-through: works without analysis)
-                frameStreamer?.processBGRAPixelBuffer(pixelBuffer)
+                streamer?.processBGRAPixelBuffer(pixelBuffer)
             }
 
             // Write to file if recording
-            if isRecording {
-                mediaWriter?.appendVideoBuffer(sampleBuffer)
-            }
+            writer?.appendVideoBuffer(sampleBuffer)
 
             // Frame-interval auto-capture
-            if let interval = autoCaptureFrameInterval {
-                autoCaptureFrameCounter += 1
-                if autoCaptureFrameCounter >= interval {
-                    autoCaptureFrameCounter = 0
-                    captureAutoPhoto()
-                }
+            if frameIntervalCaptureDue() {
+                captureAutoPhoto()
             }
         } else if output == audioDataOutput {
-            if isRecording {
-                mediaWriter?.appendAudioBuffer(sampleBuffer)
+            let writer = withCaptureState {
+                _isRecording ? _mediaWriter : nil
             }
-        }
-    }
-}
-
-// MARK: - AVCapturePhotoCaptureDelegate
-
-extension SingleCameraSession: AVCapturePhotoCaptureDelegate {
-
-    func photoOutput(
-        _ output: AVCapturePhotoOutput,
-        didFinishProcessingPhoto photo: AVCapturePhoto,
-        error: Error?
-    ) {
-        if let error = error {
-            if let completion = photoCaptureCompletion {
-                photoCaptureCompletion = nil
-                completion(.failure(error))
-            } else {
-                sendError(
-                    message: error.localizedDescription,
-                    code: "PHOTO_CAPTURE_FAILED",
-                    cameraId: cameraId
-                )
-            }
-            return
-        }
-
-        guard let data = photo.fileDataRepresentation() else {
-            let err = NSError(domain: "DuetMedia", code: -1,
-                              userInfo: [NSLocalizedDescriptionKey: "No photo data"])
-            if let completion = photoCaptureCompletion {
-                photoCaptureCompletion = nil
-                completion(.failure(err))
-            }
-            return
-        }
-
-        let dir = photoCaptureDirectory ?? NSTemporaryDirectory()
-        photoCaptureDirectory = nil
-        let fileName = "duet_photo_\(cameraId)_\(Int(Date().timeIntervalSince1970 * 1000)).jpg"
-        let filePath = (dir as NSString).appendingPathComponent(fileName)
-
-        do {
-            try data.write(to: URL(fileURLWithPath: filePath))
-            if let completion = photoCaptureCompletion {
-                photoCaptureCompletion = nil
-                completion(.success(filePath))
-            } else {
-                // Auto-capture event
-                let event = ApiCaptureEvent(
-                    type: "photoCaptured",
-                    filePath: filePath,
-                    cameraId: cameraId
-                )
-                DispatchQueue.main.async { [weak self] in
-                    self?.flutterApi.onCaptureEvent(event: event) { _ in }
-                }
-            }
-        } catch {
-            if let completion = photoCaptureCompletion {
-                photoCaptureCompletion = nil
-                completion(.failure(error))
-            }
+            writer?.appendAudioBuffer(sampleBuffer)
         }
     }
 }
