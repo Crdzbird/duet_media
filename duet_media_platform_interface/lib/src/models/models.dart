@@ -4,6 +4,7 @@ export 'duet_camera_mode.dart';
 export 'duet_capture_event.dart';
 export 'duet_detected_object.dart';
 export 'duet_detection_actions.dart';
+export 'duet_detection_box.dart';
 export 'duet_detection_camera.dart';
 export 'duet_device_capabilities.dart';
 export 'duet_error_code.dart';

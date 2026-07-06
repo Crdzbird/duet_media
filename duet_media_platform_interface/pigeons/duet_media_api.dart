@@ -108,11 +108,22 @@ class ApiCameraDescription {
     required this.id,
     required this.lensDirection,
     required this.sensorOrientation,
+    this.minZoom,
+    this.maxZoom,
   });
 
   final String id;
   final ApiLensDirection lensDirection;
   final int sensorOrientation;
+
+  /// Minimum zoom ratio the camera supports (< 1.0 on ultra-wide-capable
+  /// devices). Null when the platform did not report a range.
+  final double? minZoom;
+
+  /// Maximum zoom ratio the camera supports. Null when the platform did
+  /// not report a range. Lets pinch-to-zoom UIs clamp and show a slider
+  /// range instead of discovering the limit by silent native clamping.
+  final double? maxZoom;
 }
 
 class ApiCameraMode {
@@ -317,6 +328,35 @@ class ApiFrameAnalysisConfig {
   final double? lowLightThreshold;
 }
 
+/// One detected object with its bounding box.
+///
+/// Box coordinates are normalized to [0,1] relative to the analyzed frame
+/// in sensor orientation (the same space the preview texture is rendered
+/// from), ymin/xmin top-left, ymax/xmax bottom-right. An overlay drawn in
+/// texture space — inside the preview's rotation/mirror transform — can use
+/// them directly.
+class ApiDetectionBox {
+  ApiDetectionBox({
+    required this.classId,
+    required this.score,
+    required this.ymin,
+    required this.xmin,
+    required this.ymax,
+    required this.xmax,
+  });
+
+  /// Raw model class id (COCO 90-slot index).
+  final int classId;
+
+  /// Detection confidence (0.0–1.0).
+  final double score;
+
+  final double ymin;
+  final double xmin;
+  final double ymax;
+  final double xmax;
+}
+
 class ApiAnalysisResult {
   ApiAnalysisResult({
     required this.motionDetected,
@@ -357,6 +397,12 @@ class ApiAnalysisResult {
 
   /// Whether [luminance] is below the configured low-light threshold.
   final bool? lowLight;
+
+  /// All detections above threshold from the analyzed frame (capped
+  /// natively, currently at 16), sorted by descending score. Null when the
+  /// TFLite detector is not active. Enables live bounding-box overlays;
+  /// the legacy top-1 fields above remain for cheap consumers.
+  final List<ApiDetectionBox>? detections;
 }
 
 class ApiCaptureEvent {
@@ -385,6 +431,10 @@ class ApiCaptureEvent {
 abstract class DuetMediaHostApi {
   String getPlatformName();
 
+  /// Async so camera-characteristics enumeration can run off the platform
+  /// main thread — a synchronous handler would block it for tens of ms and
+  /// drop preview frames when queried while previewing.
+  @async
   ApiDeviceCapabilities queryDeviceCapabilities();
 
   @async

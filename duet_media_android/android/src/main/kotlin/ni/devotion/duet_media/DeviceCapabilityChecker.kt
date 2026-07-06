@@ -47,11 +47,32 @@ object DeviceCapabilityChecker {
             val facing = characteristics.get(CameraCharacteristics.LENS_FACING) ?: continue
             val orientation = characteristics.get(CameraCharacteristics.SENSOR_ORIENTATION) ?: 0
 
+            // Zoom range: CONTROL_ZOOM_RATIO_RANGE on API 30+ (its lower
+            // bound dips below 1.0 where an ultra-wide backs the logical
+            // camera); otherwise the digital-zoom ceiling, floored at 1.0.
+            var minZoom = 1.0
+            var maxZoom: Double? = null
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
+                characteristics.get(
+                    CameraCharacteristics.CONTROL_ZOOM_RATIO_RANGE,
+                )?.let {
+                    minZoom = it.lower.toDouble()
+                    maxZoom = it.upper.toDouble()
+                }
+            }
+            if (maxZoom == null) {
+                characteristics.get(
+                    CameraCharacteristics.SCALER_AVAILABLE_MAX_DIGITAL_ZOOM,
+                )?.let { maxZoom = it.toDouble().coerceAtLeast(1.0) }
+            }
+
             cameras.add(
                 ApiCameraDescription(
                     id = id,
                     lensDirection = lensDirection(facing),
                     sensorOrientation = orientation.toLong(),
+                    minZoom = minZoom,
+                    maxZoom = maxZoom,
                 )
             )
 

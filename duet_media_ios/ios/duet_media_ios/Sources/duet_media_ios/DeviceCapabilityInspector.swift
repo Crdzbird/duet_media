@@ -46,10 +46,15 @@ enum DeviceCapabilityInspector {
                 continue
             }
 
+            // All iOS camera sensors are landscape-mounted — 90°, exactly
+            // what every rotation formula in this plugin assumes (a 0 here
+            // would break Dart-side rotation math built from capabilities).
             cameras.append(ApiCameraDescription(
                 id: id,
                 lensDirection: direction,
-                sensorOrientation: 0
+                sensorOrientation: iosSensorOrientationDegrees,
+                minZoom: Double(device.minAvailableVideoZoomFactor),
+                maxZoom: Double(device.maxAvailableVideoZoomFactor)
             ))
         }
 

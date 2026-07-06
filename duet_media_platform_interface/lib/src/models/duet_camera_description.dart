@@ -8,6 +8,8 @@ final class DuetCameraDescription extends Equatable {
     required this.id,
     required this.lensDirection,
     required this.sensorOrientation,
+    this.minZoom,
+    this.maxZoom,
   });
 
   /// Opaque platform-specific camera identifier.
@@ -20,6 +22,17 @@ final class DuetCameraDescription extends Equatable {
   /// to be upright on the device screen in its native orientation.
   final int sensorOrientation;
 
+  /// Minimum zoom ratio the camera supports (< 1.0 on devices that expose
+  /// an ultra-wide through the same logical camera). Null when the
+  /// platform did not report a range.
+  final double? minZoom;
+
+  /// Maximum zoom ratio the camera supports. Null when the platform did
+  /// not report a range. Use it to clamp pinch-to-zoom UIs instead of
+  /// discovering the limit through silent native clamping.
+  final double? maxZoom;
+
   @override
-  List<Object?> get props => [id, lensDirection, sensorOrientation];
+  List<Object?> get props =>
+      [id, lensDirection, sensorOrientation, minZoom, maxZoom];
 }

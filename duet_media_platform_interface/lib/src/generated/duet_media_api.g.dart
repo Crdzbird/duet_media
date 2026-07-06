@@ -149,6 +149,8 @@ class ApiCameraDescription {
     required this.id,
     required this.lensDirection,
     required this.sensorOrientation,
+    this.minZoom,
+    this.maxZoom,
   });
 
   String id;
@@ -157,11 +159,22 @@ class ApiCameraDescription {
 
   int sensorOrientation;
 
+  /// Minimum zoom ratio the camera supports (< 1.0 on ultra-wide-capable
+  /// devices). Null when the platform did not report a range.
+  double? minZoom;
+
+  /// Maximum zoom ratio the camera supports. Null when the platform did
+  /// not report a range. Lets pinch-to-zoom UIs clamp and show a slider
+  /// range instead of discovering the limit by silent native clamping.
+  double? maxZoom;
+
   Object encode() {
     return <Object?>[
       id,
       lensDirection,
       sensorOrientation,
+      minZoom,
+      maxZoom,
     ];
   }
 
@@ -171,6 +184,8 @@ class ApiCameraDescription {
       id: result[0]! as String,
       lensDirection: result[1]! as ApiLensDirection,
       sensorOrientation: result[2]! as int,
+      minZoom: result[3] as double?,
+      maxZoom: result[4] as double?,
     );
   }
 }
@@ -571,6 +586,61 @@ class ApiFrameAnalysisConfig {
   }
 }
 
+/// One detected object with its bounding box.
+///
+/// Box coordinates are normalized to [0,1] relative to the analyzed frame
+/// in sensor orientation (the same space the preview texture is rendered
+/// from), ymin/xmin top-left, ymax/xmax bottom-right. An overlay drawn in
+/// texture space — inside the preview's rotation/mirror transform — can use
+/// them directly.
+class ApiDetectionBox {
+  ApiDetectionBox({
+    required this.classId,
+    required this.score,
+    required this.ymin,
+    required this.xmin,
+    required this.ymax,
+    required this.xmax,
+  });
+
+  /// Raw model class id (COCO 90-slot index).
+  int classId;
+
+  /// Detection confidence (0.0–1.0).
+  double score;
+
+  double ymin;
+
+  double xmin;
+
+  double ymax;
+
+  double xmax;
+
+  Object encode() {
+    return <Object?>[
+      classId,
+      score,
+      ymin,
+      xmin,
+      ymax,
+      xmax,
+    ];
+  }
+
+  static ApiDetectionBox decode(Object result) {
+    result as List<Object?>;
+    return ApiDetectionBox(
+      classId: result[0]! as int,
+      score: result[1]! as double,
+      ymin: result[2]! as double,
+      xmin: result[3]! as double,
+      ymax: result[4]! as double,
+      xmax: result[5]! as double,
+    );
+  }
+}
+
 class ApiAnalysisResult {
   ApiAnalysisResult({
     required this.motionDetected,
@@ -584,6 +654,7 @@ class ApiAnalysisResult {
     this.cameraId,
     this.luminance,
     this.lowLight,
+    this.detections,
   });
 
   bool motionDetected;
@@ -617,6 +688,12 @@ class ApiAnalysisResult {
   /// Whether [luminance] is below the configured low-light threshold.
   bool? lowLight;
 
+  /// All detections above threshold from the analyzed frame (capped
+  /// natively, currently at 16), sorted by descending score. Null when the
+  /// TFLite detector is not active. Enables live bounding-box overlays;
+  /// the legacy top-1 fields above remain for cheap consumers.
+  List<ApiDetectionBox>? detections;
+
   Object encode() {
     return <Object?>[
       motionDetected,
@@ -630,6 +707,7 @@ class ApiAnalysisResult {
       cameraId,
       luminance,
       lowLight,
+      detections,
     ];
   }
 
@@ -647,6 +725,7 @@ class ApiAnalysisResult {
       cameraId: result[8] as String?,
       luminance: result[9] as double?,
       lowLight: result[10] as bool?,
+      detections: (result[11] as List<Object?>?)?.cast<ApiDetectionBox>(),
     );
   }
 }
@@ -750,11 +829,14 @@ class _PigeonCodec extends StandardMessageCodec {
     }    else if (value is ApiFrameAnalysisConfig) {
       buffer.putUint8(143);
       writeValue(buffer, value.encode());
-    }    else if (value is ApiAnalysisResult) {
+    }    else if (value is ApiDetectionBox) {
       buffer.putUint8(144);
       writeValue(buffer, value.encode());
-    }    else if (value is ApiCaptureEvent) {
+    }    else if (value is ApiAnalysisResult) {
       buffer.putUint8(145);
+      writeValue(buffer, value.encode());
+    }    else if (value is ApiCaptureEvent) {
+      buffer.putUint8(146);
       writeValue(buffer, value.encode());
     } else {
       super.writeValue(buffer, value);
@@ -800,8 +882,10 @@ class _PigeonCodec extends StandardMessageCodec {
       case 143: 
         return ApiFrameAnalysisConfig.decode(readValue(buffer)!);
       case 144: 
-        return ApiAnalysisResult.decode(readValue(buffer)!);
+        return ApiDetectionBox.decode(readValue(buffer)!);
       case 145: 
+        return ApiAnalysisResult.decode(readValue(buffer)!);
+      case 146: 
         return ApiCaptureEvent.decode(readValue(buffer)!);
       default:
         return super.readValueOfType(type, buffer);
@@ -849,6 +933,9 @@ class DuetMediaHostApi {
     }
   }
 
+  /// Async so camera-characteristics enumeration can run off the platform
+  /// main thread — a synchronous handler would block it for tens of ms and
+  /// drop preview frames when queried while previewing.
   Future<ApiDeviceCapabilities> queryDeviceCapabilities() async {
     final String pigeonVar_channelName = 'dev.flutter.pigeon.duet_media_platform_interface.DuetMediaHostApi.queryDeviceCapabilities$pigeonVar_messageChannelSuffix';
     final BasicMessageChannel<Object?> pigeonVar_channel = BasicMessageChannel<Object?>(

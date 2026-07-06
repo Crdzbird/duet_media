@@ -1,4 +1,5 @@
 import 'package:duet_media_platform_interface/src/models/duet_detected_object.dart';
+import 'package:duet_media_platform_interface/src/models/duet_detection_box.dart';
 import 'package:duet_media_platform_interface/src/models/duet_lens_direction.dart';
 import 'package:equatable/equatable.dart';
 
@@ -20,6 +21,7 @@ final class DuetAnalysisResult extends Equatable {
     this.cameraId,
     this.luminance,
     this.isLowLight = false,
+    this.detections,
   });
 
   /// Whether motion was detected in the frame.
@@ -60,6 +62,14 @@ final class DuetAnalysisResult extends Equatable {
   /// warning or adapt behavior.
   final bool isLowLight;
 
+  /// All detections above threshold from the analyzed frame, sorted by
+  /// descending score (capped natively, currently at 16). Null when the
+  /// TFLite detector is not active for this stream. Box coordinates are
+  /// normalized to the analyzed frame in sensor orientation — paint them
+  /// in texture space (e.g. `DuetCameraPreview.overlay`) and the preview's
+  /// rotation/mirror transform aligns them for free.
+  final List<DuetDetectionBox>? detections;
+
   /// Human-readable label of the top detected object, or null when
   /// nothing was detected.
   String? get objectLabel => objectDetected ? objectType.label : null;
@@ -77,5 +87,6 @@ final class DuetAnalysisResult extends Equatable {
         cameraId,
         luminance,
         isLowLight,
+        detections,
       ];
 }

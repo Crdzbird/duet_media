@@ -57,6 +57,8 @@ extension on ApiCameraDescription {
         id: id,
         lensDirection: DuetLensDirection.values.byName(lensDirection.name),
         sensorOrientation: sensorOrientation,
+        minZoom: minZoom,
+        maxZoom: maxZoom,
       );
 }
 
@@ -148,6 +150,7 @@ class MethodChannelDuetMedia extends DuetMediaPlatform {
   StreamController<int>? _rotationController;
   StreamController<DuetRecordingState>? _stateController;
   DuetRecordingState _state = const DuetUninitialized();
+  int? _deviceRotation;
   bool _flutterApiSetUp = false;
 
   StreamController<DuetCaptureEvent> get _events =>
@@ -199,6 +202,27 @@ class MethodChannelDuetMedia extends DuetMediaPlatform {
         _ => null,
       };
 
+  /// Error codes that describe an informational notice or a failed
+  /// side-operation while the session itself keeps running exactly as
+  /// before. These must NOT clobber the lifecycle state: flipping a healthy
+  /// `DuetRecording` to `DuetError` because the torch has no flash breaks
+  /// every UI gating on the state. Unknown codes stay fatal — an
+  /// unrecognized failure may well have killed the session, and the next
+  /// native `StateChanged` corrects a false alarm.
+  static const _nonLifecycleErrorCodes = <String?>{
+    DuetErrorCode.recordingInfo,
+    DuetErrorCode.dualConfigurationDowngraded,
+    DuetErrorCode.malformedEvent,
+    DuetErrorCode.modelLoadFailed,
+    DuetErrorCode.streamCameraUnavailable,
+    DuetErrorCode.autoCaptureError,
+    DuetErrorCode.photoCaptureFailed,
+    DuetErrorCode.unsupported,
+    DuetErrorCode.operationError,
+    DuetErrorCode.cameraInterrupted,
+    DuetErrorCode.cameraRuntimeError,
+  };
+
   /// Applies a native capture event to [_state] (native is the source of
   /// truth for the lifecycle) and forwards it to listeners.
   void _handleCaptureEvent(DuetCaptureEvent event) {
@@ -207,7 +231,11 @@ class MethodChannelDuetMedia extends DuetMediaPlatform {
         final mapped = _stateFromName(stateName);
         if (mapped != null) _setState(mapped);
       case CaptureError(:final message, :final code):
-        _setState(DuetError(message: message, code: code));
+        // Informational / per-operation errors reach listeners via
+        // [captureEventStream] below but leave the lifecycle state alone.
+        if (!_nonLifecycleErrorCodes.contains(code)) {
+          _setState(DuetError(message: message, code: code));
+        }
       case VideoFileReady():
       case PhotoCaptured():
         break;
@@ -233,31 +261,36 @@ class MethodChannelDuetMedia extends DuetMediaPlatform {
   }
 
   void _handleDeviceRotation(int degrees) {
+    // Cached so late subscribers (a preview widget built after initialize)
+    // can read the current rotation instead of missing the one-shot
+    // startup event.
+    _deviceRotation = degrees;
     final controller = _rotationController;
     if (controller != null && !controller.isClosed) {
       controller.add(degrees);
     }
   }
 
-  /// Runs a host-API command, transitioning to [DuetError] on a platform
-  /// failure (then rethrowing) or to [onSuccess] on success.
+  /// Runs a host-API command, transitioning to [onSuccess] on success.
+  ///
+  /// A rejected command rethrows to the caller but does NOT touch the
+  /// lifecycle state: the rejection means the session was left exactly as
+  /// it was (double-start, pause on an unsupported API level, ...), and
+  /// native emits a `CaptureError`/`StateChanged` event for any failure
+  /// that really does change the session.
   Future<void> _runCommand(
     Future<void> Function() command, {
     DuetRecordingState? onSuccess,
   }) async {
-    try {
-      await command();
-      if (onSuccess != null) _setState(onSuccess);
-    } on PlatformException catch (e) {
-      _setState(
-        DuetError(message: e.message ?? 'Operation failed', code: e.code),
-      );
-      rethrow;
-    }
+    await command();
+    if (onSuccess != null) _setState(onSuccess);
   }
 
   @override
   DuetRecordingState get state => _state;
+
+  @override
+  int? get deviceRotation => _deviceRotation;
 
   @override
   Stream<DuetRecordingState> get stateStream {
@@ -354,11 +387,15 @@ class MethodChannelDuetMedia extends DuetMediaPlatform {
         );
         _flutterApiSetUp = false;
       }
-      await _eventController?.close();
-      await _analysisController?.close();
-      await _streamFrameController?.close();
-      await _rotationController?.close();
-      await _stateController?.close();
+      // close() is deliberately not awaited: its future completes only
+      // after every listener received the done event, and a paused
+      // broadcast subscription (`await for` with a slow body) would hang
+      // dispose() indefinitely. Teardown must not depend on consumers.
+      unawaited(_eventController?.close());
+      unawaited(_analysisController?.close());
+      unawaited(_streamFrameController?.close());
+      unawaited(_rotationController?.close());
+      unawaited(_stateController?.close());
       _eventController = null;
       _analysisController = null;
       _streamFrameController = null;
@@ -499,6 +536,18 @@ extension on ApiAnalysisResult {
         cameraId: cameraId,
         luminance: luminance,
         isLowLight: lowLight ?? false,
+        detections: detections
+            ?.map(
+              (d) => DuetDetectionBox(
+                object: DuetDetectedObject.fromClassId(d.classId),
+                score: d.score,
+                ymin: d.ymin,
+                xmin: d.xmin,
+                ymax: d.ymax,
+                xmax: d.xmax,
+              ),
+            )
+            .toList(),
       );
 }
 

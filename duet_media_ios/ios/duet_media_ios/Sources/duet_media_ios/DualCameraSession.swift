@@ -1393,6 +1393,12 @@ final class DualCameraSession: NSObject, CameraSessionProtocol {
             return
         }
         session.addConnection(videoConnection)
+        // Handheld recordings without stabilization look visibly worse than
+        // every stock camera app; .auto lets the system pick the best mode
+        // the multi-cam format supports (possibly none under budget).
+        if videoConnection.isVideoStabilizationSupported {
+            videoConnection.preferredVideoStabilizationMode = .auto
+        }
         if device.position == .front {
             // Mirror the front stream so recordings/streams match what users
             // expect from a selfie preview. Owning the connection (instead of
@@ -1496,10 +1502,11 @@ extension DualCameraSession: AVCaptureVideoDataOutputSampleBufferDelegate, AVCap
         if output == backVideoOutput {
             if let pixelBuffer = CMSampleBufferGetImageBuffer(sampleBuffer) {
                 backTexture.updatePixelBuffer(pixelBuffer)
-                DispatchQueue.main.async { [weak self] in
-                    guard let self = self else { return }
-                    self.textureRegistry.textureFrameAvailable(self.backTextureId)
-                }
+                // Thread-safe by contract (the official camera plugin calls
+                // it from its capture queue too); the old per-frame
+                // main-queue hop cost a block allocation + hop at up to
+                // 2x60 Hz in dual mode.
+                textureRegistry.textureFrameAvailable(backTextureId)
 
                 // Frame analysis (runs on the back video queue)
                 backFrameAnalyzer?.analyzeBGRAPixelBuffer(pixelBuffer)
@@ -1521,10 +1528,7 @@ extension DualCameraSession: AVCaptureVideoDataOutputSampleBufferDelegate, AVCap
         } else if output == frontVideoOutput {
             if let pixelBuffer = CMSampleBufferGetImageBuffer(sampleBuffer) {
                 frontTexture.updatePixelBuffer(pixelBuffer)
-                DispatchQueue.main.async { [weak self] in
-                    guard let self = self else { return }
-                    self.textureRegistry.textureFrameAvailable(self.frontTextureId)
-                }
+                textureRegistry.textureFrameAvailable(frontTextureId)
 
                 // Frame analysis (runs on the front video queue)
                 frontFrameAnalyzer?.analyzeBGRAPixelBuffer(pixelBuffer)

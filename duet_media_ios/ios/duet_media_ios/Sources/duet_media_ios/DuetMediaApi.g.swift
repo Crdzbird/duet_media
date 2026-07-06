@@ -183,6 +183,13 @@ struct ApiCameraDescription {
   var id: String
   var lensDirection: ApiLensDirection
   var sensorOrientation: Int64
+  /// Minimum zoom ratio the camera supports (< 1.0 on ultra-wide-capable
+  /// devices). Null when the platform did not report a range.
+  var minZoom: Double? = nil
+  /// Maximum zoom ratio the camera supports. Null when the platform did
+  /// not report a range. Lets pinch-to-zoom UIs clamp and show a slider
+  /// range instead of discovering the limit by silent native clamping.
+  var maxZoom: Double? = nil
 
 
   // swift-format-ignore: AlwaysUseLowerCamelCase
@@ -190,11 +197,15 @@ struct ApiCameraDescription {
     let id = pigeonVar_list[0] as! String
     let lensDirection = pigeonVar_list[1] as! ApiLensDirection
     let sensorOrientation = pigeonVar_list[2] as! Int64
+    let minZoom: Double? = nilOrValue(pigeonVar_list[3])
+    let maxZoom: Double? = nilOrValue(pigeonVar_list[4])
 
     return ApiCameraDescription(
       id: id,
       lensDirection: lensDirection,
-      sensorOrientation: sensorOrientation
+      sensorOrientation: sensorOrientation,
+      minZoom: minZoom,
+      maxZoom: maxZoom
     )
   }
   func toList() -> [Any?] {
@@ -202,6 +213,8 @@ struct ApiCameraDescription {
       id,
       lensDirection,
       sensorOrientation,
+      minZoom,
+      maxZoom,
     ]
   }
 }
@@ -559,6 +572,56 @@ struct ApiFrameAnalysisConfig {
   }
 }
 
+/// One detected object with its bounding box.
+///
+/// Box coordinates are normalized to [0,1] relative to the analyzed frame
+/// in sensor orientation (the same space the preview texture is rendered
+/// from), ymin/xmin top-left, ymax/xmax bottom-right. An overlay drawn in
+/// texture space — inside the preview's rotation/mirror transform — can use
+/// them directly.
+///
+/// Generated class from Pigeon that represents data sent in messages.
+struct ApiDetectionBox {
+  /// Raw model class id (COCO 90-slot index).
+  var classId: Int64
+  /// Detection confidence (0.0–1.0).
+  var score: Double
+  var ymin: Double
+  var xmin: Double
+  var ymax: Double
+  var xmax: Double
+
+
+  // swift-format-ignore: AlwaysUseLowerCamelCase
+  static func fromList(_ pigeonVar_list: [Any?]) -> ApiDetectionBox? {
+    let classId = pigeonVar_list[0] as! Int64
+    let score = pigeonVar_list[1] as! Double
+    let ymin = pigeonVar_list[2] as! Double
+    let xmin = pigeonVar_list[3] as! Double
+    let ymax = pigeonVar_list[4] as! Double
+    let xmax = pigeonVar_list[5] as! Double
+
+    return ApiDetectionBox(
+      classId: classId,
+      score: score,
+      ymin: ymin,
+      xmin: xmin,
+      ymax: ymax,
+      xmax: xmax
+    )
+  }
+  func toList() -> [Any?] {
+    return [
+      classId,
+      score,
+      ymin,
+      xmin,
+      ymax,
+      xmax,
+    ]
+  }
+}
+
 /// Generated class from Pigeon that represents data sent in messages.
 struct ApiAnalysisResult {
   var motionDetected: Bool
@@ -581,6 +644,11 @@ struct ApiAnalysisResult {
   var luminance: Double? = nil
   /// Whether [luminance] is below the configured low-light threshold.
   var lowLight: Bool? = nil
+  /// All detections above threshold from the analyzed frame (capped
+  /// natively, currently at 16), sorted by descending score. Null when the
+  /// TFLite detector is not active. Enables live bounding-box overlays;
+  /// the legacy top-1 fields above remain for cheap consumers.
+  var detections: [ApiDetectionBox]? = nil
 
 
   // swift-format-ignore: AlwaysUseLowerCamelCase
@@ -596,6 +664,7 @@ struct ApiAnalysisResult {
     let cameraId: String? = nilOrValue(pigeonVar_list[8])
     let luminance: Double? = nilOrValue(pigeonVar_list[9])
     let lowLight: Bool? = nilOrValue(pigeonVar_list[10])
+    let detections: [ApiDetectionBox]? = nilOrValue(pigeonVar_list[11])
 
     return ApiAnalysisResult(
       motionDetected: motionDetected,
@@ -608,7 +677,8 @@ struct ApiAnalysisResult {
       lensDirection: lensDirection,
       cameraId: cameraId,
       luminance: luminance,
-      lowLight: lowLight
+      lowLight: lowLight,
+      detections: detections
     )
   }
   func toList() -> [Any?] {
@@ -624,6 +694,7 @@ struct ApiAnalysisResult {
       cameraId,
       luminance,
       lowLight,
+      detections,
     ]
   }
 }
@@ -722,8 +793,10 @@ private class DuetMediaApiPigeonCodecReader: FlutterStandardReader {
     case 143:
       return ApiFrameAnalysisConfig.fromList(self.readValue() as! [Any?])
     case 144:
-      return ApiAnalysisResult.fromList(self.readValue() as! [Any?])
+      return ApiDetectionBox.fromList(self.readValue() as! [Any?])
     case 145:
+      return ApiAnalysisResult.fromList(self.readValue() as! [Any?])
+    case 146:
       return ApiCaptureEvent.fromList(self.readValue() as! [Any?])
     default:
       return super.readValue(ofType: type)
@@ -778,11 +851,14 @@ private class DuetMediaApiPigeonCodecWriter: FlutterStandardWriter {
     } else if let value = value as? ApiFrameAnalysisConfig {
       super.writeByte(143)
       super.writeValue(value.toList())
-    } else if let value = value as? ApiAnalysisResult {
+    } else if let value = value as? ApiDetectionBox {
       super.writeByte(144)
       super.writeValue(value.toList())
-    } else if let value = value as? ApiCaptureEvent {
+    } else if let value = value as? ApiAnalysisResult {
       super.writeByte(145)
+      super.writeValue(value.toList())
+    } else if let value = value as? ApiCaptureEvent {
+      super.writeByte(146)
       super.writeValue(value.toList())
     } else {
       super.writeValue(value)
@@ -808,7 +884,10 @@ class DuetMediaApiPigeonCodec: FlutterStandardMessageCodec, @unchecked Sendable 
 /// Generated protocol from Pigeon that represents a handler of messages from Flutter.
 protocol DuetMediaHostApi {
   func getPlatformName() throws -> String
-  func queryDeviceCapabilities() throws -> ApiDeviceCapabilities
+  /// Async so camera-characteristics enumeration can run off the platform
+  /// main thread — a synchronous handler would block it for tens of ms and
+  /// drop preview frames when queried while previewing.
+  func queryDeviceCapabilities(completion: @escaping (Result<ApiDeviceCapabilities, Error>) -> Void)
   func initialize(mode: ApiCameraMode, primaryResolution: ApiResolutionConfig?, secondaryResolution: ApiResolutionConfig?, completion: @escaping (Result<ApiTextureIds, Error>) -> Void)
   func startPreview(completion: @escaping (Result<Void, Error>) -> Void)
   /// [videoBitrate] is bits/second (null = platform default); recording
@@ -873,14 +952,19 @@ class DuetMediaHostApiSetup {
     } else {
       getPlatformNameChannel.setMessageHandler(nil)
     }
+    /// Async so camera-characteristics enumeration can run off the platform
+    /// main thread — a synchronous handler would block it for tens of ms and
+    /// drop preview frames when queried while previewing.
     let queryDeviceCapabilitiesChannel = FlutterBasicMessageChannel(name: "dev.flutter.pigeon.duet_media_platform_interface.DuetMediaHostApi.queryDeviceCapabilities\(channelSuffix)", binaryMessenger: binaryMessenger, codec: codec)
     if let api = api {
       queryDeviceCapabilitiesChannel.setMessageHandler { _, reply in
-        do {
-          let result = try api.queryDeviceCapabilities()
-          reply(wrapResult(result))
-        } catch {
-          reply(wrapError(error))
+        api.queryDeviceCapabilities { result in
+          switch result {
+          case .success(let res):
+            reply(wrapResult(res))
+          case .failure(let error):
+            reply(wrapError(error))
+          }
         }
       }
     } else {

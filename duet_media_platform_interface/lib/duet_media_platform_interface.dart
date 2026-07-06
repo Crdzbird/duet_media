@@ -174,6 +174,13 @@ abstract class DuetMediaPlatform extends PlatformInterface {
   /// front camera: `(sensorOrientation + rotation) % 360` (then mirrored).
   Stream<int> get deviceRotationStream;
 
+  /// The most recent display rotation in degrees (0/90/180/270), or null
+  /// when the platform has not reported one yet. Lets consumers that
+  /// subscribe to [deviceRotationStream] after initialization (the natural
+  /// widget build order) read the current value instead of missing the
+  /// one-shot startup event.
+  int? get deviceRotation => null;
+
   /// The current recording state.
   DuetRecordingState get state;
 
