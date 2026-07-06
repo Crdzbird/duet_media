@@ -886,6 +886,16 @@ interface DuetMediaHostApi {
   fun initialize(mode: ApiCameraMode, primaryResolution: ApiResolutionConfig?, secondaryResolution: ApiResolutionConfig?, callback: (Result<ApiTextureIds>) -> Unit)
   fun startPreview(callback: (Result<Unit>) -> Unit)
   /**
+   * Switches a single-camera session to [cameraId] in place: the texture,
+   * preview surface, and session survive, so the UI never goes black and
+   * no re-initialize is needed. Frame analysis and streaming are stopped
+   * (their configuration is lens-specific); restart them after the switch.
+   * Rejected with `unsupported` while recording and in dual mode (a dual
+   * session already runs both cameras), and with `no_camera` for an
+   * unknown id.
+   */
+  fun switchCamera(cameraId: String, callback: (Result<Unit>) -> Unit)
+  /**
    * [videoBitrate] is bits/second (null = platform default); recording
    * stops automatically after [maxDurationMs] when set, emitting the usual
    * file-ready events. [audioEnabled] false records video-only (null=true).
@@ -1010,6 +1020,25 @@ interface DuetMediaHostApi {
         if (api != null) {
           channel.setMessageHandler { _, reply ->
             api.startPreview{ result: Result<Unit> ->
+              val error = result.exceptionOrNull()
+              if (error != null) {
+                reply.reply(wrapError(error))
+              } else {
+                reply.reply(wrapResult(null))
+              }
+            }
+          }
+        } else {
+          channel.setMessageHandler(null)
+        }
+      }
+      run {
+        val channel = BasicMessageChannel<Any?>(binaryMessenger, "dev.flutter.pigeon.duet_media_platform_interface.DuetMediaHostApi.switchCamera$separatedMessageChannelSuffix", codec)
+        if (api != null) {
+          channel.setMessageHandler { message, reply ->
+            val args = message as List<Any?>
+            val cameraIdArg = args[0] as String
+            api.switchCamera(cameraIdArg) { result: Result<Unit> ->
               val error = result.exceptionOrNull()
               if (error != null) {
                 reply.reply(wrapError(error))

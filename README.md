@@ -24,6 +24,12 @@ A Flutter federated plugin for single and dual-camera video capture with photo c
 - **JPEG frame streaming** (manual or detection-triggered), frames tagged with
   their source camera
 - **Camera controls**: torch, zoom, tap-to-focus, exposure point
+- **In-place camera switching** (`switchCamera`): flip front/back on a
+  single-camera session without re-initializing — the texture and preview
+  survive, no black frame
+- **Surface-lifecycle safe** (Android): previews rebuild automatically when
+  Flutter destroys/recreates the surface on app background/resume
+  (Impeller), and a live recording keeps encoding while backgrounded
 - **Low-light reporting** with configurable luminance threshold
 - **Orientation correction** via sensor orientation degrees
 - **Pause/resume** recording

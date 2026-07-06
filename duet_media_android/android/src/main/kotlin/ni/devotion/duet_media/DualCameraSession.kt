@@ -100,6 +100,14 @@ class DualCameraSession(
     private var autoCaptureFrameCount = 0
     private var autoCaptureFrameInterval = 0
 
+    // Whether each SurfaceProducer currently has a valid Surface. Flipped
+    // by the producer lifecycle callbacks; while false, that camera's
+    // session (re)builds omit the preview target — with Impeller the
+    // Surface is destroyed on app background, and targeting an abandoned
+    // Surface kills the whole capture session. Primary-thread-confined.
+    private var primaryPreviewSurfaceValid = true
+    private var secondaryPreviewSurfaceValid = true
+
     /**
      * Attached to the PRIMARY camera's repeating requests so FRAME_INTERVAL
      * auto-capture counts real frames (matching iOS, which counts on the
@@ -982,6 +990,46 @@ class DualCameraSession(
                 it.stop()
                 releaseSecondaryYuvPipelineIfIdle()
             }
+        }
+    }
+
+    override fun switchCamera(cameraId: String, onResult: (Result<Unit>) -> Unit) {
+        // A dual session already runs both cameras — there is nothing to
+        // switch to; the Flutter side picks which texture to feature.
+        onResult(
+            Result.failure(
+                FlutterError(
+                    "unsupported",
+                    "switchCamera is not available in dual mode",
+                ),
+            ),
+        )
+    }
+
+    override fun onPreviewSurfaceAvailable(isPrimary: Boolean) {
+        runOnPrimaryThread {
+            if (isPrimary) primaryPreviewSurfaceValid = true
+            else secondaryPreviewSurfaceValid = true
+            val device = if (isPrimary) primaryDevice else secondaryDevice
+            device ?: return@runOnPrimaryThread
+            // Recording-aware rebuild re-attaches the preview target to
+            // whichever session type is live for that camera.
+            if (isPrimary) rebuildPrimaryPreviewSession(device)
+            else rebuildSecondaryPreviewSession(device)
+        }
+    }
+
+    override fun onPreviewSurfaceCleanup(isPrimary: Boolean) {
+        runOnPrimaryThread {
+            if (isPrimary) primaryPreviewSurfaceValid = false
+            else secondaryPreviewSurfaceValid = false
+            val device = if (isPrimary) primaryDevice else secondaryDevice
+            device ?: return@runOnPrimaryThread
+            // Rebuild without the preview target: a live recording keeps
+            // encoding; a plain preview tears down until the surface is
+            // back. Either way the abandoned Surface is never targeted.
+            if (isPrimary) rebuildPrimaryPreviewSession(device)
+            else rebuildSecondaryPreviewSession(device)
         }
     }
 
@@ -2019,6 +2067,17 @@ class DualCameraSession(
         // the photo reader / producer reads below see the validated state.
         validateSessionConfiguration(device, isPrimary, recorderSurface = null)
 
+        val surfaceValid =
+            if (isPrimary) primaryPreviewSurfaceValid else secondaryPreviewSurfaceValid
+        if (!surfaceValid) {
+            // Flutter destroyed this producer's Surface (app backgrounded
+            // with Impeller): stay torn down — the producer's
+            // onSurfaceAvailable rebuilds on resume.
+            if (isPrimary) primaryRepeatingBuilder = null
+            else secondaryRepeatingBuilder = null
+            return
+        }
+
         // Snapshot the surfaces to guarantee the same references are used
         // for both session configuration and CaptureRequest targets.
         val surface =
@@ -2174,15 +2233,24 @@ class DualCameraSession(
             secondarySession = null
         }
 
-        // Snapshot the surfaces to prevent race conditions.
-        val previewSurface =
+        // Snapshot the surfaces to prevent race conditions. The preview
+        // target is null while its producer's Surface is destroyed (app
+        // backgrounded with Impeller): the recording session then runs
+        // without a preview target and the recorder keeps encoding.
+        val surfaceValid =
+            if (isPrimary) primaryPreviewSurfaceValid else secondaryPreviewSurfaceValid
+        val previewSurface = if (surfaceValid) {
             (if (isPrimary) primarySurfaceProducer else secondarySurfaceProducer).surface
+        } else {
+            null
+        }
         val analysisSurface =
             if (isPrimary) analysisReader?.surface else secondaryAnalysisReader?.surface
         val photoSurface =
             (if (isPrimary) primaryPhotoReader else secondaryPhotoReader)?.surface
 
-        val surfaces = mutableListOf(previewSurface, recorderSurface)
+        val surfaces = mutableListOf(recorderSurface)
+        previewSurface?.let { surfaces.add(0, it) }
         analysisSurface?.let { surfaces.add(it) }
         photoSurface?.let { surfaces.add(it) }
 
@@ -2202,7 +2270,7 @@ class DualCameraSession(
                     if (isPrimary) primarySession = session else secondarySession = session
                     try {
                         val builder = device.createCaptureRequest(CameraDevice.TEMPLATE_RECORD)
-                        builder.addTarget(previewSurface)
+                        previewSurface?.let { builder.addTarget(it) }
                         builder.addTarget(recorderSurface)
                         analysisSurface?.let { builder.addTarget(it) }
                         // Central control-state application: torch/zoom/

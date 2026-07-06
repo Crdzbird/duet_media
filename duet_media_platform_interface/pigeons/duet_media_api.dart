@@ -447,6 +447,16 @@ abstract class DuetMediaHostApi {
   @async
   void startPreview();
 
+  /// Switches a single-camera session to [cameraId] in place: the texture,
+  /// preview surface, and session survive, so the UI never goes black and
+  /// no re-initialize is needed. Frame analysis and streaming are stopped
+  /// (their configuration is lens-specific); restart them after the switch.
+  /// Rejected with `unsupported` while recording and in dual mode (a dual
+  /// session already runs both cameras), and with `no_camera` for an
+  /// unknown id.
+  @async
+  void switchCamera(String cameraId);
+
   /// [videoBitrate] is bits/second (null = platform default); recording
   /// stops automatically after [maxDurationMs] when set, emitting the usual
   /// file-ready events. [audioEnabled] false records video-only (null=true).

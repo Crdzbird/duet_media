@@ -57,10 +57,47 @@ class CameraSessionManager(
      */
     fun createTextures(isDual: Boolean) {
         dispose()
-        primarySurfaceProducer = textureRegistry.createSurfaceProducer()
-        if (isDual) {
-            secondarySurfaceProducer = textureRegistry.createSurfaceProducer()
+        primarySurfaceProducer = textureRegistry.createSurfaceProducer().apply {
+            setCallback(surfaceLifecycleCallback(isPrimary = true))
         }
+        if (isDual) {
+            secondarySurfaceProducer =
+                textureRegistry.createSurfaceProducer().apply {
+                    setCallback(surfaceLifecycleCallback(isPrimary = false))
+                }
+        }
+    }
+
+    /**
+     * Forwards the producer's Surface lifecycle to whatever session is
+     * active when the event fires (the producers outlive session swaps).
+     * With Impeller, Flutter destroys the Surface on app background and
+     * recreates it on resume; without this the sessions keep targeting the
+     * abandoned Surface and the preview stays permanently black. Callbacks
+     * arrive on the main thread; sessions hop to their camera threads.
+     */
+    private fun surfaceLifecycleCallback(isPrimary: Boolean) =
+        object : TextureRegistry.SurfaceProducer.Callback {
+            override fun onSurfaceAvailable() {
+                activeSession?.onPreviewSurfaceAvailable(isPrimary)
+            }
+
+            override fun onSurfaceCleanup() {
+                activeSession?.onPreviewSurfaceCleanup(isPrimary)
+            }
+        }
+
+    /** See [CameraSession.switchCamera]. */
+    fun switchCamera(cameraId: String, onResult: (Result<Unit>) -> Unit) {
+        val session = activeSession ?: run {
+            onResult(
+                Result.failure(
+                    FlutterError("no_camera", "No active camera session"),
+                ),
+            )
+            return
+        }
+        session.switchCamera(cameraId, onResult)
     }
 
     /**
@@ -288,7 +325,7 @@ class CameraSessionManager(
 
         activeSession = SingleCameraSession(
             context = applicationContext,
-            cameraId = cameraId,
+            initialCameraId = cameraId,
             surfaceProducer = producer,
             resolution = resolution,
             sessionManager = this,

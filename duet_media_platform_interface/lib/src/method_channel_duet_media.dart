@@ -342,6 +342,12 @@ class MethodChannelDuetMedia extends DuetMediaPlatform {
       _runCommand(_hostApi.startPreview, onSuccess: const DuetPreviewing());
 
   @override
+  Future<void> switchCamera(String cameraId) =>
+      // No state transition: the session stays in whatever lifecycle state
+      // it was in (previewing keeps previewing on the new camera).
+      _hostApi.switchCamera(cameraId);
+
+  @override
   Future<void> startRecording({
     String? outputDirectory,
     int? videoBitrate,

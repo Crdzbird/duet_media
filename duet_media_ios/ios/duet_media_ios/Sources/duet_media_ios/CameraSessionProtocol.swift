@@ -289,6 +289,17 @@ protocol CameraSessionProtocol: AnyObject {
     /// Stops the camera preview (stops the AVCaptureSession).
     func stopPreview()
 
+    /// Switches a single session to [cameraId] in place: the video input is
+    /// swapped inside one begin/commitConfiguration, so the texture and
+    /// session survive and the Flutter side never re-initializes. Frame
+    /// analysis and streaming are stopped (their configuration is
+    /// lens-specific). Fails with `unsupported` while recording and in dual
+    /// mode, and with `CAMERA_NOT_FOUND` for an unknown id.
+    func switchCamera(
+        to cameraId: String,
+        completion: @escaping (Result<Void, Error>) -> Void
+    )
+
     /// Captures a still photo from the specified camera. [jpegQuality]
     /// (1–100) requests an explicit JPEG quality; nil keeps the
     /// platform-default settings.

@@ -52,6 +52,15 @@ void main() {
       verify(() => mockPlatform.startPreview()).called(1);
     });
 
+    test('switchCamera delegates to platform', () async {
+      when(() => mockPlatform.switchCamera(any()))
+          .thenAnswer((_) async {});
+
+      await media.switchCamera('front_camera');
+
+      verify(() => mockPlatform.switchCamera('front_camera')).called(1);
+    });
+
     test('stopRecording delegates to platform', () async {
       when(() => mockPlatform.stopRecording())
           .thenAnswer((_) async {});

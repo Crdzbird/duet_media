@@ -73,6 +73,33 @@ sealed interface CameraSession {
     /** Stops frame streaming, whether manual or detection-triggered. */
     fun stopStreaming()
 
+    /**
+     * Switches a single session to [cameraId] in place: the device is
+     * reopened but the SurfaceProducer/texture survive, so the Flutter side
+     * never re-initializes. Frame analysis and streaming are stopped (their
+     * configuration is lens-specific). Fails with `unsupported` while a
+     * recording is live/starting and in dual mode, and with `no_camera` for
+     * an unknown id. [onResult] is invoked from the camera thread.
+     */
+    fun switchCamera(cameraId: String, onResult: (Result<Unit>) -> Unit)
+
+    /**
+     * The Flutter SurfaceProducer for the primary ([isPrimary]) or
+     * secondary camera produced a fresh Surface (typically on app resume
+     * with Impeller). Rebuild the capture session so frames flow again —
+     * the previous session targets an abandoned Surface.
+     */
+    fun onPreviewSurfaceAvailable(isPrimary: Boolean)
+
+    /**
+     * The producer's Surface is about to be destroyed (typically on app
+     * background with Impeller). The session must stop targeting it now: a
+     * live recording is rebuilt without the preview target (encoding
+     * continues); otherwise the capture session is torn down until
+     * [onPreviewSurfaceAvailable].
+     */
+    fun onPreviewSurfaceCleanup(isPrimary: Boolean)
+
     // ---------------------------------------------------------------------
     // Capture controls. All dispatched through the camera-handler
     // confinement like every other mutator; the stored control state

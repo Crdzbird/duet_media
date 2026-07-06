@@ -23,7 +23,9 @@ final class SingleCameraSession: NSObject, CameraSessionProtocol {
     private let textureId: Int64
     private nonisolated(unsafe) let textureRegistry: FlutterTextureRegistry
     private let flutterApi: DuetMediaFlutterApi
-    private let cameraId: String
+    // Mutable so switchCamera can retarget the session in place;
+    // sessionQueue-confined like the rest of the configuration state.
+    private var cameraId: String
 
     /// Guards every field `captureOutput` reads per frame on the video/audio
     /// capture queues while `sessionQueue` mutates it: the recording flag and
@@ -319,6 +321,79 @@ final class SingleCameraSession: NSObject, CameraSessionProtocol {
                 self.captureSession.stopRunning()
                 self.sendStateChanged("initialized")
             }
+        }
+    }
+
+    func switchCamera(
+        to cameraId: String,
+        completion: @escaping (Result<Void, Error>) -> Void
+    ) {
+        sessionQueue.async { [weak self] in
+            guard let self = self else {
+                completion(.failure(PigeonError(
+                    code: "no_camera", message: "Session released",
+                    details: nil)))
+                return
+            }
+            if self.isRecording {
+                completion(.failure(PigeonError(
+                    code: "unsupported",
+                    message: "Cannot switch cameras while recording",
+                    details: nil)))
+                return
+            }
+            if cameraId == self.cameraId {
+                completion(.success(()))
+                return
+            }
+            guard let newDevice = self.cameraDevice(for: cameraId),
+                  let newInput = try? AVCaptureDeviceInput(device: newDevice)
+            else {
+                completion(.failure(PigeonError(
+                    code: "CAMERA_NOT_FOUND",
+                    message: "Camera device not found for id: \(cameraId)",
+                    details: nil)))
+                return
+            }
+
+            // Lens-specific consumers stop: analysis results are stamped
+            // with the old lens/camera id and streamed frames are tagged
+            // with it. (Both already run on sessionQueue here.)
+            self.stopFrameAnalysisOnSessionQueue()
+            self.stopStreamerOnSessionQueue()
+
+            // Swap only the video input inside one configuration block —
+            // outputs, connections to the texture, and the audio input all
+            // survive, so the preview continues without re-initialization.
+            self.captureSession.beginConfiguration()
+            for input in self.captureSession.inputs {
+                if let deviceInput = input as? AVCaptureDeviceInput,
+                   deviceInput.device.hasMediaType(.video) {
+                    self.captureSession.removeInput(deviceInput)
+                }
+            }
+            if self.captureSession.canAddInput(newInput) {
+                self.captureSession.addInput(newInput)
+            }
+            self.cameraId = cameraId
+            self.videoDevice = newDevice
+            // The video connection re-forms for the new input: re-assert
+            // the lens-appropriate mirroring and stabilization.
+            if let connection = self.videoDataOutput.connection(with: .video) {
+                if connection.isVideoMirroringSupported {
+                    connection.automaticallyAdjustsVideoMirroring = false
+                    connection.isVideoMirrored = newDevice.position == .front
+                }
+                if connection.isVideoStabilizationSupported {
+                    connection.preferredVideoStabilizationMode = .auto
+                }
+            }
+            self.captureSession.commitConfiguration()
+
+            // Torch is a per-device setting: re-apply the stored preference
+            // (a no-op when the new camera has no torch).
+            self.reapplyStoredTorchOnSessionQueue()
+            completion(.success(()))
         }
     }
 

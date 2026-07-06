@@ -117,6 +117,19 @@ final class CameraSessionCoordinator {
         activeSession?.stopPreview()
     }
 
+    func switchCamera(
+        to cameraId: String,
+        completion: @escaping (Result<Void, Error>) -> Void
+    ) {
+        guard let session = activeSession else {
+            completion(.failure(PigeonError(
+                code: "no_camera", message: "No active camera session",
+                details: nil)))
+            return
+        }
+        session.switchCamera(to: cameraId, completion: completion)
+    }
+
     func takePicture(
         cameraId: String?,
         jpegQuality: Int64?,

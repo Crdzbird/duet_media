@@ -88,6 +88,14 @@ class DuetMedia {
   /// Starts the camera preview.
   Future<void> startPreview() => _platform.startPreview();
 
+  /// Switches a single-camera session to [cameraId] in place — the texture
+  /// and preview survive, so no re-initialize and no black frame. Frame
+  /// analysis and streaming are stopped (their configuration is
+  /// lens-specific); restart them after the switch. Throws `unsupported`
+  /// while recording and in dual mode, `no_camera` for an unknown id.
+  Future<void> switchCamera(String cameraId) =>
+      _platform.switchCamera(cameraId);
+
   /// Starts recording video to file(s).
   ///
   /// [videoBitrate] is bits/second (null = platform default). When
