@@ -1,5 +1,6 @@
 #include "object_detector.h"
 #include "detector_context.h"
+#include "resample.h"
 
 #if defined(__APPLE__)
 // iOS links against the TensorFlowLiteC pod, whose umbrella header re-exports
@@ -35,17 +36,13 @@
 
 namespace {
 
-/// Letterbox geometry: the source frame is scaled by
-/// min(input_w/src_w, input_h/src_h), centered on the model input, and the
-/// margins are filled with the conventional gray (114). Detections come back
-/// normalized to the letterboxed input, so run_and_parse() inverts this
-/// mapping before boxes are returned.
-struct Letterbox {
-    int32_t x0 = 0;  // left padding, input pixels
-    int32_t y0 = 0;  // top padding, input pixels
-    int32_t w = 0;   // scaled content width, input pixels
-    int32_t h = 0;   // scaled content height, input pixels
-};
+// The letterbox/resample machinery lives in resample.h (TFLite-free, so
+// the host harness differential-tests it — including the NEON path).
+using gn_resample::Letterbox;
+using gn_resample::TapTable;
+using gn_resample::build_axis_taps;
+using gn_resample::compute_letterbox;
+using gn_resample::fill_letterbox_margins;
 
 struct TfState {
     TfLiteModel* model = nullptr;
@@ -66,109 +63,14 @@ struct TfState {
     // via dlsym at load time. The delegate must outlive the interpreter.
     TfLiteDelegate* xnnpack = nullptr;
     void (*xnnpack_delete)(TfLiteDelegate*) = nullptr;
-    // Letterbox geometry of the most recent frame (see compute_letterbox).
-    // Tap tables are cached across frames: camera dimensions are fixed for a
-    // session, so rebuilding ~1.3k entries of float math per frame is pure
-    // waste. Each table remembers the (src, dst, pixel-stride) key it was
-    // built with — the pixel stride is baked into the taps, so a key change
-    // (e.g. switching the Y path for the BGRA path) forces a rebuild rather
-    // than double-multiplying the baked stride.
-    struct AxisTap {
-        int32_t i0;
-        int32_t i1;
-        int32_t f;  // Q8 weight of i1; (256 - f) is the weight of i0
-    };
-    struct TapTable {
-        std::vector<AxisTap> taps;
-        int32_t src = -1;
-        int32_t dst = -1;
-        int32_t pixel_stride = -1;
-    };
+    // Tap tables are cached across frames (see resample.h): camera
+    // dimensions are fixed for a session, so rebuilding ~1.3k entries of
+    // float math per frame is pure waste.
     TapTable taps_x, taps_y;    // luma / RGB axes
     TapTable taps_cx, taps_cy;  // chroma axes (YUV path)
+    // Per-stream separable-resample scratch (row caches + line buffers).
+    gn_resample::Scratch scratch;
 };
-
-constexpr uint8_t kPadGray = 114;
-
-Letterbox compute_letterbox(
-    int32_t src_w, int32_t src_h, int32_t in_w, int32_t in_h) {
-    const float scale = std::min(static_cast<float>(in_w) / src_w,
-                                 static_cast<float>(in_h) / src_h);
-    Letterbox lb;
-    lb.w = std::min(in_w, std::max<int32_t>(
-        1, static_cast<int32_t>(src_w * scale + 0.5f)));
-    lb.h = std::min(in_h, std::max<int32_t>(
-        1, static_cast<int32_t>(src_h * scale + 0.5f)));
-    lb.x0 = (in_w - lb.w) / 2;
-    lb.y0 = (in_h - lb.h) / 2;
-    return lb;
-}
-
-/// Precomputes one axis of a bilinear resample: each destination index maps
-/// to two source taps and a Q8 blend weight, using the center-aligned mapping
-/// src = (dst + 0.5) * src_size / dst_size - 0.5 (clamped at the borders).
-/// `pixel_stride` is baked into the tap indices (1 for planar bytes, 2 for
-/// semi-planar chroma, 4 for BGRA pixels).
-///
-/// Cached: rebuilt only when (src, dst, pixel_stride) differ from what the
-/// table already holds — camera dimensions are fixed for a session, so this
-/// runs once, not per frame.
-void build_axis_taps(int32_t src_size, int32_t dst_size,
-                     int32_t pixel_stride, TfState::TapTable& table) {
-    if (table.src == src_size && table.dst == dst_size &&
-        table.pixel_stride == pixel_stride) {
-        return;
-    }
-    table.taps.resize(static_cast<size_t>(dst_size));
-    const float step = static_cast<float>(src_size) / dst_size;
-    for (int32_t d = 0; d < dst_size; ++d) {
-        float s = (d + 0.5f) * step - 0.5f;
-        if (s < 0.0f) s = 0.0f;
-        int32_t i0 = static_cast<int32_t>(s);
-        if (i0 > src_size - 1) i0 = src_size - 1;
-        const int32_t i1 = std::min(i0 + 1, src_size - 1);
-        int32_t f = static_cast<int32_t>((s - i0) * 256.0f + 0.5f);
-        f = std::min(256, std::max(0, f));
-        table.taps[static_cast<size_t>(d)] = {
-            i0 * pixel_stride, i1 * pixel_stride, f};
-    }
-    table.src = src_size;
-    table.dst = dst_size;
-    table.pixel_stride = pixel_stride;
-}
-
-/// Fills only the letterbox margins of the RGB input buffer with pad gray.
-/// The content region [x0,x0+w) x [y0,y0+h) is fully overwritten by the
-/// resample loops every frame, so filling it here would be wasted work —
-/// on a 16:9 frame into a square input that skips ~56% of the buffer.
-void fill_letterbox_margins(
-    uint8_t* dst, int32_t in_w, int32_t in_h, const Letterbox& lb) {
-    // Top margin rows.
-    std::memset(dst, kPadGray, static_cast<size_t>(lb.y0) * in_w * 3);
-    // Bottom margin rows.
-    const int32_t bottom = lb.y0 + lb.h;
-    std::memset(dst + static_cast<size_t>(bottom) * in_w * 3, kPadGray,
-                static_cast<size_t>(in_h - bottom) * in_w * 3);
-    // Left/right margin columns of each content row.
-    const int32_t right = lb.x0 + lb.w;
-    for (int32_t y = lb.y0; y < bottom; ++y) {
-        uint8_t* row = dst + static_cast<size_t>(y) * in_w * 3;
-        std::memset(row, kPadGray, static_cast<size_t>(lb.x0) * 3);
-        std::memset(row + static_cast<size_t>(right) * 3, kPadGray,
-                    static_cast<size_t>(in_w - right) * 3);
-    }
-}
-
-
-/// 2x2 bilinear blend of four uint8 taps with Q8 weights (fx blends toward
-/// the right column, fy toward the bottom row), rounded to nearest. Integer
-/// math throughout: max intermediate is 256*256*255 < 2^31.
-inline int32_t bilerp(int32_t p00, int32_t p01, int32_t p10, int32_t p11,
-                      int32_t fx, int32_t fy) {
-    const int32_t top = (256 - fx) * p00 + fx * p01;
-    const int32_t bot = (256 - fx) * p10 + fx * p11;
-    return ((256 - fy) * top + fy * bot + (1 << 15)) >> 16;
-}
 
 inline float clamp01(float v) {
     return v < 0.0f ? 0.0f : (v > 1.0f ? 1.0f : v);
@@ -191,10 +93,6 @@ void destroy(TfState* st) {
     if (st->xnnpack && st->xnnpack_delete) st->xnnpack_delete(st->xnnpack);
     if (st->model) TfLiteModelDelete(st->model);
     delete st;
-}
-
-inline uint8_t clamp_u8(int32_t v) {
-    return static_cast<uint8_t>(v < 0 ? 0 : (v > 255 ? 255 : v));
 }
 
 /// Returns the model's input buffer, written in place by the resample loops
@@ -498,9 +396,10 @@ int32_t object_detector_run(
     const int32_t in_w = st->input_w;
     const int32_t in_h = st->input_h;
 
-    // Letterboxed bilinear resize of the Y-plane into the model input,
-    // expanding the single luminance channel to R=G=B (chroma unavailable on
-    // this path). Margins are gray (114); aspect ratio is preserved.
+    // Letterboxed separable bilinear resize of the Y-plane into the model
+    // input, expanding the single luminance channel to R=G=B (chroma
+    // unavailable on this path). Margins are gray (114); aspect ratio is
+    // preserved.
     ctx->last_error[0] = '\0';
     const Letterbox lb = compute_letterbox(width, height, in_w, in_h);
     build_axis_taps(width, lb.w, 1, st->taps_x);
@@ -509,21 +408,9 @@ int32_t object_detector_run(
     uint8_t* in = input_buffer(ctx);
     if (in == nullptr) return 0;
     fill_letterbox_margins(in, in_w, in_h, lb);
-    for (int32_t y = 0; y < lb.h; ++y) {
-        const TfState::AxisTap ty = st->taps_y.taps[y];
-        const uint8_t* r0 = y_plane + ty.i0 * row_stride;
-        const uint8_t* r1 = y_plane + ty.i1 * row_stride;
-        uint8_t* dst = in + ((lb.y0 + y) * in_w + lb.x0) * 3;
-        for (int32_t x = 0; x < lb.w; ++x) {
-            const TfState::AxisTap tx = st->taps_x.taps[x];
-            const uint8_t v = static_cast<uint8_t>(bilerp(
-                r0[tx.i0], r0[tx.i1], r1[tx.i0], r1[tx.i1], tx.f, ty.f));
-            dst[0] = v;
-            dst[1] = v;
-            dst[2] = v;
-            dst += 3;
-        }
-    }
+    gn_resample::resample_gray_to_rgb(
+        y_plane, row_stride, st->taps_x, st->taps_y, lb, in_w, in,
+        st->scratch);
 
     return run_and_parse(ctx, lb, threshold, out, max_out);
 }
@@ -579,34 +466,10 @@ int32_t object_detector_run_yuv(
     uint8_t* in = input_buffer(ctx);
     if (in == nullptr) return 0;
     fill_letterbox_margins(in, in_w, in_h, lb);
-    for (int32_t y = 0; y < lb.h; ++y) {
-        const TfState::AxisTap ty = st->taps_y.taps[y];
-        const TfState::AxisTap tcy = st->taps_cy.taps[y];
-        const uint8_t* y0r = y_plane + ty.i0 * y_row_stride;
-        const uint8_t* y1r = y_plane + ty.i1 * y_row_stride;
-        const uint8_t* u0r = u_plane + tcy.i0 * uv_row_stride;
-        const uint8_t* u1r = u_plane + tcy.i1 * uv_row_stride;
-        const uint8_t* v0r = v_plane + tcy.i0 * uv_row_stride;
-        const uint8_t* v1r = v_plane + tcy.i1 * uv_row_stride;
-        uint8_t* dst = in + ((lb.y0 + y) * in_w + lb.x0) * 3;
-        for (int32_t x = 0; x < lb.w; ++x) {
-            const TfState::AxisTap tx = st->taps_x.taps[x];
-            const TfState::AxisTap tcx = st->taps_cx.taps[x];
-            const int32_t Y = bilerp(
-                y0r[tx.i0], y0r[tx.i1], y1r[tx.i0], y1r[tx.i1], tx.f, ty.f);
-            const int32_t U = bilerp(
-                u0r[tcx.i0], u0r[tcx.i1], u1r[tcx.i0], u1r[tcx.i1],
-                tcx.f, tcy.f) - 128;
-            const int32_t V = bilerp(
-                v0r[tcx.i0], v0r[tcx.i1], v1r[tcx.i0], v1r[tcx.i1],
-                tcx.f, tcy.f) - 128;
-            // BT.601 integer approximation (x1024 fixed point).
-            dst[0] = clamp_u8(Y + ((1436 * V) >> 10));
-            dst[1] = clamp_u8(Y - ((352 * U + 731 * V) >> 10));
-            dst[2] = clamp_u8(Y + ((1815 * U) >> 10));
-            dst += 3;
-        }
-    }
+    gn_resample::resample_yuv_to_rgb(
+        y_plane, u_plane, v_plane, y_row_stride, uv_row_stride,
+        st->taps_x, st->taps_y, st->taps_cx, st->taps_cy, lb, in_w, in,
+        st->scratch);
 
     return run_and_parse(ctx, lb, threshold, out, max_out);
 }
@@ -644,25 +507,9 @@ int32_t object_detector_run_bgra(
     uint8_t* in = input_buffer(ctx);
     if (in == nullptr) return 0;
     fill_letterbox_margins(in, in_w, in_h, lb);
-    for (int32_t y = 0; y < lb.h; ++y) {
-        const TfState::AxisTap ty = st->taps_y.taps[y];
-        const uint8_t* r0 = bgra + ty.i0 * row_stride_bytes;
-        const uint8_t* r1 = bgra + ty.i1 * row_stride_bytes;
-        uint8_t* dst = in + ((lb.y0 + y) * in_w + lb.x0) * 3;
-        for (int32_t x = 0; x < lb.w; ++x) {
-            const TfState::AxisTap tx = st->taps_x.taps[x];
-            dst[0] = static_cast<uint8_t>(bilerp(  // R
-                r0[tx.i0 + 2], r0[tx.i1 + 2],
-                r1[tx.i0 + 2], r1[tx.i1 + 2], tx.f, ty.f));
-            dst[1] = static_cast<uint8_t>(bilerp(  // G
-                r0[tx.i0 + 1], r0[tx.i1 + 1],
-                r1[tx.i0 + 1], r1[tx.i1 + 1], tx.f, ty.f));
-            dst[2] = static_cast<uint8_t>(bilerp(  // B
-                r0[tx.i0], r0[tx.i1],
-                r1[tx.i0], r1[tx.i1], tx.f, ty.f));
-            dst += 3;
-        }
-    }
+    gn_resample::resample_bgra_to_rgb(
+        bgra, row_stride_bytes, st->taps_x, st->taps_y, lb, in_w, in,
+        st->scratch);
 
     return run_and_parse(ctx, lb, threshold, out, max_out);
 }

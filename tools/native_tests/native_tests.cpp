@@ -13,7 +13,9 @@
 
 #include "bridge.h"
 #include "detector_context.h"
+#include "resample.h"
 
+#include <chrono>
 #include <cmath>
 #include <cstdint>
 #include <cstdio>
@@ -325,9 +327,298 @@ void test_tiny_and_odd_dimensions() {
     detector_destroy(ctx);
 }
 
+// ---------------------------------------------------------------------------
+// Separable resampler (resample.h) — differential tests against the original
+// 2D bilerp-per-pixel math, which is kept here verbatim as the reference.
+// The separable decomposition (and NEON's vrshrn rounding) must match it
+// byte-for-byte on every path.
+// ---------------------------------------------------------------------------
+
+namespace ref {
+
+using gn_resample::AxisTap;
+using gn_resample::Letterbox;
+using gn_resample::TapTable;
+
+inline int32_t bilerp(int32_t p00, int32_t p01, int32_t p10, int32_t p11,
+                      int32_t fx, int32_t fy) {
+    const int32_t top = (256 - fx) * p00 + fx * p01;
+    const int32_t bot = (256 - fx) * p10 + fx * p11;
+    return ((256 - fy) * top + fy * bot + (1 << 15)) >> 16;
+}
+
+inline uint8_t clamp_u8(int32_t v) {
+    return static_cast<uint8_t>(v < 0 ? 0 : (v > 255 ? 255 : v));
+}
+
+void gray_to_rgb(const uint8_t* y_plane, int32_t row_stride,
+                 const TapTable& tx, const TapTable& ty, const Letterbox& lb,
+                 int32_t in_w, uint8_t* dst) {
+    for (int32_t y = 0; y < lb.h; ++y) {
+        const AxisTap tyt = ty.taps[y];
+        const uint8_t* r0 = y_plane + tyt.i0 * row_stride;
+        const uint8_t* r1 = y_plane + tyt.i1 * row_stride;
+        uint8_t* out = dst + ((lb.y0 + y) * in_w + lb.x0) * 3;
+        for (int32_t x = 0; x < lb.w; ++x) {
+            const AxisTap txt = tx.taps[x];
+            const uint8_t v = static_cast<uint8_t>(bilerp(
+                r0[txt.i0], r0[txt.i1], r1[txt.i0], r1[txt.i1],
+                txt.f, tyt.f));
+            out[0] = v;
+            out[1] = v;
+            out[2] = v;
+            out += 3;
+        }
+    }
+}
+
+void yuv_to_rgb(const uint8_t* y_plane, const uint8_t* u_plane,
+                const uint8_t* v_plane, int32_t y_row_stride,
+                int32_t uv_row_stride, const TapTable& tx, const TapTable& ty,
+                const TapTable& tcx, const TapTable& tcy, const Letterbox& lb,
+                int32_t in_w, uint8_t* dst) {
+    for (int32_t y = 0; y < lb.h; ++y) {
+        const AxisTap tyt = ty.taps[y];
+        const AxisTap tct = tcy.taps[y];
+        const uint8_t* y0r = y_plane + tyt.i0 * y_row_stride;
+        const uint8_t* y1r = y_plane + tyt.i1 * y_row_stride;
+        const uint8_t* u0r = u_plane + tct.i0 * uv_row_stride;
+        const uint8_t* u1r = u_plane + tct.i1 * uv_row_stride;
+        const uint8_t* v0r = v_plane + tct.i0 * uv_row_stride;
+        const uint8_t* v1r = v_plane + tct.i1 * uv_row_stride;
+        uint8_t* out = dst + ((lb.y0 + y) * in_w + lb.x0) * 3;
+        for (int32_t x = 0; x < lb.w; ++x) {
+            const AxisTap txt = tx.taps[x];
+            const AxisTap tcxt = tcx.taps[x];
+            const int32_t Y = bilerp(
+                y0r[txt.i0], y0r[txt.i1], y1r[txt.i0], y1r[txt.i1],
+                txt.f, tyt.f);
+            const int32_t U = bilerp(
+                u0r[tcxt.i0], u0r[tcxt.i1], u1r[tcxt.i0], u1r[tcxt.i1],
+                tcxt.f, tct.f) - 128;
+            const int32_t V = bilerp(
+                v0r[tcxt.i0], v0r[tcxt.i1], v1r[tcxt.i0], v1r[tcxt.i1],
+                tcxt.f, tct.f) - 128;
+            out[0] = clamp_u8(Y + ((1436 * V) >> 10));
+            out[1] = clamp_u8(Y - ((352 * U + 731 * V) >> 10));
+            out[2] = clamp_u8(Y + ((1815 * U) >> 10));
+            out += 3;
+        }
+    }
+}
+
+void bgra_to_rgb(const uint8_t* bgra, int32_t row_stride_bytes,
+                 const TapTable& tx, const TapTable& ty, const Letterbox& lb,
+                 int32_t in_w, uint8_t* dst) {
+    for (int32_t y = 0; y < lb.h; ++y) {
+        const AxisTap tyt = ty.taps[y];
+        const uint8_t* r0 = bgra + tyt.i0 * row_stride_bytes;
+        const uint8_t* r1 = bgra + tyt.i1 * row_stride_bytes;
+        uint8_t* out = dst + ((lb.y0 + y) * in_w + lb.x0) * 3;
+        for (int32_t x = 0; x < lb.w; ++x) {
+            const AxisTap txt = tx.taps[x];
+            out[0] = static_cast<uint8_t>(bilerp(
+                r0[txt.i0 + 2], r0[txt.i1 + 2],
+                r1[txt.i0 + 2], r1[txt.i1 + 2], txt.f, tyt.f));
+            out[1] = static_cast<uint8_t>(bilerp(
+                r0[txt.i0 + 1], r0[txt.i1 + 1],
+                r1[txt.i0 + 1], r1[txt.i1 + 1], txt.f, tyt.f));
+            out[2] = static_cast<uint8_t>(bilerp(
+                r0[txt.i0], r0[txt.i1],
+                r1[txt.i0], r1[txt.i1], txt.f, tyt.f));
+            out += 3;
+        }
+    }
+}
+
+}  // namespace ref
+
+/// Deterministic pseudo-random bytes (xorshift32) — reproducible failures.
+struct Rng {
+    uint32_t s = 0x9E3779B9u;
+    uint8_t next() {
+        s ^= s << 13;
+        s ^= s >> 17;
+        s ^= s << 5;
+        return static_cast<uint8_t>(s >> 24);
+    }
+    std::vector<uint8_t> bytes(size_t n) {
+        std::vector<uint8_t> v(n);
+        for (auto& b : v) b = next();
+        return v;
+    }
+};
+
+struct ResampleCase {
+    int32_t src_w, src_h, pad;  // pad = extra row-stride bytes
+    int32_t in_w, in_h;
+    int32_t uv_pixel_stride;    // YUV path only
+};
+
+void test_resample_differential() {
+    const ResampleCase cases[] = {
+        {1920, 1080, 64, 320, 320, 1},   // typical Android camera, planar
+        {1920, 1080, 0, 320, 320, 2},    // semi-planar chroma
+        {1280, 720, 16, 448, 448, 2},    // EfficientDet-Lite2 input
+        {640, 480, 0, 320, 320, 1},      // 4:3
+        {321, 239, 7, 320, 320, 2},      // odd dims, odd pad
+        {1080, 1920, 32, 320, 320, 1},   // portrait
+        {17, 11, 3, 320, 320, 1},        // tiny upscale
+        {4032, 3024, 0, 33, 17, 2},      // big frame, weird tiny input
+        {2, 2, 0, 320, 320, 1},          // borderline
+    };
+
+    Rng rng;
+    for (const ResampleCase& c : cases) {
+        using namespace gn_resample;
+        const Letterbox lb = compute_letterbox(c.src_w, c.src_h, c.in_w, c.in_h);
+        const size_t out_size = static_cast<size_t>(c.in_w) * c.in_h * 3;
+        Scratch scratch;
+
+        // --- gray path ---
+        {
+            const int32_t stride = c.src_w + c.pad;
+            const auto src = rng.bytes(static_cast<size_t>(stride) * c.src_h);
+            TapTable tx, ty;
+            build_axis_taps(c.src_w, lb.w, 1, tx);
+            build_axis_taps(c.src_h, lb.h, 1, ty);
+            std::vector<uint8_t> got(out_size, 0xAB), want(out_size, 0xAB);
+            fill_letterbox_margins(got.data(), c.in_w, c.in_h, lb);
+            fill_letterbox_margins(want.data(), c.in_w, c.in_h, lb);
+            resample_gray_to_rgb(src.data(), stride, tx, ty, lb, c.in_w,
+                                 got.data(), scratch);
+            ref::gray_to_rgb(src.data(), stride, tx, ty, lb, c.in_w,
+                             want.data());
+            CHECK_MSG(got == want,
+                      "gray %dx%d(+%d) -> %dx%d diverges from reference",
+                      c.src_w, c.src_h, c.pad, c.in_w, c.in_h);
+        }
+
+        // --- YUV path ---
+        {
+            const int32_t y_stride = c.src_w + c.pad;
+            const int32_t chroma_w = std::max(1, c.src_w / 2);
+            const int32_t chroma_h = std::max(1, c.src_h / 2);
+            const int32_t uv_stride = chroma_w * c.uv_pixel_stride + c.pad;
+            const auto ysrc = rng.bytes(static_cast<size_t>(y_stride) * c.src_h);
+            const auto usrc = rng.bytes(static_cast<size_t>(uv_stride) * chroma_h);
+            const auto vsrc = rng.bytes(static_cast<size_t>(uv_stride) * chroma_h);
+            TapTable tx, ty, tcx, tcy;
+            build_axis_taps(c.src_w, lb.w, 1, tx);
+            build_axis_taps(c.src_h, lb.h, 1, ty);
+            build_axis_taps(chroma_w, lb.w, c.uv_pixel_stride, tcx);
+            build_axis_taps(chroma_h, lb.h, 1, tcy);
+            std::vector<uint8_t> got(out_size, 0xAB), want(out_size, 0xAB);
+            fill_letterbox_margins(got.data(), c.in_w, c.in_h, lb);
+            fill_letterbox_margins(want.data(), c.in_w, c.in_h, lb);
+            resample_yuv_to_rgb(ysrc.data(), usrc.data(), vsrc.data(),
+                                y_stride, uv_stride, tx, ty, tcx, tcy, lb,
+                                c.in_w, got.data(), scratch);
+            ref::yuv_to_rgb(ysrc.data(), usrc.data(), vsrc.data(), y_stride,
+                            uv_stride, tx, ty, tcx, tcy, lb, c.in_w,
+                            want.data());
+            CHECK_MSG(got == want,
+                      "yuv %dx%d(+%d,ps%d) -> %dx%d diverges from reference",
+                      c.src_w, c.src_h, c.pad, c.uv_pixel_stride, c.in_w,
+                      c.in_h);
+        }
+
+        // --- BGRA path ---
+        {
+            const int32_t stride = c.src_w * 4 + c.pad;
+            const auto src = rng.bytes(static_cast<size_t>(stride) * c.src_h);
+            TapTable tx, ty;
+            build_axis_taps(c.src_w, lb.w, 4, tx);
+            build_axis_taps(c.src_h, lb.h, 1, ty);
+            std::vector<uint8_t> got(out_size, 0xAB), want(out_size, 0xAB);
+            fill_letterbox_margins(got.data(), c.in_w, c.in_h, lb);
+            fill_letterbox_margins(want.data(), c.in_w, c.in_h, lb);
+            resample_bgra_to_rgb(src.data(), stride, tx, ty, lb, c.in_w,
+                                 got.data(), scratch);
+            ref::bgra_to_rgb(src.data(), stride, tx, ty, lb, c.in_w,
+                             want.data());
+            CHECK_MSG(got == want,
+                      "bgra %dx%d(+%d) -> %dx%d diverges from reference",
+                      c.src_w, c.src_h, c.pad, c.in_w, c.in_h);
+        }
+    }
+}
+
+void test_letterbox_margins_only_touch_margins() {
+    using namespace gn_resample;
+    const int32_t in_w = 320, in_h = 320;
+    const Letterbox lb = compute_letterbox(1920, 1080, in_w, in_h);
+    std::vector<uint8_t> buf(static_cast<size_t>(in_w) * in_h * 3, 0x5A);
+    fill_letterbox_margins(buf.data(), in_w, in_h, lb);
+    int32_t wrong = 0;
+    for (int32_t y = 0; y < in_h; ++y) {
+        for (int32_t x = 0; x < in_w; ++x) {
+            const bool margin = y < lb.y0 || y >= lb.y0 + lb.h ||
+                                x < lb.x0 || x >= lb.x0 + lb.w;
+            const uint8_t expect = margin ? kPadGray : 0x5A;
+            for (int32_t ch = 0; ch < 3; ++ch) {
+                if (buf[(static_cast<size_t>(y) * in_w + x) * 3 + ch] !=
+                    expect) {
+                    ++wrong;
+                }
+            }
+        }
+    }
+    CHECK_MSG(wrong == 0, "margin fill touched %d wrong bytes", wrong);
+}
+
+/// --bench: times the separable resampler against the reference on the
+/// realistic hot case (1080p YUV -> 320x320). Run via bench.sh (-O2, no
+/// sanitizers) — sanitized timings are meaningless.
+void run_bench() {
+    using namespace gn_resample;
+    using Clock = std::chrono::steady_clock;
+    const int32_t src_w = 1920, src_h = 1080, in_w = 320, in_h = 320;
+    const int32_t chroma_w = src_w / 2, chroma_h = src_h / 2;
+    const int32_t uv_stride = chroma_w * 2;
+    Rng rng;
+    const auto y = rng.bytes(static_cast<size_t>(src_w) * src_h);
+    const auto u = rng.bytes(static_cast<size_t>(uv_stride) * chroma_h);
+    const auto v = rng.bytes(static_cast<size_t>(uv_stride) * chroma_h);
+    const Letterbox lb = compute_letterbox(src_w, src_h, in_w, in_h);
+    TapTable tx, ty, tcx, tcy;
+    build_axis_taps(src_w, lb.w, 1, tx);
+    build_axis_taps(src_h, lb.h, 1, ty);
+    build_axis_taps(chroma_w, lb.w, 2, tcx);
+    build_axis_taps(chroma_h, lb.h, 1, tcy);
+    std::vector<uint8_t> dst(static_cast<size_t>(in_w) * in_h * 3, 0);
+    Scratch scratch;
+
+    constexpr int kIters = 300;
+    auto t0 = Clock::now();
+    for (int i = 0; i < kIters; ++i) {
+        resample_yuv_to_rgb(y.data(), u.data(), v.data(), src_w, uv_stride,
+                            tx, ty, tcx, tcy, lb, in_w, dst.data(), scratch);
+    }
+    auto t1 = Clock::now();
+    for (int i = 0; i < kIters; ++i) {
+        ref::yuv_to_rgb(y.data(), u.data(), v.data(), src_w, uv_stride, tx,
+                        ty, tcx, tcy, lb, in_w, dst.data());
+    }
+    auto t2 = Clock::now();
+    const double sep_us =
+        std::chrono::duration<double, std::micro>(t1 - t0).count() / kIters;
+    const double ref_us =
+        std::chrono::duration<double, std::micro>(t2 - t1).count() / kIters;
+    std::printf(
+        "yuv 1080p->320: separable%s %.1f us/frame, reference 2D %.1f "
+        "us/frame (%.2fx)\n",
+        GN_RESAMPLE_NEON ? "+NEON" : " (scalar)", sep_us, ref_us,
+        ref_us / sep_us);
+}
+
 }  // namespace
 
-int main() {
+int main(int argc, char** argv) {
+    if (argc > 1 && std::string(argv[1]) == "--bench") {
+        run_bench();
+        return 0;
+    }
     test_context_lifecycle();
     test_first_frame_reports_no_motion();
     test_identical_frames_report_no_motion();
@@ -343,6 +634,8 @@ int main() {
     test_human_detect_smoke();
     test_tflite_fallbacks_without_model();
     test_tiny_and_odd_dimensions();
+    test_resample_differential();
+    test_letterbox_margins_only_touch_margins();
 
     if (g_failures == 0) {
         std::printf("OK: %d checks passed\n", g_checks);
