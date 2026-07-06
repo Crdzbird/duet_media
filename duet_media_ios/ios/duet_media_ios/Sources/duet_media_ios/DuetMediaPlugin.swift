@@ -98,8 +98,18 @@ public class DuetMediaPlugin: NSObject, FlutterPlugin, DuetMediaHostApi {
         return "iOS"
     }
 
-    func queryDeviceCapabilities() throws -> ApiDeviceCapabilities {
-        return DeviceCapabilityInspector.queryCapabilities()
+    func queryDeviceCapabilities(
+        completion: @escaping (Result<ApiDeviceCapabilities, Error>) -> Void
+    ) {
+        // Device discovery runs off the platform thread so a query during
+        // preview never drops frames; the reply hops back to main (Pigeon
+        // channel replies are platform-thread-only).
+        DispatchQueue.global(qos: .userInitiated).async {
+            let capabilities = DeviceCapabilityInspector.queryCapabilities()
+            DispatchQueue.main.async {
+                completion(.success(capabilities))
+            }
+        }
     }
 
     // These mutate session state (timers, analyzer, config). Confine that

@@ -845,7 +845,15 @@ final class SingleCameraSession: NSObject, CameraSessionProtocol {
 
     private func configureCaptureSession() {
         captureSession.beginConfiguration()
-        captureSession.sessionPreset = sessionPresetForResolution()
+        // Assigning an unsupported preset raises NSInvalidArgumentException
+        // (a crash, not a throw) — e.g. uhd2160 on hardware without the 4K
+        // preset. Fall back rather than crash inside configuration.
+        let preset = sessionPresetForResolution()
+        if captureSession.canSetSessionPreset(preset) {
+            captureSession.sessionPreset = preset
+        } else if captureSession.canSetSessionPreset(.high) {
+            captureSession.sessionPreset = .high
+        }
 
         // Video input
         guard let videoDevice = cameraDevice(for: cameraId),
@@ -882,13 +890,19 @@ final class SingleCameraSession: NSObject, CameraSessionProtocol {
         videoDataOutput.setSampleBufferDelegate(self, queue: videoQueue)
         if captureSession.canAddOutput(videoDataOutput) {
             captureSession.addOutput(videoDataOutput)
-            // Mirror the front stream so recordings/streams match what users
-            // expect from a selfie preview.
-            if lensDirection == .front,
-               let connection = videoDataOutput.connection(with: .video),
-               connection.isVideoMirroringSupported {
-                connection.automaticallyAdjustsVideoMirroring = false
-                connection.isVideoMirrored = true
+            if let connection = videoDataOutput.connection(with: .video) {
+                // Mirror the front stream so recordings/streams match what
+                // users expect from a selfie preview.
+                if lensDirection == .front, connection.isVideoMirroringSupported {
+                    connection.automaticallyAdjustsVideoMirroring = false
+                    connection.isVideoMirrored = true
+                }
+                // Handheld recordings without stabilization look visibly
+                // worse than every stock camera app; .auto lets the system
+                // pick the best mode the active format supports.
+                if connection.isVideoStabilizationSupported {
+                    connection.preferredVideoStabilizationMode = .auto
+                }
             }
         }
 
@@ -965,10 +979,11 @@ extension SingleCameraSession: AVCaptureVideoDataOutputSampleBufferDelegate, AVC
             // Update Flutter texture
             if let pixelBuffer = CMSampleBufferGetImageBuffer(sampleBuffer) {
                 cameraTexture.updatePixelBuffer(pixelBuffer)
-                DispatchQueue.main.async { [weak self] in
-                    guard let self = self else { return }
-                    self.textureRegistry.textureFrameAvailable(self.textureId)
-                }
+                // Thread-safe by contract (the official camera plugin calls
+                // it from its capture queue too); the old per-frame
+                // main-queue hop allocated a block per frame and competed
+                // with UI work at up to 60 Hz.
+                textureRegistry.textureFrameAvailable(textureId)
 
                 // Frame analysis (runs on the video queue)
                 frameAnalyzer?.analyzeBGRAPixelBuffer(pixelBuffer)

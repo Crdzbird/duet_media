@@ -11,6 +11,12 @@ A Flutter federated plugin for single and dual-camera video capture with photo c
 - **Dual-camera** simultaneous front + back capture (opt-in, device-dependent)
 - **Photo capture** during recording (on-demand or automatic timed/frame-interval)
 - **Live preview** via Flutter `Texture` widgets (zero-copy GPU rendering)
+- **Interactive preview widget** (`DuetCameraPreview`): pinch-to-zoom with
+  latest-wins gesture coalescing, tap-to-focus/expose with an animated focus
+  ring, double-tap zoom reset, rotation/mirroring handled for you
+- **Live detection overlay** (`DuetDetectionOverlay`): bounding boxes +
+  labels for every on-device detection, painted in the preview's own
+  coordinate space
 - **On-device detection**: native motion analysis plus optional TFLite object
   detection (person/class allowlist, consecutive-hit filter, per-camera target)
 - **Detection auto-actions**: composable take-photo / record-video /
@@ -87,6 +93,30 @@ await media.startPreview();
 // 4. Use Texture widget in your widget tree
 Texture(textureId: textures.primary);
 ```
+
+### Interactive preview with detection overlay
+
+`DuetCameraPreview` wraps the raw texture with orientation correction and
+gestures (pinch-to-zoom, tap-to-focus, double-tap zoom reset), and its
+`overlay` slot shares the upright-preview coordinate space — exactly what
+`DuetDetectionOverlay` expects for live bounding boxes:
+
+```dart
+DuetCameraPreview(
+  media: media,
+  textureIds: textures,
+  maxZoom: back.maxZoom ?? 8.0,
+  overlay: DuetDetectionOverlay(
+    results: media.analysisStream
+        .where((r) => r.cameraId == back.id),
+  ),
+);
+```
+
+Bounding boxes for every above-threshold detection arrive on
+`DuetAnalysisResult.detections` (normalized to the analyzed frame), so you
+can also build custom overlays. `DuetCameraDescription.minZoom`/`maxZoom`
+report the camera's real zoom range for slider UIs.
 
 ### Dual Camera
 

@@ -196,7 +196,18 @@ data class ApiDetectionActionConfig (
 data class ApiCameraDescription (
   val id: String,
   val lensDirection: ApiLensDirection,
-  val sensorOrientation: Long
+  val sensorOrientation: Long,
+  /**
+   * Minimum zoom ratio the camera supports (< 1.0 on ultra-wide-capable
+   * devices). Null when the platform did not report a range.
+   */
+  val minZoom: Double? = null,
+  /**
+   * Maximum zoom ratio the camera supports. Null when the platform did
+   * not report a range. Lets pinch-to-zoom UIs clamp and show a slider
+   * range instead of discovering the limit by silent native clamping.
+   */
+  val maxZoom: Double? = null
 )
  {
   companion object {
@@ -204,7 +215,9 @@ data class ApiCameraDescription (
       val id = pigeonVar_list[0] as String
       val lensDirection = pigeonVar_list[1] as ApiLensDirection
       val sensorOrientation = pigeonVar_list[2] as Long
-      return ApiCameraDescription(id, lensDirection, sensorOrientation)
+      val minZoom = pigeonVar_list[3] as Double?
+      val maxZoom = pigeonVar_list[4] as Double?
+      return ApiCameraDescription(id, lensDirection, sensorOrientation, minZoom, maxZoom)
     }
   }
   fun toList(): List<Any?> {
@@ -212,6 +225,8 @@ data class ApiCameraDescription (
       id,
       lensDirection,
       sensorOrientation,
+      minZoom,
+      maxZoom,
     )
   }
 }
@@ -536,6 +551,51 @@ data class ApiFrameAnalysisConfig (
   }
 }
 
+/**
+ * One detected object with its bounding box.
+ *
+ * Box coordinates are normalized to [0,1] relative to the analyzed frame
+ * in sensor orientation (the same space the preview texture is rendered
+ * from), ymin/xmin top-left, ymax/xmax bottom-right. An overlay drawn in
+ * texture space — inside the preview's rotation/mirror transform — can use
+ * them directly.
+ *
+ * Generated class from Pigeon that represents data sent in messages.
+ */
+data class ApiDetectionBox (
+  /** Raw model class id (COCO 90-slot index). */
+  val classId: Long,
+  /** Detection confidence (0.0–1.0). */
+  val score: Double,
+  val ymin: Double,
+  val xmin: Double,
+  val ymax: Double,
+  val xmax: Double
+)
+ {
+  companion object {
+    fun fromList(pigeonVar_list: List<Any?>): ApiDetectionBox {
+      val classId = pigeonVar_list[0] as Long
+      val score = pigeonVar_list[1] as Double
+      val ymin = pigeonVar_list[2] as Double
+      val xmin = pigeonVar_list[3] as Double
+      val ymax = pigeonVar_list[4] as Double
+      val xmax = pigeonVar_list[5] as Double
+      return ApiDetectionBox(classId, score, ymin, xmin, ymax, xmax)
+    }
+  }
+  fun toList(): List<Any?> {
+    return listOf(
+      classId,
+      score,
+      ymin,
+      xmin,
+      ymax,
+      xmax,
+    )
+  }
+}
+
 /** Generated class from Pigeon that represents data sent in messages. */
 data class ApiAnalysisResult (
   val motionDetected: Boolean,
@@ -561,7 +621,14 @@ data class ApiAnalysisResult (
   /** Average frame luminance, 0.0 (black) – 1.0 (white). */
   val luminance: Double? = null,
   /** Whether [luminance] is below the configured low-light threshold. */
-  val lowLight: Boolean? = null
+  val lowLight: Boolean? = null,
+  /**
+   * All detections above threshold from the analyzed frame (capped
+   * natively, currently at 16), sorted by descending score. Null when the
+   * TFLite detector is not active. Enables live bounding-box overlays;
+   * the legacy top-1 fields above remain for cheap consumers.
+   */
+  val detections: List<ApiDetectionBox>? = null
 )
  {
   companion object {
@@ -577,7 +644,8 @@ data class ApiAnalysisResult (
       val cameraId = pigeonVar_list[8] as String?
       val luminance = pigeonVar_list[9] as Double?
       val lowLight = pigeonVar_list[10] as Boolean?
-      return ApiAnalysisResult(motionDetected, changePercentage, humanDetected, humanConfidence, objectDetected, objectClassId, objectScore, lensDirection, cameraId, luminance, lowLight)
+      val detections = pigeonVar_list[11] as List<ApiDetectionBox>?
+      return ApiAnalysisResult(motionDetected, changePercentage, humanDetected, humanConfidence, objectDetected, objectClassId, objectScore, lensDirection, cameraId, luminance, lowLight, detections)
     }
   }
   fun toList(): List<Any?> {
@@ -593,6 +661,7 @@ data class ApiAnalysisResult (
       cameraId,
       luminance,
       lowLight,
+      detections,
     )
   }
 }
@@ -709,10 +778,15 @@ private open class DuetMediaApiPigeonCodec : StandardMessageCodec() {
       }
       144.toByte() -> {
         return (readValue(buffer) as? List<Any?>)?.let {
-          ApiAnalysisResult.fromList(it)
+          ApiDetectionBox.fromList(it)
         }
       }
       145.toByte() -> {
+        return (readValue(buffer) as? List<Any?>)?.let {
+          ApiAnalysisResult.fromList(it)
+        }
+      }
+      146.toByte() -> {
         return (readValue(buffer) as? List<Any?>)?.let {
           ApiCaptureEvent.fromList(it)
         }
@@ -782,12 +856,16 @@ private open class DuetMediaApiPigeonCodec : StandardMessageCodec() {
         stream.write(143)
         writeValue(stream, value.toList())
       }
-      is ApiAnalysisResult -> {
+      is ApiDetectionBox -> {
         stream.write(144)
         writeValue(stream, value.toList())
       }
-      is ApiCaptureEvent -> {
+      is ApiAnalysisResult -> {
         stream.write(145)
+        writeValue(stream, value.toList())
+      }
+      is ApiCaptureEvent -> {
+        stream.write(146)
         writeValue(stream, value.toList())
       }
       else -> super.writeValue(stream, value)
@@ -799,7 +877,12 @@ private open class DuetMediaApiPigeonCodec : StandardMessageCodec() {
 /** Generated interface from Pigeon that represents a handler of messages from Flutter. */
 interface DuetMediaHostApi {
   fun getPlatformName(): String
-  fun queryDeviceCapabilities(): ApiDeviceCapabilities
+  /**
+   * Async so camera-characteristics enumeration can run off the platform
+   * main thread — a synchronous handler would block it for tens of ms and
+   * drop preview frames when queried while previewing.
+   */
+  fun queryDeviceCapabilities(callback: (Result<ApiDeviceCapabilities>) -> Unit)
   fun initialize(mode: ApiCameraMode, primaryResolution: ApiResolutionConfig?, secondaryResolution: ApiResolutionConfig?, callback: (Result<ApiTextureIds>) -> Unit)
   fun startPreview(callback: (Result<Unit>) -> Unit)
   /**
@@ -886,12 +969,15 @@ interface DuetMediaHostApi {
         val channel = BasicMessageChannel<Any?>(binaryMessenger, "dev.flutter.pigeon.duet_media_platform_interface.DuetMediaHostApi.queryDeviceCapabilities$separatedMessageChannelSuffix", codec)
         if (api != null) {
           channel.setMessageHandler { _, reply ->
-            val wrapped: List<Any?> = try {
-              listOf(api.queryDeviceCapabilities())
-            } catch (exception: Throwable) {
-              wrapError(exception)
+            api.queryDeviceCapabilities{ result: Result<ApiDeviceCapabilities> ->
+              val error = result.exceptionOrNull()
+              if (error != null) {
+                reply.reply(wrapError(error))
+              } else {
+                val data = result.getOrNull()
+                reply.reply(wrapResult(data))
+              }
             }
-            reply.reply(wrapped)
           }
         } else {
           channel.setMessageHandler(null)

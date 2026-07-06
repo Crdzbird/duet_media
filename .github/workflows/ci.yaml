@@ -35,6 +35,15 @@ jobs:
       - run: flutter analyze
       - run: flutter test
 
+  native_core:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Native copies in sync
+        run: ./tools/check_native_sync.sh
+      - name: Native unit tests (ASan/UBSan)
+        run: ./tools/native_tests/run_tests.sh
+
   android_build:
     runs-on: ubuntu-latest
     defaults:

@@ -11,6 +11,7 @@ export 'package:duet_media_platform_interface/duet_media_platform_interface.dart
         DuetCaptureEvent,
         DuetDetectedObject,
         DuetDetectionActions,
+        DuetDetectionBox,
         DuetDetectionCamera,
         DuetDeviceCapabilities,
         DuetError,
@@ -38,3 +39,5 @@ export 'package:duet_media_platform_interface/duet_media_platform_interface.dart
         VideoFileReady;
 
 export 'src/duet_media.dart';
+export 'src/widgets/duet_camera_preview.dart';
+export 'src/widgets/duet_detection_overlay.dart';

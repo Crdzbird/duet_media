@@ -12,6 +12,13 @@
  *   nDetectMotion → [changePercentage, motionDetected (0/1)]
  *   nDetectHuman  → [humanDetected (0/1), detectionCount, confidence]
  *
+ * Defensive contract: every plane array's length is validated against the
+ * geometry the caller claims for it before the pointer reaches native code.
+ * A mismatched stride/height (the classic Image.Plane mix-up) throws
+ * IllegalArgumentException on the Java side instead of reading past the end
+ * of the heap array — silent garbage detections are worse than a crash, and
+ * a crash in the resample loop is worse than a typed exception.
+ *
  * This file is conditionally compiled — it is a no-op on non-Android
  * platforms where <jni.h> is unavailable.
  */
@@ -19,6 +26,7 @@
 #ifdef __ANDROID__
 
 #include <jni.h>
+#include <cstdio>
 #include <vector>
 #include "bridge.h"
 
@@ -28,6 +36,76 @@
 
 static inline DetectorContext* asContext(jlong handle) {
     return reinterpret_cast<DetectorContext*>(handle);
+}
+
+// ---------------------------------------------------------------------------
+// Validation helpers
+// ---------------------------------------------------------------------------
+
+/// Minimum byte length a plane array must have for `rows` rows of
+/// `row_stride` bytes where only `last_row_bytes` of the final row are read
+/// (camera HALs commonly do not pad the last row).
+static inline jlong requiredPlaneBytes(
+    jint rows, jint row_stride, jint last_row_bytes) {
+    return static_cast<jlong>(rows - 1) * row_stride + last_row_bytes;
+}
+
+/// Throws IllegalArgumentException (pending on return to Java) and returns
+/// false when `arr` is null or shorter than `required` bytes.
+static bool checkPlane(
+    JNIEnv* env, jbyteArray arr, jlong required, const char* what) {
+    if (arr == nullptr) {
+        char msg[96];
+        std::snprintf(msg, sizeof(msg), "%s plane is null", what);
+        env->ThrowNew(env->FindClass("java/lang/IllegalArgumentException"),
+                      msg);
+        return false;
+    }
+    const jsize len = env->GetArrayLength(arr);
+    if (static_cast<jlong>(len) < required) {
+        char msg[128];
+        std::snprintf(msg, sizeof(msg),
+                      "%s plane too small: %d bytes, geometry needs %lld",
+                      what, static_cast<int>(len),
+                      static_cast<long long>(required));
+        env->ThrowNew(env->FindClass("java/lang/IllegalArgumentException"),
+                      msg);
+        return false;
+    }
+    return true;
+}
+
+/// Validates basic frame geometry (positive dims, stride >= width).
+static bool checkGeometry(
+    JNIEnv* env, jint width, jint height, jint row_stride) {
+    if (width <= 0 || height <= 0 || row_stride < width) {
+        env->ThrowNew(env->FindClass("java/lang/IllegalArgumentException"),
+                      "invalid frame geometry");
+        return false;
+    }
+    return true;
+}
+
+/// Flattens detections into the float[] wire format
+/// [classId, score, ymin, xmin, ymax, xmax] per detection. Returns nullptr
+/// (with the VM's OutOfMemoryError pending) when allocation fails.
+static jfloatArray detectionsToArray(
+    JNIEnv* env, const Detection* dets, int32_t n) {
+    jfloatArray arr = env->NewFloatArray(n * 6);
+    if (arr == nullptr) return nullptr;  // OOM pending
+    if (n > 0) {
+        std::vector<float> flat(static_cast<size_t>(n) * 6);
+        for (int32_t i = 0; i < n; ++i) {
+            flat[i * 6 + 0] = static_cast<float>(dets[i].class_id);
+            flat[i * 6 + 1] = dets[i].score;
+            flat[i * 6 + 2] = dets[i].ymin;
+            flat[i * 6 + 3] = dets[i].xmin;
+            flat[i * 6 + 4] = dets[i].ymax;
+            flat[i * 6 + 5] = dets[i].xmax;
+        }
+        env->SetFloatArrayRegion(arr, 0, n * 6, flat.data());
+    }
+    return arr;
 }
 
 // ---------------------------------------------------------------------------
@@ -57,8 +135,9 @@ static jstring nativeLastError(JNIEnv* env, jclass /*cls*/, jlong handle) {
 static jboolean nativeLoadModel(
     JNIEnv* env, jclass /*cls*/, jlong handle, jstring path
 ) {
+    if (path == nullptr) return JNI_FALSE;
     const char* p = env->GetStringUTFChars(path, nullptr);
-    if (p == nullptr) return JNI_FALSE;
+    if (p == nullptr) return JNI_FALSE;  // OOM pending
     const int32_t ok = detector_load_model(asContext(handle), p);
     env->ReleaseStringUTFChars(path, p);
     return ok ? JNI_TRUE : JNI_FALSE;
@@ -71,8 +150,13 @@ static jfloatArray nativeDetectObjects(
     jlong handle, jbyteArray yPlane,
     jint width, jint height, jint rowStride, jfloat threshold
 ) {
+    if (!checkGeometry(env, width, height, rowStride) ||
+        !checkPlane(env, yPlane,
+                    requiredPlaneBytes(height, rowStride, width), "Y")) {
+        return nullptr;
+    }
     jbyte* bytes = env->GetByteArrayElements(yPlane, nullptr);
-    if (!bytes) return env->NewFloatArray(0);
+    if (bytes == nullptr) return nullptr;  // OOM pending
 
     constexpr int32_t kMax = 16;
     Detection dets[kMax];
@@ -82,21 +166,7 @@ static jfloatArray nativeDetectObjects(
         width, height, rowStride, threshold, dets, kMax
     );
     env->ReleaseByteArrayElements(yPlane, bytes, JNI_ABORT);
-
-    jfloatArray arr = env->NewFloatArray(n * 6);
-    if (n > 0) {
-        std::vector<float> flat(static_cast<size_t>(n) * 6);
-        for (int32_t i = 0; i < n; ++i) {
-            flat[i * 6 + 0] = static_cast<float>(dets[i].class_id);
-            flat[i * 6 + 1] = dets[i].score;
-            flat[i * 6 + 2] = dets[i].ymin;
-            flat[i * 6 + 3] = dets[i].xmin;
-            flat[i * 6 + 4] = dets[i].ymax;
-            flat[i * 6 + 5] = dets[i].xmax;
-        }
-        env->SetFloatArrayRegion(arr, 0, n * 6, flat.data());
-    }
-    return arr;
+    return detectionsToArray(env, dets, n);
 }
 
 static jfloatArray nativeDetectMotion(
@@ -105,8 +175,13 @@ static jfloatArray nativeDetectMotion(
     jint width, jint height, jint rowStride,
     jfloat threshold, jint deadZone
 ) {
+    if (!checkGeometry(env, width, height, rowStride) ||
+        !checkPlane(env, yPlane,
+                    requiredPlaneBytes(height, rowStride, width), "Y")) {
+        return nullptr;
+    }
     jbyte* bytes = env->GetByteArrayElements(yPlane, nullptr);
-    if (!bytes) return nullptr;
+    if (bytes == nullptr) return nullptr;  // OOM pending
 
     MotionResult result = detect_motion(
         asContext(handle),
@@ -116,6 +191,7 @@ static jfloatArray nativeDetectMotion(
     env->ReleaseByteArrayElements(yPlane, bytes, JNI_ABORT);
 
     jfloatArray arr = env->NewFloatArray(2);
+    if (arr == nullptr) return nullptr;  // OOM pending
     float values[2] = {
         result.change_percentage,
         static_cast<float>(result.motion_detected)
@@ -129,8 +205,13 @@ static jfloatArray nativeDetectHuman(
     jlong handle, jbyteArray grayscale,
     jint width, jint height, jint rowStride
 ) {
+    if (!checkGeometry(env, width, height, rowStride) ||
+        !checkPlane(env, grayscale,
+                    requiredPlaneBytes(height, rowStride, width), "gray")) {
+        return nullptr;
+    }
     jbyte* bytes = env->GetByteArrayElements(grayscale, nullptr);
-    if (!bytes) return nullptr;
+    if (bytes == nullptr) return nullptr;  // OOM pending
 
     HumanResult result = detect_human(
         asContext(handle),
@@ -140,6 +221,7 @@ static jfloatArray nativeDetectHuman(
     env->ReleaseByteArrayElements(grayscale, bytes, JNI_ABORT);
 
     jfloatArray arr = env->NewFloatArray(3);
+    if (arr == nullptr) return nullptr;  // OOM pending
     float values[3] = {
         static_cast<float>(result.human_detected),
         static_cast<float>(result.detection_count),
@@ -158,9 +240,31 @@ static jfloatArray nativeDetectObjectsYuv(
     jint yRowStride, jint uvRowStride, jint uvPixelStride,
     jfloat threshold
 ) {
+    if (!checkGeometry(env, width, height, yRowStride)) return nullptr;
+    const jint chromaW = width / 2 > 0 ? width / 2 : 1;
+    const jint chromaH = height / 2 > 0 ? height / 2 : 1;
+    const jint pixelStride = uvPixelStride > 0 ? uvPixelStride : 1;
+    // Last chroma row: (chromaW-1)*pixelStride + 1 bytes reach its last
+    // sample (matches the clamped tap indices in the resample).
+    const jlong chromaRequired = requiredPlaneBytes(
+        chromaH, uvRowStride, (chromaW - 1) * pixelStride + 1);
+    if (uvRowStride < chromaW * pixelStride) {
+        env->ThrowNew(env->FindClass("java/lang/IllegalArgumentException"),
+                      "invalid chroma stride");
+        return nullptr;
+    }
+    if (!checkPlane(env, yPlane,
+                    requiredPlaneBytes(height, yRowStride, width), "Y") ||
+        !checkPlane(env, uPlane, chromaRequired, "U") ||
+        !checkPlane(env, vPlane, chromaRequired, "V")) {
+        return nullptr;
+    }
+
     jbyte* yBytes = env->GetByteArrayElements(yPlane, nullptr);
-    jbyte* uBytes = env->GetByteArrayElements(uPlane, nullptr);
-    jbyte* vBytes = env->GetByteArrayElements(vPlane, nullptr);
+    jbyte* uBytes = yBytes ? env->GetByteArrayElements(uPlane, nullptr)
+                           : nullptr;
+    jbyte* vBytes = uBytes ? env->GetByteArrayElements(vPlane, nullptr)
+                           : nullptr;
 
     int32_t n = 0;
     constexpr int32_t kMax = 16;
@@ -175,24 +279,12 @@ static jfloatArray nativeDetectObjectsYuv(
             threshold, dets, kMax
         );
     }
-    if (yBytes) env->ReleaseByteArrayElements(yPlane, yBytes, JNI_ABORT);
-    if (uBytes) env->ReleaseByteArrayElements(uPlane, uBytes, JNI_ABORT);
     if (vBytes) env->ReleaseByteArrayElements(vPlane, vBytes, JNI_ABORT);
+    if (uBytes) env->ReleaseByteArrayElements(uPlane, uBytes, JNI_ABORT);
+    if (yBytes) env->ReleaseByteArrayElements(yPlane, yBytes, JNI_ABORT);
+    if (!yBytes || !uBytes || !vBytes) return nullptr;  // OOM pending
 
-    jfloatArray arr = env->NewFloatArray(n * 6);
-    if (n > 0) {
-        std::vector<float> flat(static_cast<size_t>(n) * 6);
-        for (int32_t i = 0; i < n; ++i) {
-            flat[i * 6 + 0] = static_cast<float>(dets[i].class_id);
-            flat[i * 6 + 1] = dets[i].score;
-            flat[i * 6 + 2] = dets[i].ymin;
-            flat[i * 6 + 3] = dets[i].xmin;
-            flat[i * 6 + 4] = dets[i].ymax;
-            flat[i * 6 + 5] = dets[i].xmax;
-        }
-        env->SetFloatArrayRegion(arr, 0, n * 6, flat.data());
-    }
-    return arr;
+    return detectionsToArray(env, dets, n);
 }
 
 // ---------------------------------------------------------------------------
@@ -263,8 +355,13 @@ extern "C" JNIEXPORT jint JNI_OnLoad(JavaVM* vm, void* /*reserved*/) {
         return JNI_VERSION_1_6;
     }
 
-    env->RegisterNatives(cls, gMethods,
-        sizeof(gMethods) / sizeof(gMethods[0]));
+    // A signature drift between gMethods and the Kotlin externs must fail
+    // library load loudly, not surface later as a NoSuchMethodError at the
+    // first (possibly rarely-hit) call site.
+    if (env->RegisterNatives(cls, gMethods,
+            sizeof(gMethods) / sizeof(gMethods[0])) != JNI_OK) {
+        return JNI_ERR;
+    }
 
     return JNI_VERSION_1_6;
 }

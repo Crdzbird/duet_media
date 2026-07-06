@@ -228,4 +228,10 @@ class DuetMedia {
   /// back camera: `(sensorOrientation - rotation + 360) % 360`,
   /// front camera: `(sensorOrientation + rotation) % 360` (then mirrored).
   Stream<int> get deviceRotationStream => _platform.deviceRotationStream;
+
+  /// The most recent display rotation in degrees (0/90/180/270), or null
+  /// when the platform has not reported one yet. Use this to seed rotation
+  /// state when subscribing to [deviceRotationStream] after
+  /// initialization.
+  int? get deviceRotation => _platform.deviceRotation;
 }

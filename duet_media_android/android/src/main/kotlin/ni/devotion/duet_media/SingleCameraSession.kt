@@ -50,7 +50,6 @@ class SingleCameraSession(
     private var cameraDevice: CameraDevice? = null
     private var captureSession: CameraCaptureSession? = null
     private var mediaRecorder: MediaRecorder? = null
-    private var imageReader: ImageReader? = null
 
     private val cameraThread = HandlerThread("CameraThread-$cameraId").apply { start() }
     private val cameraHandler = Handler(cameraThread.looper)
@@ -64,6 +63,40 @@ class SingleCameraSession(
     private var autoCaptureHandler: Handler? = null
     private var autoCaptureFrameCount = 0
     private var autoCaptureFrameInterval = 0
+
+    /**
+     * Attached to every repeating request so FRAME_INTERVAL auto-capture
+     * can count real frames. Zero per-frame work while the mode is
+     * inactive (interval 0). Runs on [cameraHandler] — the confinement
+     * thread — so it may touch session state and call [capturePhoto]
+     * directly. While a photo is pending the counter HOLDS at the
+     * threshold instead of resetting, so the capture fires on the first
+     * free frame rather than spamming "already in progress" failures.
+     */
+    private val repeatingCaptureCallback =
+        object : CameraCaptureSession.CaptureCallback() {
+            override fun onCaptureCompleted(
+                session: CameraCaptureSession,
+                request: CaptureRequest,
+                result: TotalCaptureResult,
+            ) {
+                val interval = autoCaptureFrameInterval
+                if (interval <= 0) return
+                if (autoCaptureFrameCount < interval) autoCaptureFrameCount++
+                if (autoCaptureFrameCount >= interval && pendingPhoto == null) {
+                    autoCaptureFrameCount = 0
+                    capturePhoto(null, null) { captureResult ->
+                        captureResult.exceptionOrNull()?.let {
+                            sessionManager.sendError(
+                                "auto_capture_error",
+                                it.message ?: "Unknown error",
+                                cameraId,
+                            )
+                        }
+                    }
+                }
+            }
+        }
 
     // Frame analysis state. The YUV reader is shared with frame streaming:
     // either consumer keeps it alive, and the listener gates each one
@@ -126,6 +159,21 @@ class SingleCameraSession(
     private var photoReader: ImageReader? = null
     private var pendingPhoto: ((Result<String>) -> Unit)? = null
     private var pendingPhotoPath: String? = null
+
+    // Sensor timestamp of the pending capture (from onCaptureStarted). The
+    // JPEG listener matches Image.timestamp against it so a late image from
+    // a timed-out earlier capture can never resolve the current one with
+    // the wrong frame.
+    private var pendingPhotoTimestamp: Long? = null
+
+    // Recording start is asynchronous (capture-session configuration):
+    // these cover the window between startRecording and onConfigured so a
+    // second start is rejected instead of leaking the live recorder, and a
+    // stop that lands mid-configuration aborts the start instead of being
+    // swallowed by the !isRecording early-return (which would leave an
+    // unstoppable recording).
+    private var recordingStartPending = false
+    private var recordingStartAborted = false
 
     // Watchdog armed alongside each pendingPhoto: if neither the JPEG
     // listener nor onCaptureFailed resolves the capture in time, it fails and
@@ -243,6 +291,7 @@ class SingleCameraSession(
         pendingPhoto?.let { callback ->
             pendingPhoto = null
             pendingPhotoPath = null
+            pendingPhotoTimestamp = null
             callback(Result.failure(IllegalStateException("Camera lost: $errorMessage")))
         }
 
@@ -274,6 +323,16 @@ class SingleCameraSession(
             sessionManager.sendError("no_camera", "Camera not opened", cameraId)
             return
         }
+        if (isRecording || recordingStartPending) {
+            // A second start would overwrite (and leak) the live recorder
+            // and orphan the first output file.
+            sessionManager.sendError(
+                "recording_error", "Recording already in progress", cameraId,
+            )
+            return
+        }
+        recordingStartPending = true
+        recordingStartAborted = false
 
         val dir = if (outputDirectory != null) File(outputDirectory) else context.cacheDir
         if (!dir.exists()) dir.mkdirs()
@@ -293,6 +352,8 @@ class SingleCameraSession(
         } catch (e: Exception) {
             // A throwing prepare()/session build must not leak the prepared
             // recorder or leave stale output state behind.
+            recordingStartPending = false
+            recordingStartAborted = false
             mediaRecorder?.reset()
             mediaRecorder?.release()
             mediaRecorder = null
@@ -355,7 +416,13 @@ class SingleCameraSession(
         // either way.
         cancelRecordingAutoStop()
         isDetectionRecording = false
-        if (!isRecording) return
+        if (!isRecording) {
+            // A start may still be configuring its capture session; mark it
+            // aborted so onConfigured tears it down instead of starting a
+            // recording nothing will ever stop.
+            if (recordingStartPending) recordingStartAborted = true
+            return
+        }
         val recorderStopped = try {
             mediaRecorder?.stop()
             true
@@ -442,6 +509,9 @@ class SingleCameraSession(
 
         pendingPhoto = onResult
         pendingPhotoPath = photoFile.absolutePath
+        // Set by onCaptureStarted once this capture's exposure begins; the
+        // JPEG listener drops any image whose timestamp does not match.
+        pendingPhotoTimestamp = null
 
         try {
             // Single still capture into the persistent JPEG target on the
@@ -449,10 +519,10 @@ class SingleCameraSession(
             // untouched, so the preview never freezes.
             val builder = device.createCaptureRequest(CameraDevice.TEMPLATE_STILL_CAPTURE)
             builder.addTarget(reader.surface)
-            builder.set(
-                CaptureRequest.CONTROL_AF_MODE,
-                CaptureRequest.CONTROL_AF_MODE_CONTINUOUS_VIDEO,
-            )
+            // Stills must match what the user sees: zoom, torch, and AF/AE
+            // metering regions from the live controls (applyTo also picks
+            // the AF mode), not the template defaults.
+            controlState.applyTo(builder)
             // Computed at capture time so the rotation in effect now — not at
             // session build time — orients the JPEG.
             builder.set(CaptureRequest.JPEG_ORIENTATION, captureOrientationDegrees())
@@ -462,6 +532,21 @@ class SingleCameraSession(
             session.capture(
                 builder.build(),
                 object : CameraCaptureSession.CaptureCallback() {
+                    override fun onCaptureStarted(
+                        session: CameraCaptureSession,
+                        request: CaptureRequest,
+                        timestamp: Long,
+                        frameNumber: Long,
+                    ) {
+                        // Runs on cameraHandler. The JPEG listener matches
+                        // Image.timestamp against this so a late image from
+                        // an earlier (timed-out) capture cannot resolve
+                        // this capture with the wrong frame.
+                        if (pendingPhoto === onResult) {
+                            pendingPhotoTimestamp = timestamp
+                        }
+                    }
+
                     override fun onCaptureFailed(
                         session: CameraCaptureSession,
                         request: CaptureRequest,
@@ -470,10 +555,13 @@ class SingleCameraSession(
                         // Runs on cameraHandler. Without this the pending
                         // photo would never clear and every later capture
                         // would be rejected as "already in progress".
-                        cancelPhotoWatchdog()
+                        // Identity first: a stale capture's late failure
+                        // must not disarm the current capture's watchdog.
                         if (pendingPhoto !== onResult) return
+                        cancelPhotoWatchdog()
                         pendingPhoto = null
                         pendingPhotoPath = null
+                        pendingPhotoTimestamp = null
                         onResult(
                             Result.failure(
                                 IllegalStateException(
@@ -492,6 +580,7 @@ class SingleCameraSession(
                 if (pendingPhoto !== onResult) return@Runnable
                 pendingPhoto = null
                 pendingPhotoPath = null
+                pendingPhotoTimestamp = null
                 photoWatchdog = null
                 onResult(Result.failure(IllegalStateException("Photo capture timed out")))
             }
@@ -500,6 +589,7 @@ class SingleCameraSession(
         } catch (e: Exception) {
             pendingPhoto = null
             pendingPhotoPath = null
+            pendingPhotoTimestamp = null
             onResult(Result.failure(e))
         }
     }
@@ -529,7 +619,10 @@ class SingleCameraSession(
                 autoCaptureRunnable = runnable
                 autoCaptureHandler?.postDelayed(runnable, intervalMs)
             } else if (config.type == ApiAutoCaptureType.FRAME_INTERVAL) {
-                autoCaptureFrameInterval = (config.frameCount ?: 30L).toInt()
+                // Counted by repeatingCaptureCallback on every completed
+                // repeating-request frame; a photo fires each N frames.
+                autoCaptureFrameInterval =
+                    (config.frameCount ?: 30L).toInt().coerceAtLeast(1)
                 autoCaptureFrameCount = 0
             }
 
@@ -597,14 +690,16 @@ class SingleCameraSession(
         detectionStreamConfig = config.stream
         lastAutoPhotoMs = 0L
 
-        // onModelLoadError fires synchronously from configure() below (on
-        // this thread), so the local capture is race-free.
-        var modelLoadError: String? = null
+        // The model loads asynchronously on the analyzer's worker thread
+        // (a synchronous load would freeze preview callbacks for hundreds
+        // of milliseconds), so a bad model no longer fails this call — it
+        // degrades to motion-only and surfaces as a `model_load_failed`
+        // error event. Detection events arrive on the worker thread; the
+        // handler needs camera-thread confinement, so it is posted.
         val analyzer = FrameAnalyzer(
             flutterApi, cameraId, lens,
-            onDetectionEvent = { handleDetectionEvent() },
+            onDetectionEvent = { runOnCameraThread { handleDetectionEvent() } },
             onModelLoadError = { message ->
-                modelLoadError = message
                 sessionManager.sendError("model_load_failed", message, cameraId)
             },
         )
@@ -612,9 +707,7 @@ class SingleCameraSession(
         frameAnalyzer = analyzer
 
         ensureYuvPipeline()
-        return modelLoadError
-            ?.let { Result.failure(FlutterError("model_load_failed", it)) }
-            ?: Result.success(Unit)
+        return Result.success(Unit)
     }
 
     override fun stopFrameAnalysis() {
@@ -823,7 +916,9 @@ class SingleCameraSession(
         val builder = repeatingBuilder ?: return Result.success(Unit)
         return try {
             controlState.applyTo(builder)
-            session.setRepeatingRequest(builder.build(), null, cameraHandler)
+            session.setRepeatingRequest(
+                builder.build(), repeatingCaptureCallback, cameraHandler,
+            )
             Result.success(Unit)
         } catch (e: Exception) {
             Result.failure(e)
@@ -903,13 +998,12 @@ class SingleCameraSession(
         captureSession?.close()
         captureSession = null
         repeatingBuilder = null
-        imageReader?.close()
-        imageReader = null
         photoReader?.close()
         photoReader = null
         cancelPhotoWatchdog()
         pendingPhoto = null
         pendingPhotoPath = null
+        pendingPhotoTimestamp = null
         cameraDevice?.close()
         cameraDevice = null
     }
@@ -1182,9 +1276,19 @@ class SingleCameraSession(
      * rotation in effect when the capture starts.
      */
     private fun captureOrientationDegrees(): Int {
-        val sign = if (lensDirection() == ApiLensDirection.FRONT) 1 else -1
-        return (sensorOrientation().toInt() -
-            sessionManager.displayRotationDegrees * sign + 360) % 360
+        // Camera2/CameraX relative-rotation formula (and the contract
+        // documented on onDeviceOrientationChanged):
+        //   back:  (sensor - display + 360) % 360
+        //   front: (sensor + display) % 360
+        // Portrait (display 0/180) is symmetric, so an inverted sign
+        // survives casual testing but flips every landscape capture 180°.
+        val display = sessionManager.displayRotationDegrees
+        val sensor = sensorOrientation().toInt()
+        return if (lensDirection() == ApiLensDirection.FRONT) {
+            (sensor + display) % 360
+        } else {
+            (sensor - display + 360) % 360
+        }
     }
 
     /** This camera's [CameraCharacteristics] (camera-service lookup). */
@@ -1269,7 +1373,9 @@ class SingleCameraSession(
                         // regions (and the AF mode) survive every rebuild.
                         controlState.applyTo(builder)
                         repeatingBuilder = builder
-                        session.setRepeatingRequest(builder.build(), null, cameraHandler)
+                        session.setRepeatingRequest(
+                            builder.build(), repeatingCaptureCallback, cameraHandler,
+                        )
                         sessionManager.sendStateChanged("previewing")
                     } catch (e: IllegalStateException) {
                         // Session was closed between onConfigured and setRepeatingRequest
@@ -1371,6 +1477,22 @@ class SingleCameraSession(
             surfaces,
             object : CameraCaptureSession.StateCallback() {
                 override fun onConfigured(session: CameraCaptureSession) {
+                    if (recordingStartAborted) {
+                        // stopRecording arrived while this session was
+                        // configuring: never start the recorder. Tear the
+                        // prepared recorder down, drop the (empty) output
+                        // file, and restore the preview.
+                        recordingStartPending = false
+                        recordingStartAborted = false
+                        cancelRecordingAutoStop()
+                        mediaRecorder?.reset()
+                        mediaRecorder?.release()
+                        mediaRecorder = null
+                        currentOutputPath?.let { File(it).delete() }
+                        currentOutputPath = null
+                        createPreviewSession()
+                        return
+                    }
                     captureSession = session
                     try {
                         val builder = device.createCaptureRequest(CameraDevice.TEMPLATE_RECORD)
@@ -1381,20 +1503,35 @@ class SingleCameraSession(
                         // regions (and the AF mode) survive every rebuild.
                         controlState.applyTo(builder)
                         repeatingBuilder = builder
-                        session.setRepeatingRequest(builder.build(), null, cameraHandler)
-                        mediaRecorder?.start()
-                        isRecording = true
-                        sessionManager.sendStateChanged("recording")
+                        session.setRepeatingRequest(
+                            builder.build(), repeatingCaptureCallback, cameraHandler,
+                        )
+                        if (!isRecording) {
+                            // Fresh start. On a mid-recording session
+                            // rebuild (startFrameAnalysis while recording)
+                            // the recorder is already live and start()
+                            // would throw IllegalStateException.
+                            mediaRecorder?.start()
+                            isRecording = true
+                            recordingStartPending = false
+                            sessionManager.sendStateChanged("recording")
+                        }
                     } catch (e: IllegalStateException) {
                         sessionManager.sendError("session_error", "Session closed: ${e.message}", cameraId)
                     }
                 }
 
                 override fun onConfigureFailed(session: CameraCaptureSession) {
-                    // The prepared recorder never started and the preview
-                    // session is already closed — release the recorder and
-                    // rebuild the preview so the app is not left with a dead
-                    // preview.
+                    // Fresh start: the prepared recorder never started.
+                    // Mid-recording rebuild: the live recording is dead with
+                    // the session — either way release the recorder, clear
+                    // the recording state, and rebuild the preview so the
+                    // app is not left with a dead preview.
+                    recordingStartPending = false
+                    recordingStartAborted = false
+                    isRecording = false
+                    isPaused = false
+                    cancelRecordingAutoStop()
                     mediaRecorder?.reset()
                     mediaRecorder?.release()
                     mediaRecorder = null
@@ -1420,11 +1557,24 @@ class SingleCameraSession(
         )
         reader.setOnImageAvailableListener({ r ->
             val image = r.acquireLatestImage() ?: return@setOnImageAvailableListener
+            // Capture identity: only the image whose sensor timestamp
+            // matches the pending capture's onCaptureStarted timestamp may
+            // resolve it. A late JPEG from an earlier (timed-out) capture —
+            // or one arriving before our exposure even started — is dropped
+            // and the watchdog stays armed.
+            val expected = pendingPhotoTimestamp
+            if (pendingPhoto == null || expected == null ||
+                image.timestamp != expected
+            ) {
+                image.close()
+                return@setOnImageAvailableListener
+            }
             cancelPhotoWatchdog()
             val callback = pendingPhoto
             val path = pendingPhotoPath
             pendingPhoto = null
             pendingPhotoPath = null
+            pendingPhotoTimestamp = null
             try {
                 if (callback != null && path != null) {
                     val buffer = image.planes[0].buffer

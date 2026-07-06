@@ -102,6 +102,10 @@ class DuetMediaPlugin : FlutterPlugin, DuetMediaHostApi {
         flutterApi = null
         textureRegistry = null
         applicationContext = null
+        // Each engine attach creates a plugin instance with its own
+        // single-thread executor; without shutdown every attach/detach
+        // cycle leaks one live non-daemon thread.
+        executor.shutdown()
     }
 
     // -------------------------------------------------------------------------
@@ -112,10 +116,31 @@ class DuetMediaPlugin : FlutterPlugin, DuetMediaHostApi {
         return "Android ${android.os.Build.VERSION.RELEASE}"
     }
 
-    override fun queryDeviceCapabilities(): ApiDeviceCapabilities {
-        val ctx = applicationContext
-            ?: throw FlutterError("no_engine", "Plugin not attached to engine")
-        return DeviceCapabilityChecker.queryCapabilities(ctx)
+    override fun queryDeviceCapabilities(
+        callback: (Result<ApiDeviceCapabilities>) -> Unit,
+    ) {
+        val ctx = applicationContext ?: run {
+            callback(
+                Result.failure(
+                    FlutterError("no_engine", "Plugin not attached to engine"),
+                ),
+            )
+            return
+        }
+        // Characteristics enumeration takes tens of milliseconds on some
+        // devices; off the platform thread so a query during preview never
+        // drops frames. The reply hops back to main — Pigeon channel
+        // replies are platform-thread-only.
+        executor.execute {
+            val result = try {
+                Result.success(DeviceCapabilityChecker.queryCapabilities(ctx))
+            } catch (e: Exception) {
+                Result.failure(
+                    FlutterError("operation_error", e.message ?: "query failed"),
+                )
+            }
+            mainHandler.post { callback(result) }
+        }
     }
 
     override fun startAutoCapture(config: ApiAutoCaptureConfig) {

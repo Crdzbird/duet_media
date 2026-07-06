@@ -19,10 +19,28 @@ import duet_media_native
 /// Each analyzer owns its own native detector context (one per camera
 /// stream); results are stamped with the source lens and camera id so callers
 /// can tell streams apart.
+///
+/// Threading: analysis runs on the analyzer's OWN serial queue, never the
+/// capture queue — model inference takes tens of milliseconds, and inline in
+/// `captureOutput` it makes `alwaysDiscardsLateVideoFrames` drop the next
+/// frames (preview stutter AND recording judder, since dropped frames never
+/// reach the writer). `analyzeBGRAPixelBuffer` retains the CVPixelBuffer and
+/// hops queues (zero-copy); while the worker is busy with the previous frame
+/// new frames are dropped (latest-wins), so a slow model self-paces instead
+/// of starving the capture pool. All native detector calls (reset, load,
+/// inference, destroy) are serialized on the worker queue.
 final class FrameAnalyzer {
 
     private let flutterApi: DuetMediaFlutterApi
     private let onDetectionEvent: () -> Void
+
+    /// Serial worker that owns every native detector call.
+    private let analysisQueue: DispatchQueue
+
+    /// Latest-wins gate. Guarded by `busyLock` (checked on the capture
+    /// queue, cleared on the worker).
+    private let busyLock = NSLock()
+    private var workerBusy = false
 
     /// Invoked with (code, message) when the analyzer hits a load-time error —
     /// currently only a failed TFLite model load during [configure]. Never
@@ -80,6 +98,10 @@ final class FrameAnalyzer {
         self.cameraId = cameraId
         self.onDetectionEvent = onDetectionEvent
         self.detectorContext = detector_create()
+        self.analysisQueue = DispatchQueue(
+            label: "ni.devotion.duet_media.analysis.\(cameraId)",
+            qos: .userInitiated
+        )
     }
 
     deinit {
@@ -99,32 +121,43 @@ final class FrameAnalyzer {
             || (actions?.startRecording ?? false)
             || (actions?.startStreaming ?? false)
         actionDebounceSeconds = Double(config.debounceMs ?? 3000) / 1000.0
-        allowedClassIds = Set((config.allowedClassIds ?? []).map { Int32($0) })
-        requiredConsecutiveHits = max(1, config.consecutiveHits.map { Int($0) } ?? 1)
+        let newAllowed = Set((config.allowedClassIds ?? []).map { Int32($0) })
+        let newHits = max(1, config.consecutiveHits.map { Int($0) } ?? 1)
         frameCounter = 0
-        lastActionUptime = 0
-        runClassId = -1
-        runLength = 0
 
-        // Reset the C++ motion detector so we start clean.
-        detector_reset(detectorContext)
+        // All native work (reset, model load) and the worker-owned filter
+        // state move to the analysis queue: a model load takes hundreds of
+        // milliseconds and must never stall the calling camera queue, and
+        // the queue hop also serializes it against any in-flight inference.
+        let modelPath = config.modelPath
+        analysisQueue.async { [weak self] in
+            guard let self = self else { return }
+            self.allowedClassIds = newAllowed
+            self.requiredConsecutiveHits = newHits
+            self.runClassId = -1
+            self.runLength = 0
+            self.lastActionUptime = 0
 
-        if let path = config.modelPath {
-            modelLoaded = detector_load_model(detectorContext, path) != 0
-            if !modelLoaded {
-                // Per-context message from the C library, read on this thread
-                // immediately after the failing call (the bridge contract).
-                let detail = detector_last_error(detectorContext)
-                    .map { String(cString: $0) } ?? ""
-                onAnalyzerError?(
-                    "model_load_failed",
-                    detail.isEmpty
-                        ? "Failed to load detection model at \(path)"
-                        : detail
-                )
+            detector_reset(self.detectorContext)
+
+            if let path = modelPath {
+                self.modelLoaded = detector_load_model(self.detectorContext, path) != 0
+                if !self.modelLoaded {
+                    // Per-context message from the C library, read on this
+                    // thread immediately after the failing call (the bridge
+                    // contract).
+                    let detail = detector_last_error(self.detectorContext)
+                        .map { String(cString: $0) } ?? ""
+                    self.onAnalyzerError?(
+                        "model_load_failed",
+                        detail.isEmpty
+                            ? "Failed to load detection model at \(path)"
+                            : detail
+                    )
+                }
+            } else {
+                self.modelLoaded = false
             }
-        } else {
-            modelLoaded = false
         }
 
         isAnalyzing = true
@@ -134,10 +167,14 @@ final class FrameAnalyzer {
         isAnalyzing = false
     }
 
-    /// Analyzes a BGRA `CVPixelBuffer` for motion, optional human presence,
-    /// and optional TFLite object detection.
+    /// Hands a BGRA `CVPixelBuffer` off to the analysis worker (motion,
+    /// optional human presence, optional TFLite object detection).
     ///
-    /// Call this from the video capture queue.
+    /// Call this from the video capture queue. Returns immediately: the
+    /// buffer is retained across the queue hop (zero-copy) and analyzed on
+    /// the worker; when the worker is still busy with the previous frame,
+    /// this frame is dropped (latest-wins) so at most one pool buffer is
+    /// ever held beyond the capture callback.
     func analyzeBGRAPixelBuffer(_ pixelBuffer: CVPixelBuffer) {
         guard isAnalyzing else { return }
 
@@ -145,6 +182,31 @@ final class FrameAnalyzer {
         let process = frameCounter % skipFrames == 0
         frameCounter = (frameCounter + 1) % skipFrames
         guard process else { return }
+
+        busyLock.lock()
+        if workerBusy {
+            busyLock.unlock()
+            return
+        }
+        workerBusy = true
+        busyLock.unlock()
+
+        analysisQueue.async { [weak self] in
+            // A running worker holds `self` strongly, so deinit's
+            // detector_destroy is ordered after any in-flight analysis.
+            guard let self = self else { return }
+            defer {
+                self.busyLock.lock()
+                self.workerBusy = false
+                self.busyLock.unlock()
+            }
+            self.runAnalysis(on: pixelBuffer)
+        }
+    }
+
+    /// Full analysis of one frame. Worker queue only.
+    private func runAnalysis(on pixelBuffer: CVPixelBuffer) {
+        guard isAnalyzing else { return }
 
         let width = CVPixelBufferGetWidth(pixelBuffer)
         let height = CVPixelBufferGetHeight(pixelBuffer)
@@ -218,12 +280,15 @@ final class FrameAnalyzer {
         var objectDetected = false
         var objectClassId: Int64?
         var objectScore: Double = 0.0
+        var detectionBoxes: [ApiDetectionBox]?
 
         if modelLoaded {
-            if let winner = detectObjects(
+            let (winner, boxes) = detectObjects(
                 bgra: bgra, width: width, height: height,
                 bytesPerRow: bytesPerRow
-            ) {
+            )
+            detectionBoxes = boxes
+            if let winner = winner {
                 // Consecutive-hit gate: the same class must win N analyzed
                 // frames in a row before it is reported or acted on.
                 if winner.class_id == runClassId {
@@ -256,7 +321,8 @@ final class FrameAnalyzer {
             lensDirection: lensDirection,
             cameraId: cameraId,
             luminance: luminance,
-            lowLight: luminance < lowLightThreshold
+            lowLight: luminance < lowLightThreshold,
+            detections: detectionBoxes
         )
 
         DispatchQueue.main.async { [weak self] in
@@ -267,17 +333,18 @@ final class FrameAnalyzer {
     // MARK: - Private
 
     /// Runs the TFLite detector on the BGRA base address; returns the winning
-    /// detection or nil when nothing qualifies. The native side returns
-    /// detections sorted by score descending and pre-filtered to >= threshold,
-    /// so the first allowed entry is the top allowed detection (with an empty
-    /// allowlist that is simply the top detection).
+    /// detection (nil when nothing qualifies) and every above-threshold
+    /// detection as Pigeon bounding boxes for the Dart overlay. The native
+    /// side returns detections sorted by score descending and pre-filtered to
+    /// >= threshold, so the first allowed entry is the top allowed detection
+    /// (with an empty allowlist that is simply the top detection).
     ///
     /// `bgra` must point into a pixel buffer the caller has locked with
-    /// CVPixelBufferLockBaseAddress — analyzeBGRAPixelBuffer holds one lock
-    /// scope around every native call on the frame.
+    /// CVPixelBufferLockBaseAddress — runAnalysis holds one lock scope
+    /// around every native call on the frame.
     private func detectObjects(
         bgra: UnsafePointer<UInt8>, width: Int, height: Int, bytesPerRow: Int
-    ) -> Detection? {
+    ) -> (winner: Detection?, boxes: [ApiDetectionBox]?) {
         var detections = [Detection](
             repeating: Detection(), count: Self.maxDetections
         )
@@ -293,11 +360,22 @@ final class FrameAnalyzer {
                 Int32(Self.maxDetections)
             )
         }
-        guard count > 0 else { return nil }
-        guard !allowedClassIds.isEmpty else { return detections[0] }
-        return detections[0..<Int(count)].first {
-            allowedClassIds.contains($0.class_id)
+        guard count > 0 else { return (nil, nil) }
+        let hits = detections[0..<Int(count)]
+        let boxes = hits.map {
+            ApiDetectionBox(
+                classId: Int64($0.class_id),
+                score: Double($0.score),
+                ymin: Double($0.ymin),
+                xmin: Double($0.xmin),
+                ymax: Double($0.ymax),
+                xmax: Double($0.xmax)
+            )
         }
+        if allowedClassIds.isEmpty {
+            return (detections[0], boxes)
+        }
+        return (hits.first { allowedClassIds.contains($0.class_id) }, boxes)
     }
 
     /// Fires the detection-event callback at most once per debounce window.

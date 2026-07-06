@@ -344,6 +344,51 @@ void main() {
   });
 
   group('analysis result mapping', () {
+    test('maps detection bounding boxes', () async {
+      final results = <DuetAnalysisResult>[];
+      final sub = platform.analysisStream.listen(results.add);
+      addTearDown(sub.cancel);
+
+      await sendFlutterApiMessage(
+        'onAnalysisResult',
+        ApiAnalysisResult(
+          motionDetected: true,
+          changePercentage: 0.4,
+          humanDetected: false,
+          humanConfidence: 0,
+          objectDetected: true,
+          objectClassId: 0,
+          objectScore: 0.9,
+          detections: [
+            ApiDetectionBox(
+              classId: 0,
+              score: 0.9,
+              ymin: 0.1,
+              xmin: 0.2,
+              ymax: 0.7,
+              xmax: 0.6,
+            ),
+            ApiDetectionBox(
+              classId: 17,
+              score: 0.6,
+              ymin: 0.5,
+              xmin: 0.5,
+              ymax: 0.9,
+              xmax: 0.9,
+            ),
+          ],
+        ),
+      );
+      await pumpEventQueue();
+
+      final boxes = results.single.detections;
+      expect(boxes, hasLength(2));
+      expect(boxes![0].object, DuetDetectedObject.person);
+      expect(boxes[0].score, 0.9);
+      expect(boxes[0].toRect, const Rect.fromLTRB(0.2, 0.1, 0.6, 0.7));
+      expect(boxes[1].object, DuetDetectedObject.dog);
+    });
+
     test('maps lens, luminance, low-light, and object type', () async {
       final results = <DuetAnalysisResult>[];
       final sub = platform.analysisStream.listen(results.add);
@@ -456,19 +501,19 @@ void main() {
       expect(platform.state, const DuetInitialized());
     });
 
-    test('a failed command transitions to DuetError and rethrows',
+    test('a failed command rethrows but leaves the lifecycle state alone',
         () async {
       hostApi.error =
           PlatformException(code: 'no_camera', message: 'Camera not opened');
 
+      final before = platform.state;
       await expectLater(
         platform.startPreview(),
         throwsA(isA<PlatformException>()),
       );
-      expect(
-        platform.state,
-        const DuetError(message: 'Camera not opened', code: 'no_camera'),
-      );
+      // A rejected command means the session was left exactly as it was;
+      // only native CaptureError/StateChanged events move the lifecycle.
+      expect(platform.state, before);
     });
 
     test('an error event transitions to DuetError', () async {
@@ -488,6 +533,36 @@ void main() {
           code: DuetErrorCode.cameraDisconnected,
         ),
       );
+    });
+
+    test(
+        'informational error events reach listeners without clobbering '
+        'the lifecycle state', () async {
+      final events = <DuetCaptureEvent>[];
+      final sub = platform.captureEventStream.listen(events.add);
+      addTearDown(sub.cancel);
+      await sendCaptureEvent(ApiCaptureEvent(
+        type: 'stateChanged', stateName: 'recording',
+      ));
+      expect(platform.state, const DuetRecording());
+
+      // A healthy recording plus errors documented as non-fatal: torch
+      // rejection, recorder info, a dual downgrade, a failed model load.
+      for (final code in [
+        DuetErrorCode.recordingInfo,
+        DuetErrorCode.dualConfigurationDowngraded,
+        DuetErrorCode.modelLoadFailed,
+        DuetErrorCode.unsupported,
+      ]) {
+        await sendCaptureEvent(
+          ApiCaptureEvent(type: 'error', message: 'note', code: code),
+        );
+      }
+      await pumpEventQueue();
+
+      // All events delivered, state still recording.
+      expect(events.whereType<CaptureError>(), hasLength(4));
+      expect(platform.state, const DuetRecording());
     });
   });
 

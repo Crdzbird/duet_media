@@ -97,6 +97,43 @@ class DualCameraSession(
     // Auto-capture
     private var autoCaptureRunnable: Runnable? = null
     private var autoCaptureHandler: Handler? = null
+    private var autoCaptureFrameCount = 0
+    private var autoCaptureFrameInterval = 0
+
+    /**
+     * Attached to the PRIMARY camera's repeating requests so FRAME_INTERVAL
+     * auto-capture counts real frames (matching iOS, which counts on the
+     * back camera). Zero per-frame work while the mode is inactive
+     * (interval 0). Runs on [primaryHandler] — the confinement thread — so
+     * it may touch session state and call [capturePhoto] directly. While a
+     * photo is pending the counter HOLDS at the threshold instead of
+     * resetting, so the capture fires on the first free frame rather than
+     * spamming "already in progress" failures.
+     */
+    private val primaryRepeatingCaptureCallback =
+        object : CameraCaptureSession.CaptureCallback() {
+            override fun onCaptureCompleted(
+                session: CameraCaptureSession,
+                request: CaptureRequest,
+                result: TotalCaptureResult,
+            ) {
+                val interval = autoCaptureFrameInterval
+                if (interval <= 0) return
+                if (autoCaptureFrameCount < interval) autoCaptureFrameCount++
+                if (autoCaptureFrameCount >= interval && pendingPhoto == null) {
+                    autoCaptureFrameCount = 0
+                    capturePhoto(primaryCameraId, null) { captureResult ->
+                        captureResult.exceptionOrNull()?.let {
+                            sessionManager.sendError(
+                                "auto_capture_error",
+                                it.message ?: "Unknown error",
+                                primaryCameraId,
+                            )
+                        }
+                    }
+                }
+            }
+        }
 
     // Frame analysis. Each camera's YUV reader is shared with frame
     // streaming: either consumer keeps it alive, and the listener gates each
@@ -179,6 +216,22 @@ class DualCameraSession(
     private var secondaryPhotoReader: ImageReader? = null
     private var pendingPhoto: ((Result<String>) -> Unit)? = null
     private var pendingPhotoPath: String? = null
+
+    // Identity of the pending capture: which camera it targets and (once
+    // onCaptureStarted fires) its sensor timestamp. Both photo readers
+    // share the single pending slot, so without these a late JPEG from the
+    // other camera — or from an earlier timed-out capture — could resolve
+    // the current capture with the wrong image.
+    private var pendingPhotoCameraId: String? = null
+    private var pendingPhotoTimestamp: Long? = null
+
+    // Recording start is asynchronous (two capture-session configurations):
+    // these cover the window between startRecording and maybeStartRecorders
+    // so a second start is rejected instead of leaking live recorders, and
+    // a stop that lands mid-configuration aborts the start instead of being
+    // swallowed by the !isRecording early-return.
+    private var recordingStartPending = false
+    private var recordingStartAborted = false
 
     // Watchdog armed alongside each pendingPhoto (always on primaryHandler,
     // which owns the photo slot): if neither the JPEG listener nor
@@ -377,8 +430,24 @@ class DualCameraSession(
         maxDurationMs: Long?,
         audioEnabled: Boolean?,
     ) {
-        val primaryDev = primaryDevice ?: return
-        val secondaryDev = secondaryDevice ?: return
+        val primaryDev = primaryDevice ?: run {
+            sessionManager.sendError("no_camera", "Primary camera not opened", primaryCameraId)
+            return
+        }
+        val secondaryDev = secondaryDevice ?: run {
+            sessionManager.sendError("no_camera", "Secondary camera not opened", secondaryCameraId)
+            return
+        }
+        if (isRecording || recordingStartPending) {
+            // A second start would overwrite (and leak) the live recorders
+            // and orphan the first output files.
+            sessionManager.sendError(
+                "recording_error", "Recording already in progress",
+            )
+            return
+        }
+        recordingStartPending = true
+        recordingStartAborted = false
 
         val dir = if (outputDirectory != null) File(outputDirectory) else context.cacheDir
         if (!dir.exists()) dir.mkdirs()
@@ -416,6 +485,8 @@ class DualCameraSession(
             // Release whichever recorder was already prepared so a
             // half-started dual recording never leaks an encoder, and clear
             // the output paths so stopRecording cannot report phantom files.
+            recordingStartPending = false
+            recordingStartAborted = false
             primaryRecorder?.reset()
             primaryRecorder?.release()
             primaryRecorder = null
@@ -515,7 +586,13 @@ class DualCameraSession(
         // either way.
         cancelRecordingAutoStop()
         isDetectionRecording = false
-        if (!isRecording) return
+        if (!isRecording) {
+            // A start may still be configuring its capture sessions; mark
+            // it aborted so maybeStartRecorders tears it down instead of
+            // starting a recording nothing will ever stop.
+            if (recordingStartPending) recordingStartAborted = true
+            return
+        }
 
         // Per-recorder stop success: a recorder whose stop() threw wrote no
         // playable file, so VideoFileReady must not be sent for its path.
@@ -585,9 +662,22 @@ class DualCameraSession(
         jpegQuality: Long? = null,
         onResult: (Result<String>) -> Unit,
     ) {
-        // Default to primary camera if not specified.
+        // Default to primary camera if not specified; anything that is
+        // neither session camera is a caller bug — silently photographing
+        // the back camera for a typo'd id would be worse than failing.
         val targetId = cameraId ?: primaryCameraId
-        val isPrimaryTarget = targetId != secondaryCameraId
+        if (targetId != primaryCameraId && targetId != secondaryCameraId) {
+            onResult(
+                Result.failure(
+                    IllegalArgumentException(
+                        "Unknown cameraId: $targetId (session cameras: " +
+                            "$primaryCameraId, $secondaryCameraId)",
+                    ),
+                ),
+            )
+            return
+        }
+        val isPrimaryTarget = targetId == primaryCameraId
 
         val device = if (isPrimaryTarget) primaryDevice else secondaryDevice
         val session = if (isPrimaryTarget) primarySession else secondarySession
@@ -613,16 +703,21 @@ class DualCameraSession(
 
         pendingPhoto = onResult
         pendingPhotoPath = photoFile.absolutePath
+        pendingPhotoCameraId = targetId
+        // Set by onCaptureStarted once this capture's exposure begins; the
+        // JPEG listeners drop any image whose timestamp does not match.
+        pendingPhotoTimestamp = null
 
         try {
             // Still capture into the persistent JPEG target on the running
             // multicam session — the concurrent preview/record is not torn down.
             val builder = device.createCaptureRequest(CameraDevice.TEMPLATE_STILL_CAPTURE)
             builder.addTarget(reader.surface)
-            builder.set(
-                CaptureRequest.CONTROL_AF_MODE,
-                CaptureRequest.CONTROL_AF_MODE_CONTINUOUS_VIDEO,
-            )
+            // Stills must match what the user sees on that camera: zoom,
+            // torch, and AF/AE metering regions from the live controls
+            // (applyTo also picks the AF mode), not the template defaults.
+            (if (isPrimaryTarget) primaryControlState else secondaryControlState)
+                .applyTo(builder)
             // Computed at capture time so the rotation in effect now — not at
             // session build time — orients the JPEG.
             builder.set(CaptureRequest.JPEG_ORIENTATION, captureOrientationDegrees(targetId))
@@ -632,6 +727,20 @@ class DualCameraSession(
             session.capture(
                 builder.build(),
                 object : CameraCaptureSession.CaptureCallback() {
+                    override fun onCaptureStarted(
+                        session: CameraCaptureSession,
+                        request: CaptureRequest,
+                        timestamp: Long,
+                        frameNumber: Long,
+                    ) {
+                        // Runs on primaryHandler. Records this capture's
+                        // sensor timestamp for the JPEG listeners' identity
+                        // check.
+                        if (pendingPhoto === onResult) {
+                            pendingPhotoTimestamp = timestamp
+                        }
+                    }
+
                     override fun onCaptureFailed(
                         session: CameraCaptureSession,
                         request: CaptureRequest,
@@ -641,10 +750,14 @@ class DualCameraSession(
                         // whichever camera captured). Without this the
                         // pending photo would never clear and every later
                         // capture would be rejected as "already in progress".
-                        cancelPhotoWatchdog()
+                        // Identity first: a stale capture's late failure
+                        // must not disarm the current capture's watchdog.
                         if (pendingPhoto !== onResult) return
+                        cancelPhotoWatchdog()
                         pendingPhoto = null
                         pendingPhotoPath = null
+                        pendingPhotoCameraId = null
+                        pendingPhotoTimestamp = null
                         onResult(
                             Result.failure(
                                 IllegalStateException(
@@ -663,6 +776,8 @@ class DualCameraSession(
                 if (pendingPhoto !== onResult) return@Runnable
                 pendingPhoto = null
                 pendingPhotoPath = null
+                pendingPhotoCameraId = null
+                pendingPhotoTimestamp = null
                 photoWatchdog = null
                 onResult(Result.failure(IllegalStateException("Photo capture timed out")))
             }
@@ -671,6 +786,8 @@ class DualCameraSession(
         } catch (e: Exception) {
             pendingPhoto = null
             pendingPhotoPath = null
+            pendingPhotoCameraId = null
+            pendingPhotoTimestamp = null
             onResult(Result.failure(e))
         }
     }
@@ -678,24 +795,34 @@ class DualCameraSession(
     override fun startAutoCapture(config: ApiAutoCaptureConfig) {
         runOnPrimaryThread {
             stopAutoCapture()
-            val intervalMs = config.intervalMs ?: 3000L
 
-            autoCaptureHandler = Handler(primaryThread.looper)
-            val runnable = object : Runnable {
-                override fun run() {
-                    takePicture(null, null) { result ->
-                        result.exceptionOrNull()?.let {
-                            sessionManager.sendError(
-                                "auto_capture_error",
-                                it.message ?: "Unknown",
-                            )
+            if (config.type == ApiAutoCaptureType.TIMED) {
+                val intervalMs = config.intervalMs ?: 3000L
+                autoCaptureHandler = Handler(primaryThread.looper)
+                val runnable = object : Runnable {
+                    override fun run() {
+                        takePicture(null, null) { result ->
+                            result.exceptionOrNull()?.let {
+                                sessionManager.sendError(
+                                    "auto_capture_error",
+                                    it.message ?: "Unknown",
+                                )
+                            }
                         }
+                        autoCaptureHandler?.postDelayed(this, intervalMs)
                     }
-                    autoCaptureHandler?.postDelayed(this, intervalMs)
                 }
+                autoCaptureRunnable = runnable
+                autoCaptureHandler?.postDelayed(runnable, intervalMs)
+            } else if (config.type == ApiAutoCaptureType.FRAME_INTERVAL) {
+                // Counted by primaryRepeatingCaptureCallback on every
+                // completed primary (back) repeating-request frame; a
+                // photo fires each N frames.
+                autoCaptureFrameInterval =
+                    (config.frameCount ?: 30L).toInt().coerceAtLeast(1)
+                autoCaptureFrameCount = 0
             }
-            autoCaptureRunnable = runnable
-            autoCaptureHandler?.postDelayed(runnable, intervalMs)
+
             sessionManager.sendStateChanged("autoCapturing")
         }
     }
@@ -705,6 +832,8 @@ class DualCameraSession(
             autoCaptureRunnable?.let { autoCaptureHandler?.removeCallbacks(it) }
             autoCaptureRunnable = null
             autoCaptureHandler = null
+            autoCaptureFrameCount = 0
+            autoCaptureFrameInterval = 0
         }
     }
 
@@ -753,16 +882,17 @@ class DualCameraSession(
         detectionActions = config.actions
         detectionStreamConfig = config.stream
 
-        // onModelLoadError fires synchronously from configure() (on this
-        // thread), so the local collection is race-free.
-        val modelLoadErrors = mutableListOf<String>()
-
+        // Models load asynchronously on each analyzer's worker thread (a
+        // synchronous load would freeze camera callbacks for hundreds of
+        // milliseconds), so a bad model no longer fails this call — it
+        // degrades to motion-only and surfaces as a `model_load_failed`
+        // error event. handleDetectionEvent posts itself to the primary
+        // thread, so firing from the worker is safe.
         if (target == ApiDetectionCamera.BACK || target == ApiDetectionCamera.BOTH) {
             val analyzer = FrameAnalyzer(
                 flutterApi, primaryCameraId, ApiLensDirection.BACK,
                 onDetectionEvent = { handleDetectionEvent(ApiLensDirection.BACK) },
                 onModelLoadError = { message ->
-                    modelLoadErrors += message
                     sessionManager.sendError("model_load_failed", message, primaryCameraId)
                 },
             )
@@ -779,7 +909,6 @@ class DualCameraSession(
                 flutterApi, secondaryCameraId, ApiLensDirection.FRONT,
                 onDetectionEvent = { handleDetectionEvent(ApiLensDirection.FRONT) },
                 onModelLoadError = { message ->
-                    modelLoadErrors += message
                     sessionManager.sendError("model_load_failed", message, secondaryCameraId)
                 },
             )
@@ -790,13 +919,7 @@ class DualCameraSession(
             releaseSecondaryYuvPipelineIfIdle()
         }
 
-        return if (modelLoadErrors.isEmpty()) {
-            Result.success(Unit)
-        } else {
-            Result.failure(
-                FlutterError("model_load_failed", modelLoadErrors.joinToString("; ")),
-            )
-        }
+        return Result.success(Unit)
     }
 
     override fun stopFrameAnalysis() {
@@ -1021,7 +1144,11 @@ class DualCameraSession(
         val state = if (isPrimary) primaryControlState else secondaryControlState
         return try {
             state.applyTo(builder)
-            session.setRepeatingRequest(builder.build(), null, primaryHandler)
+            session.setRepeatingRequest(
+                builder.build(),
+                if (isPrimary) primaryRepeatingCaptureCallback else null,
+                primaryHandler,
+            )
             Result.success(Unit)
         } catch (e: Exception) {
             Result.failure(e)
@@ -1125,6 +1252,8 @@ class DualCameraSession(
         cancelPhotoWatchdog()
         pendingPhoto = null
         pendingPhotoPath = null
+        pendingPhotoCameraId = null
+        pendingPhotoTimestamp = null
         primaryDevice?.close()
         secondaryDevice?.close()
         primaryDevice = null
@@ -1170,7 +1299,25 @@ class DualCameraSession(
      * [ImageReader] surface when frame analysis is active.
      */
     private fun rebuildPrimaryPreviewSession(device: CameraDevice) {
-        createPreviewSession(device, true)
+        // During a live recording the rebuilt session must keep feeding the
+        // recorder surface — a preview-only session would starve the
+        // MediaRecorder and corrupt the file (stop() would throw "no data").
+        val recorder = primaryRecorder
+        if (isRecording && recorder != null) {
+            createRecordingSession(device, recorder.surface, true)
+        } else {
+            createPreviewSession(device, true)
+        }
+    }
+
+    /** Secondary-camera twin of [rebuildPrimaryPreviewSession]. */
+    private fun rebuildSecondaryPreviewSession(device: CameraDevice) {
+        val recorder = secondaryRecorder
+        if (isRecording && recorder != null) {
+            createRecordingSession(device, recorder.surface, false)
+        } else {
+            createPreviewSession(device, false)
+        }
     }
 
     /**
@@ -1252,6 +1399,8 @@ class DualCameraSession(
         pendingPhoto?.let { callback ->
             pendingPhoto = null
             pendingPhotoPath = null
+            pendingPhotoCameraId = null
+            pendingPhotoTimestamp = null
             callback(Result.failure(IllegalStateException("Camera lost: $errorMessage")))
         }
 
@@ -1526,7 +1675,7 @@ class DualCameraSession(
         analysisReader = null
 
         if (hadReader && primaryDevice != null) {
-            primaryDevice?.let { createPreviewSession(it, true) }
+            primaryDevice?.let { rebuildPrimaryPreviewSession(it) }
         }
     }
 
@@ -1601,7 +1750,7 @@ class DualCameraSession(
         secondaryAnalysisReader = reader
 
         // Rebuild the secondary capture session to include the analysis surface
-        secondaryDevice?.let { createPreviewSession(it, false) }
+        secondaryDevice?.let { rebuildSecondaryPreviewSession(it) }
     }
 
     /**
@@ -1615,7 +1764,7 @@ class DualCameraSession(
         secondaryAnalysisReader = null
 
         if (hadReader && secondaryDevice != null) {
-            secondaryDevice?.let { createPreviewSession(it, false) }
+            secondaryDevice?.let { rebuildSecondaryPreviewSession(it) }
         }
     }
 
@@ -1640,10 +1789,9 @@ class DualCameraSession(
     /**
      * Orientation (degrees) for JPEG stills and recording orientation hints,
      * per the Camera2 orientation contract:
-     * `(sensorOrientation - displayRotation * sign + 360) % 360`, with
-     * sign = +1 for front-facing cameras (mirrored) and -1 for back-facing.
-     * Reads the current display rotation so output renders upright for the
-     * rotation in effect when the capture starts.
+     * back `(sensor - display + 360) % 360`, front `(sensor + display) % 360`
+     * (mirrored). Reads the current display rotation so output renders
+     * upright for the rotation in effect when the capture starts.
      */
     private fun captureOrientationDegrees(cameraId: String): Int {
         val facingFront = try {
@@ -1655,9 +1803,17 @@ class DualCameraSession(
             // CameraSessionManager.initializeDualSession).
             cameraId == secondaryCameraId
         }
-        val sign = if (facingFront) 1 else -1
-        return (sensorOrientation(cameraId).toInt() -
-            sessionManager.displayRotationDegrees * sign + 360) % 360
+        // Camera2/CameraX relative-rotation formula (and the contract
+        // documented on onDeviceOrientationChanged):
+        //   back:  (sensor - display + 360) % 360
+        //   front: (sensor + display) % 360
+        val display = sessionManager.displayRotationDegrees
+        val sensor = sensorOrientation(cameraId).toInt()
+        return if (facingFront) {
+            (sensor + display) % 360
+        } else {
+            (sensor - display + 360) % 360
+        }
     }
 
     /** The given camera's [CameraCharacteristics] (camera-service lookup). */
@@ -1700,11 +1856,27 @@ class DualCameraSession(
         // shared pendingPhoto slot, which the primary thread owns.
         reader.setOnImageAvailableListener({ r ->
             val image = r.acquireLatestImage() ?: return@setOnImageAvailableListener
+            // Capture identity: both readers share the single pending slot,
+            // so only the image from the targeted camera whose sensor
+            // timestamp matches the pending capture's onCaptureStarted may
+            // resolve it. Anything else — the other camera's frame, a late
+            // JPEG from an earlier timed-out capture, or one arriving
+            // before our exposure started — is dropped and the watchdog
+            // stays armed.
+            val expected = pendingPhotoTimestamp
+            if (pendingPhoto == null || pendingPhotoCameraId != camId ||
+                expected == null || image.timestamp != expected
+            ) {
+                image.close()
+                return@setOnImageAvailableListener
+            }
             cancelPhotoWatchdog()
             val callback = pendingPhoto
             val path = pendingPhotoPath
             pendingPhoto = null
             pendingPhotoPath = null
+            pendingPhotoCameraId = null
+            pendingPhotoTimestamp = null
             try {
                 if (callback != null && path != null) {
                     val buffer = image.planes[0].buffer
@@ -1878,7 +2050,11 @@ class DualCameraSession(
                         } else {
                             secondaryRepeatingBuilder = builder
                         }
-                        session.setRepeatingRequest(builder.build(), null, primaryHandler)
+                        session.setRepeatingRequest(
+                            builder.build(),
+                            if (isPrimary) primaryRepeatingCaptureCallback else null,
+                            primaryHandler,
+                        )
                         if (isPrimary) {
                             sessionManager.sendStateChanged("previewing")
                         }
@@ -2038,7 +2214,11 @@ class DualCameraSession(
                         } else {
                             secondaryRepeatingBuilder = builder
                         }
-                        session.setRepeatingRequest(builder.build(), null, primaryHandler)
+                        session.setRepeatingRequest(
+                            builder.build(),
+                            if (isPrimary) primaryRepeatingCaptureCallback else null,
+                            primaryHandler,
+                        )
 
                         if (isPrimary) {
                             primaryRecordingSessionReady = true
@@ -2069,6 +2249,16 @@ class DualCameraSession(
      * aborts — never one camera recording alone.
      */
     private fun maybeStartRecorders() {
+        if (recordingStartAborted) {
+            // stopRecording arrived while the sessions were configuring:
+            // never start the recorders. Checked before the ready gates so
+            // the teardown runs on the first onConfigured after the abort
+            // even if the other session never configures.
+            recordingStartPending = false
+            recordingStartAborted = false
+            cancelRecordingStart()
+            return
+        }
         if (!primaryRecordingSessionReady || !secondaryRecordingSessionReady) return
         if (isRecording) return
         val primary = primaryRecorder ?: return
@@ -2077,10 +2267,34 @@ class DualCameraSession(
             primary.start()
             secondary.start()
             isRecording = true
+            recordingStartPending = false
             sessionManager.sendStateChanged("recording")
         } catch (e: Exception) {
             abortRecordingStart("recording_error", "Failed to start recorders: ${e.message}")
         }
+    }
+
+    /**
+     * Quiet teardown of a recording start that was aborted by a stop
+     * before the sessions finished configuring: releases the prepared
+     * (never-started) recorders, deletes the empty output files, and
+     * restores both previews. No error event — the caller asked for the
+     * stop, so this is the requested outcome, not a failure.
+     */
+    private fun cancelRecordingStart() {
+        cancelRecordingAutoStop()
+        primaryRecordingSessionReady = false
+        secondaryRecordingSessionReady = false
+        stopRecorder(primaryRecorder)
+        stopRecorder(secondaryRecorder)
+        primaryRecorder = null
+        secondaryRecorder = null
+        primaryOutputPath?.let { File(it).delete() }
+        secondaryOutputPath?.let { File(it).delete() }
+        primaryOutputPath = null
+        secondaryOutputPath = null
+        primaryDevice?.let { createPreviewSession(it, true) }
+        secondaryDevice?.let { createPreviewSession(it, false) }
     }
 
     /**
@@ -2092,6 +2306,8 @@ class DualCameraSession(
      */
     private fun abortRecordingStart(code: String, message: String, cameraId: String? = null) {
         sessionManager.sendError(code, message, cameraId)
+        recordingStartPending = false
+        recordingStartAborted = false
         primaryRecordingSessionReady = false
         secondaryRecordingSessionReady = false
         stopRecorder(primaryRecorder)

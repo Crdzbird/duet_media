@@ -4,7 +4,51 @@ Produced from a four-track code review (Dart/API + packaging, Android, iOS, C++/
 on 2026-06-11. Every finding cites real code. Phases are ordered by
 risk-to-users ÷ effort; tracks within a phase can run in parallel.
 
----
+> **STATUS (verified 2026-07-06): this plan has been executed.** The cited
+> line numbers refer to the pre-fix tree; the current tree (commits `88fbb67`
+> + `1a1960a`) already contains the fixes. Phase 1 was re-verified
+> item-by-item against current code:
+>
+> - 1.1 — outputs bound by index, full 4-tensor signature validated at load
+>   (`object_detector.cpp` `object_detector_load`)
+> - 1.2 — `CaptureCallback.onCaptureFailed` + photo watchdog in both Kotlin
+>   sessions
+> - 1.3 — `JPEG_ORIENTATION` on stills, `setOrientationHint` on videos,
+>   computed at capture/start time
+> - 1.4 — `setOnErrorListener`/`setOnInfoListener` wired to Dart error
+>   events; max-duration/filesize routes through the normal stop path
+> - 1.5 — `MediaFileWriter` latches append failures, checks `writer.status`,
+>   deletes partial files, reports the underlying error
+> - 1.6 — `detector_last_error()` in the C ABI; Kotlin (`FrameAnalyzer` →
+>   `onModelLoadError`) and Swift (`onAnalyzerError`) surface it to Dart
+> - 1.7 — input dims/type read after `AllocateTensors`; non-`[1,H,W,3]`/
+>   non-uint8 models rejected with a message
+> - 1.8 — start-failure paths release prepared recorders (both recorders in
+>   dual); dual recorder start gated on both sessions configured
+>
+> Spot checks confirm later phases landed too (camera-thread confinement,
+> explicit multicam connections + interruption observers + `hardwareCost`
+> budgeting on iOS, dual-resolution clamping, XNNPACK + letterbox resize,
+> Pigeon `@async`, consumer ProGuard rules, native bridge embedded per
+> package). All four Dart test suites pass as of this verification.
+>
+> **Correction (2026-07-06, second pass):** a deeper 4-track review the same
+> day found that iOS items adjacent to 2.3/2.4 were NOT fully done (the
+> shared single-slot photo capture and `captureOutput` state sync remain —
+> tracked as follow-ups), and it surfaced new findings beyond the plan's
+> scope. That second pass also: fixed the Android capture-orientation
+> formula (was inverted for landscape), the dual-session pipeline rebuild
+> that killed live recordings, the start/stop-mid-configuration races,
+> photo capture identity (timestamp + camera matching), stills ignoring
+> zoom/torch/metering, the state-clobbering of non-fatal errors in Dart,
+> and the SSD `count`-tensor phantom-detection bug; moved TFLite inference
+> off the camera/capture threads on both platforms (latest-wins workers);
+> added cached tap tables + margin-only fill + direct-tensor resample in
+> the C++; hardened the JNI boundary (length validation); added host-side
+> native unit tests (`tools/native_tests`), a two-copy sync guard
+> (`tools/check_native_sync.sh`, both in CI); and shipped detection
+> bounding boxes to Dart plus the interactive `DuetCameraPreview` /
+> `DuetDetectionOverlay` widgets and zoom-range capabilities.
 
 ## Phase 1 — Silent-failure bugs (small fixes, big trust wins)
 
