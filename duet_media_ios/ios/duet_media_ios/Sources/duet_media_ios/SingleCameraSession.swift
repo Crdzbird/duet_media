@@ -74,6 +74,14 @@ final class SingleCameraSession: NSObject, CameraSessionProtocol {
     private var _autoCaptureFrameCounter: Int = 0
     private var _autoCaptureFrameInterval: Int?
 
+    /// Pending switchCamera completion, resolved by the first video frame
+    /// delivered AFTER the input swap — resolving at commit time would let
+    /// the UI flip its mirror/rotation transform while the texture still
+    /// shows the old camera's last frame (a split-second upside-down
+    /// flash: the sensors differ by 180°). Armed on sessionQueue, consumed
+    /// on the video capture queue — hence the capture-state lock.
+    private var _pendingSwitchCompletion: ((Result<Void, Error>) -> Void)?
+
     /// In-flight photo captures keyed by their settings' uniqueID.
     /// `AVCapturePhotoOutput` does not retain capture delegates, so each
     /// capture's `PhotoCaptureDelegate` is kept alive here until its final
@@ -393,7 +401,32 @@ final class SingleCameraSession: NSObject, CameraSessionProtocol {
             // Torch is a per-device setting: re-apply the stored preference
             // (a no-op when the new camera has no torch).
             self.reapplyStoredTorchOnSessionQueue()
-            completion(.success(()))
+
+            if self.captureSession.isRunning {
+                // Resolve only once the new camera's frames flow (first
+                // captureOutput after the swap) so callers can swap their
+                // mirror/rotation transform on completion without ever
+                // transforming a stale old-camera frame.
+                self.withCaptureState { self._pendingSwitchCompletion = completion }
+                self.sessionQueue.asyncAfter(
+                    deadline: .now() + .seconds(4)
+                ) { [weak self] in
+                    guard let self = self else { return }
+                    let pending = self.withCaptureState {
+                        () -> ((Result<Void, Error>) -> Void)? in
+                        let p = self._pendingSwitchCompletion
+                        self._pendingSwitchCompletion = nil
+                        return p
+                    }
+                    pending?(.failure(PigeonError(
+                        code: "session_error",
+                        message: "Camera switch timed out",
+                        details: nil)))
+                }
+            } else {
+                // Not running: no frames will flow — resolve now.
+                completion(.success(()))
+            }
         }
     }
 
@@ -626,6 +659,15 @@ final class SingleCameraSession: NSObject, CameraSessionProtocol {
         // teardown, so no videoFileReady fires.
         sessionQueue.sync {
             previewIntended = false
+            let pendingSwitch = withCaptureState {
+                () -> ((Result<Void, Error>) -> Void)? in
+                let pending = _pendingSwitchCompletion
+                _pendingSwitchCompletion = nil
+                return pending
+            }
+            pendingSwitch?(.failure(PigeonError(
+                code: "session_error", message: "Session released",
+                details: nil)))
             stopAutoCaptureOnSessionQueue()
             cancelRecordingAutoStopOnSessionQueue()
             if isRecording {
@@ -1247,6 +1289,17 @@ extension SingleCameraSession: AVCaptureVideoDataOutputSampleBufferDelegate, AVC
                 // main-queue hop allocated a block per frame and competed
                 // with UI work at up to 60 Hz.
                 textureRegistry.textureFrameAvailable(textureId)
+
+                // A pending camera switch resolves on the first frame the
+                // NEW camera delivers into the texture (the plugin hops the
+                // Pigeon reply to the platform thread).
+                let pendingSwitch = withCaptureState {
+                    () -> ((Result<Void, Error>) -> Void)? in
+                    let pending = _pendingSwitchCompletion
+                    _pendingSwitchCompletion = nil
+                    return pending
+                }
+                pendingSwitch?(.success(()))
 
                 // Frame analysis (runs on the video queue)
                 analyzer?.analyzeBGRAPixelBuffer(pixelBuffer)

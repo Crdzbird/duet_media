@@ -59,6 +59,7 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
   bool _actionRecord = false;
   bool _actionStream = true;
   bool _isManualStreaming = false;
+  bool _isSwitchingCamera = false;
   int _frameCount = 0;
   int _displayRotation = 0;
 
@@ -202,10 +203,17 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
   /// Flips a single-mode session between the front and back cameras in
   /// place — texture and preview survive, no re-initialize. Detection and
   /// streaming stop natively on switch (their config is lens-specific).
+  ///
+  /// The transition is veiled: the texture's frame source and the Dart-side
+  /// mirror/rotation transform cannot change atomically (the sensors differ
+  /// by 180°), so without a cover one mismatched frame renders upside-down.
+  /// The plugin resolves the future only once the new camera's frames are
+  /// flowing; the veil lifts one frame after the new transform painted.
   Future<void> _switchCamera() async {
     final target =
         _activeCameraId == _backCameraId ? _frontCameraId : _backCameraId;
-    if (target == null) return;
+    if (target == null || _isSwitchingCamera) return;
+    setState(() => _isSwitchingCamera = true);
     try {
       await _media.switchCamera(target);
       if (!mounted) return;
@@ -218,7 +226,13 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
         _statusMessage =
             'Switched to ${target == _frontCameraId ? 'front' : 'back'} camera';
       });
+      // Lift the veil only after the frame carrying the new transform has
+      // painted, so the mismatch window is never visible.
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (mounted) setState(() => _isSwitchingCamera = false);
+      });
     } on Exception catch (e) {
+      if (mounted) setState(() => _isSwitchingCamera = false);
       _setStatus('Switch error: $e');
     }
   }
@@ -591,6 +605,25 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
               fit: StackFit.expand,
               children: [
                 _buildPreviewArea(),
+                // Covers the front/back switch: fades in instantly on tap,
+                // fades out once the new camera's frames render with the
+                // matching transform.
+                IgnorePointer(
+                  child: AnimatedOpacity(
+                    opacity: _isSwitchingCamera ? 1 : 0,
+                    duration: const Duration(milliseconds: 120),
+                    child: const ColoredBox(
+                      color: Colors.black,
+                      child: Center(
+                        child: Icon(
+                          Icons.cameraswitch,
+                          size: 48,
+                          color: Colors.white24,
+                        ),
+                      ),
+                    ),
+                  ),
+                ),
                 if (_lastFrames.isNotEmpty)
                   Positioned(
                     right: 8,

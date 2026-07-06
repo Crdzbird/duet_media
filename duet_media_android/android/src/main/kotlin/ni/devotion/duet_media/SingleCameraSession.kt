@@ -84,6 +84,18 @@ class SingleCameraSession(
                 request: CaptureRequest,
                 result: TotalCaptureResult,
             ) {
+                // A pending camera switch resolves on the first completion
+                // of the NEW session only — a late completion from the old
+                // (closed) session must not resolve it early, or the UI
+                // flips its transform while the texture still shows the old
+                // camera's frame.
+                if (pendingSwitchResult != null && session === captureSession) {
+                    cameraHandler.removeCallbacks(switchWatchdog)
+                    val callback = pendingSwitchResult
+                    pendingSwitchResult = null
+                    callback?.invoke(Result.success(Unit))
+                }
+
                 val interval = autoCaptureFrameInterval
                 if (interval <= 0) return
                 if (autoCaptureFrameCount < interval) autoCaptureFrameCount++
@@ -169,6 +181,35 @@ class SingleCameraSession(
     // a timed-out earlier capture can never resolve the current one with
     // the wrong frame.
     private var pendingPhotoTimestamp: Long? = null
+
+    // Pending switchCamera result: armed by switchCamera, resolved by the
+    // first completed capture on the NEW camera's session — i.e. only once
+    // frames from the new camera are demonstrably flowing into the texture.
+    // Resolving earlier lets the UI flip its mirror/rotation transform while
+    // the texture still shows the old camera's last frame, which renders
+    // upside-down for a split second (back and front sensors differ by
+    // 180°). Failed by open/configure failures or the watchdog.
+    // Camera-thread-confined.
+    private var pendingSwitchResult: ((Result<Unit>) -> Unit)? = null
+    private val switchWatchdog = Runnable {
+        pendingSwitchResult?.let {
+            pendingSwitchResult = null
+            it(
+                Result.failure(
+                    FlutterError("session_error", "Camera switch timed out"),
+                ),
+            )
+        }
+    }
+
+    /** Fails a pending camera switch (device lost, configure failed, ...). */
+    private fun failPendingSwitch(code: String, message: String) {
+        pendingSwitchResult?.let {
+            pendingSwitchResult = null
+            cameraHandler.removeCallbacks(switchWatchdog)
+            it(Result.failure(FlutterError(code, message)))
+        }
+    }
 
     // Recording start is asynchronous (capture-session configuration):
     // these cover the window between startRecording and onConfigured so a
@@ -274,6 +315,7 @@ class SingleCameraSession(
     private fun handleDeviceLost(camera: CameraDevice, errorCode: String, errorMessage: String) {
         camera.close()
         cameraDevice = null
+        failPendingSwitch(errorCode, errorMessage)
 
         if (isRecording) {
             // Normal stop path: finalizes the file and fires VideoFileReady
@@ -835,8 +877,20 @@ class SingleCameraSession(
             // per-camera: rebuild the control state for the new one.
             controlStateBacking = null
 
-            if (wasPreviewing) startPreviewOnCameraThread()
-            onResult(Result.success(Unit))
+            if (wasPreviewing) {
+                // Resolve only once the new camera's frames flow (first
+                // onCaptureCompleted of the new session) so callers can
+                // safely swap their mirror/rotation transform on completion
+                // without ever transforming a stale old-camera frame.
+                pendingSwitchResult = onResult
+                cameraHandler.postDelayed(switchWatchdog, SWITCH_TIMEOUT_MS)
+                startPreviewOnCameraThread()
+            } else {
+                // No preview running: nothing will produce frames, resolve
+                // now — the retargeted session opens on the next
+                // startPreview.
+                onResult(Result.success(Unit))
+            }
         }
     }
 
@@ -1098,6 +1152,7 @@ class SingleCameraSession(
         pendingPhoto = null
         pendingPhotoPath = null
         pendingPhotoTimestamp = null
+        failPendingSwitch("session_error", "Session released")
         cameraDevice?.close()
         cameraDevice = null
     }
@@ -1487,6 +1542,9 @@ class SingleCameraSession(
                 }
 
                 override fun onConfigureFailed(session: CameraCaptureSession) {
+                    failPendingSwitch(
+                        "session_error", "Failed to configure preview session",
+                    )
                     sessionManager.sendError("session_error", "Failed to configure preview session", cameraId)
                 }
             },
@@ -1754,6 +1812,12 @@ class SingleCameraSession(
 
         /** How long a still capture may stay pending before the watchdog fails it. */
         private const val PHOTO_CAPTURE_TIMEOUT_MS = 5_000L
+
+        /**
+         * How long a camera switch may wait for the new camera's first
+         * frame before its Dart future is failed.
+         */
+        private const val SWITCH_TIMEOUT_MS = 4_000L
 
         /**
          * On LIMITED/EXTERNAL hardware the photo reader is capped to this

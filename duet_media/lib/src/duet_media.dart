@@ -93,6 +93,13 @@ class DuetMedia {
   /// analysis and streaming are stopped (their configuration is
   /// lens-specific); restart them after the switch. Throws `unsupported`
   /// while recording and in dual mode, `no_camera` for an unknown id.
+  ///
+  /// The returned future completes only once the NEW camera's frames are
+  /// flowing into the texture, so it is safe to swap mirror/rotation UI
+  /// transforms in response. The frame source and the transform still
+  /// cannot change in the same instant — briefly veil the preview across
+  /// the await (fade to black, lift one frame after rebuilding) for a
+  /// seamless flip.
   Future<void> switchCamera(String cameraId) =>
       _platform.switchCamera(cameraId);
 
