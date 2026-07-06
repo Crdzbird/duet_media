@@ -220,15 +220,29 @@ final class CameraSessionCoordinator {
 
     // MARK: - Private
 
+    /// Runs `body` on the main thread, synchronously. The engine's texture
+    /// registry is a platform-thread API (register/unregister off main risks
+    /// embedder assertions); coordinator calls arrive on the plugin's
+    /// cameraQueue, which never blocks on main, so a main.sync hop here
+    /// cannot deadlock.
+    private func onMainSync<T>(_ body: () -> T) -> T {
+        if Thread.isMainThread { return body() }
+        return DispatchQueue.main.sync(execute: body)
+    }
+
     private func disposeInternal() {
         activeSession?.releaseSession()
         activeSession = nil
 
-        if let id = primaryTextureId {
-            textureRegistry.unregisterTexture(id)
-        }
-        if let id = secondaryTextureId {
-            textureRegistry.unregisterTexture(id)
+        let primaryId = primaryTextureId
+        let secondaryId = secondaryTextureId
+        onMainSync {
+            if let id = primaryId {
+                textureRegistry.unregisterTexture(id)
+            }
+            if let id = secondaryId {
+                textureRegistry.unregisterTexture(id)
+            }
         }
 
         primaryTexture = nil
@@ -239,7 +253,7 @@ final class CameraSessionCoordinator {
 
     private func initializeSingleCamera(cameraId: String, width: Int, height: Int) throws -> ApiTextureIds {
         let texture = FlutterCameraTexture()
-        let textureId = textureRegistry.register(texture)
+        let textureId = onMainSync { textureRegistry.register(texture) }
 
         primaryTexture = texture
         primaryTextureId = textureId
@@ -276,10 +290,10 @@ final class CameraSessionCoordinator {
         }
 
         let backTex = FlutterCameraTexture()
-        let backTexId = textureRegistry.register(backTex)
-
         let frontTex = FlutterCameraTexture()
-        let frontTexId = textureRegistry.register(frontTex)
+        let (backTexId, frontTexId) = onMainSync {
+            (textureRegistry.register(backTex), textureRegistry.register(frontTex))
+        }
 
         primaryTexture = backTex
         primaryTextureId = backTexId

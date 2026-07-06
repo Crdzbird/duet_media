@@ -1491,6 +1491,14 @@ final class DualCameraSession: NSObject, CameraSessionProtocol {
             }
         case .shutdown:
             previewIntended = false
+            // Finalize an in-flight recording FIRST: stopping the session
+            // with the writers still open would strand isRecording=true and
+            // never deliver videoFileReady — and the already-written
+            // footage is exactly what the user wants from a thermal kill.
+            // Same sessionQueue confinement as a manual stop.
+            if isRecording {
+                stopRecordingOnSessionQueue()
+            }
             if multiCamSession.isRunning {
                 multiCamSession.stopRunning()
             }
