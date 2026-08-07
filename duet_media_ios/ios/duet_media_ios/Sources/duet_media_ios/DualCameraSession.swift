@@ -408,6 +408,11 @@ final class DualCameraSession: NSObject, CameraSessionProtocol {
         }
     }
 
+    func perfStats() -> [ApiCameraPerfStats] {
+        [backFrameAnalyzer?.perfStats(), frontFrameAnalyzer?.perfStats()]
+            .compactMap { $0 }
+    }
+
     func switchCamera(
         to cameraId: String,
         completion: @escaping (Result<Void, Error>) -> Void

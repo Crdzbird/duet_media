@@ -1,0 +1,424 @@
+@preconcurrency import FlutterMacOS
+import AVFoundation
+
+public class DuetMediaPlugin: NSObject, FlutterPlugin, DuetMediaHostApi {
+
+    private var coordinator: CameraSessionCoordinator?
+    private var flutterApi: DuetMediaFlutterApi?
+    private var textureRegistry: FlutterTextureRegistry?
+
+    /// Serial queue for camera operations to keep them off the main thread.
+    private let cameraQueue = DispatchQueue(
+        label: "com.duetMedia.plugin.camera",
+        qos: .userInitiated
+    )
+
+    // MARK: - FlutterPlugin
+
+    public static func register(with registrar: FlutterPluginRegistrar) {
+        let instance = DuetMediaPlugin()
+        instance.textureRegistry = registrar.textures
+
+        let messenger = registrar.messenger
+        let flutterApi = DuetMediaFlutterApi(
+            binaryMessenger: messenger,
+            messageChannelSuffix: "macos"
+        )
+        instance.flutterApi = flutterApi
+
+        instance.coordinator = CameraSessionCoordinator(
+            textureRegistry: registrar.textures,
+            flutterApi: flutterApi
+        )
+
+        DuetMediaHostApiSetup.setUp(
+            binaryMessenger: messenger,
+            api: instance,
+            messageChannelSuffix: "macos"
+        )
+
+        // Desktop windows do not rotate: emit the one-and-only display
+        // rotation (0 degrees) once at startup so Dart-side rotation math
+        // has a defined value, matching the mobile startup emission.
+        DispatchQueue.main.async {
+            flutterApi.onDeviceOrientationChanged(
+                displayRotationDegrees: 0
+            ) { _ in }
+        }
+    }
+
+    // MARK: - DuetMediaHostApi (synchronous — lightweight, safe on main)
+
+    func getPlatformName() throws -> String {
+        return "macOS"
+    }
+
+    func queryDeviceCapabilities(
+        completion: @escaping (Result<ApiDeviceCapabilities, Error>) -> Void
+    ) {
+        // Device discovery runs off the platform thread so a query during
+        // preview never drops frames; the reply hops back to main (Pigeon
+        // channel replies are platform-thread-only).
+        DispatchQueue.global(qos: .userInitiated).async {
+            let capabilities = DeviceCapabilityInspector.queryCapabilities()
+            DispatchQueue.main.async {
+                completion(.success(capabilities))
+            }
+        }
+    }
+
+    // These mutate session state (timers, analyzer, config). Confine that
+    // mutation to cameraQueue — the same queue as initialize/start/stop — so
+    // it does not race those operations from the main thread. The nil-check
+    // stays synchronous so the `throws` contract is preserved.
+    func startAutoCapture(config: ApiAutoCaptureConfig) throws {
+        guard let coordinator = coordinator else {
+            throw pigeonNotInitialized()
+        }
+        cameraQueue.async { coordinator.startAutoCapture(config: config) }
+    }
+
+    func stopAutoCapture() throws {
+        guard let coordinator = coordinator else {
+            throw pigeonNotInitialized()
+        }
+        cameraQueue.async { coordinator.stopAutoCapture() }
+    }
+
+    // Analysis/streaming lifecycle. The state mutation stays confined to
+    // cameraQueue — the same queue as initialize/start/stop — and the
+    // completion fires on the main thread once that mutation has run (the
+    // same delivery as every other async host method below, via
+    // runInBackground). The completion only acknowledges the dispatch:
+    // failures that surface later inside the analyzer — e.g. a configured
+    // model path on a platform without TFLite — are reported through the
+    // event channel as `model_load_failed` error events, not through this
+    // completion.
+    func startFrameAnalysis(
+        config: ApiFrameAnalysisConfig,
+        completion: @escaping (Result<Void, Error>) -> Void
+    ) {
+        runInBackground(completion: completion) { coordinator in
+            coordinator.startFrameAnalysis(config: config)
+        }
+    }
+
+    func stopFrameAnalysis(
+        completion: @escaping (Result<Void, Error>) -> Void
+    ) {
+        runInBackground(completion: completion) { coordinator in
+            coordinator.stopFrameAnalysis()
+        }
+    }
+
+    func startStreaming(
+        config: ApiStreamConfig,
+        completion: @escaping (Result<Void, Error>) -> Void
+    ) {
+        runInBackground(completion: completion) { coordinator in
+            coordinator.startStreaming(config: config)
+        }
+    }
+
+    func stopStreaming(
+        completion: @escaping (Result<Void, Error>) -> Void
+    ) {
+        runInBackground(completion: completion) { coordinator in
+            coordinator.stopStreaming()
+        }
+    }
+
+    // MARK: - DuetMediaHostApi (async — dispatched to background queue)
+
+    func initialize(
+        mode: ApiCameraMode,
+        primaryResolution: ApiResolutionConfig?,
+        secondaryResolution: ApiResolutionConfig?,
+        completion: @escaping (Result<ApiTextureIds, Error>) -> Void
+    ) {
+        // Surface a typed permission error instead of a silently black or
+        // terminated session. The host app must declare NSCameraUsageDescription
+        // (and the camera entitlement when sandboxed).
+        ensureAuthorized(for: .video) { [weak self] granted in
+            guard let self = self else { return }
+            guard granted else {
+                DispatchQueue.main.async {
+                    completion(.failure(
+                        self.permissionDenied("Camera permission denied")
+                    ))
+                }
+                return
+            }
+            self.runInBackground(completion: completion) { coordinator in
+                try coordinator.initialize(
+                    mode: mode,
+                    primaryResolution: primaryResolution,
+                    secondaryResolution: secondaryResolution
+                )
+            }
+        }
+    }
+
+    func startPreview(
+        completion: @escaping (Result<Void, Error>) -> Void
+    ) {
+        runInBackground(completion: completion) { coordinator in
+            coordinator.startPreview()
+        }
+    }
+
+    func getPerfStats(
+        completion: @escaping (Result<[ApiCameraPerfStats], Error>) -> Void
+    ) {
+        // Perf counters are not wired into the macOS analyzer yet (see the
+        // package README's scope table); an empty list is the documented
+        // "no measurements" answer, matching "no analysis running".
+        completion(.success([]))
+    }
+
+    func switchCamera(
+        cameraId: String,
+        completion: @escaping (Result<Void, Error>) -> Void
+    ) {
+        guard let coordinator = coordinator else {
+            completion(.failure(pigeonNotInitialized()))
+            return
+        }
+        cameraQueue.async {
+            coordinator.switchCamera(to: cameraId) { result in
+                // The session resolves on its sessionQueue; Pigeon channel
+                // replies are platform-thread-only.
+                DispatchQueue.main.async { completion(result) }
+            }
+        }
+    }
+
+    func startRecording(
+        outputDirectory: String?,
+        videoBitrate: Int64?,
+        maxDurationMs: Int64?,
+        audioEnabled: Bool?,
+        completion: @escaping (Result<Void, Error>) -> Void
+    ) {
+        // Video-only recording ([audioEnabled] false) never touches the
+        // microphone, so the audio permission flow (and its prompt) is
+        // skipped entirely.
+        guard audioEnabled ?? true else {
+            runInBackground(completion: completion) { coordinator in
+                coordinator.startRecording(
+                    outputDirectory: outputDirectory,
+                    videoBitrate: videoBitrate,
+                    maxDurationMs: maxDurationMs,
+                    audioEnabled: false
+                )
+            }
+            return
+        }
+        // Recording captures audio; require microphone authorization. The host
+        // app must declare NSMicrophoneUsageDescription.
+        ensureAuthorized(for: .audio) { [weak self] granted in
+            guard let self = self else { return }
+            guard granted else {
+                DispatchQueue.main.async {
+                    completion(.failure(
+                        self.permissionDenied("Microphone permission denied")
+                    ))
+                }
+                return
+            }
+            self.runInBackground(completion: completion) { coordinator in
+                coordinator.startRecording(
+                    outputDirectory: outputDirectory,
+                    videoBitrate: videoBitrate,
+                    maxDurationMs: maxDurationMs,
+                    audioEnabled: audioEnabled
+                )
+            }
+        }
+    }
+
+    func pauseRecording(
+        completion: @escaping (Result<Void, Error>) -> Void
+    ) {
+        runInBackground(completion: completion) { coordinator in
+            coordinator.pauseRecording()
+        }
+    }
+
+    func resumeRecording(
+        completion: @escaping (Result<Void, Error>) -> Void
+    ) {
+        runInBackground(completion: completion) { coordinator in
+            coordinator.resumeRecording()
+        }
+    }
+
+    func stopRecording(
+        completion: @escaping (Result<Void, Error>) -> Void
+    ) {
+        runInBackground(completion: completion) { coordinator in
+            coordinator.stopRecording()
+        }
+    }
+
+    func stopPreview(
+        completion: @escaping (Result<Void, Error>) -> Void
+    ) {
+        runInBackground(completion: completion) { coordinator in
+            coordinator.stopPreview()
+        }
+    }
+
+    func disposeCamera(
+        completion: @escaping (Result<Void, Error>) -> Void
+    ) {
+        runInBackground(completion: completion) { coordinator in
+            coordinator.dispose()
+        }
+    }
+
+    func takePicture(
+        cameraId: String?,
+        jpegQuality: Int64?,
+        completion: @escaping (Result<String, Error>) -> Void
+    ) {
+        guard let coordinator = coordinator else {
+            completion(.failure(pigeonNotInitialized()))
+            return
+        }
+        cameraQueue.async {
+            coordinator.takePicture(
+                cameraId: cameraId, jpegQuality: jpegQuality
+            ) { result in
+                DispatchQueue.main.async { completion(result) }
+            }
+        }
+    }
+
+    // MARK: - DuetMediaHostApi (camera controls)
+
+    // Control calls hop to cameraQueue (serialized with every other host
+    // call), then into the session's own queue, which resolves them with the
+    // platform's unsupported-control errors; the session's completion is
+    // posted back to the main thread — the same delivery pattern as
+    // takePicture.
+
+    func setTorch(
+        enabled: Bool, cameraId: String?,
+        completion: @escaping (Result<Void, Error>) -> Void
+    ) {
+        runCameraControl(completion: completion) { coordinator, done in
+            coordinator.setTorch(
+                enabled: enabled, cameraId: cameraId, completion: done
+            )
+        }
+    }
+
+    func setZoom(
+        zoom: Double, cameraId: String?,
+        completion: @escaping (Result<Void, Error>) -> Void
+    ) {
+        runCameraControl(completion: completion) { coordinator, done in
+            coordinator.setZoom(
+                zoom: zoom, cameraId: cameraId, completion: done
+            )
+        }
+    }
+
+    func setFocusPoint(
+        x: Double?, y: Double?, cameraId: String?,
+        completion: @escaping (Result<Void, Error>) -> Void
+    ) {
+        runCameraControl(completion: completion) { coordinator, done in
+            coordinator.setFocusPoint(
+                x: x, y: y, cameraId: cameraId, completion: done
+            )
+        }
+    }
+
+    func setExposurePoint(
+        x: Double?, y: Double?, cameraId: String?,
+        completion: @escaping (Result<Void, Error>) -> Void
+    ) {
+        runCameraControl(completion: completion) { coordinator, done in
+            coordinator.setExposurePoint(
+                x: x, y: y, cameraId: cameraId, completion: done
+            )
+        }
+    }
+
+    // MARK: - Helpers
+
+    /// Dispatches a completion-carrying camera-control call to the camera
+    /// queue and posts the session's result back to the main thread.
+    private func runCameraControl(
+        completion: @escaping (Result<Void, Error>) -> Void,
+        block: @escaping (
+            CameraSessionCoordinator,
+            @escaping (Result<Void, Error>) -> Void
+        ) -> Void
+    ) {
+        guard let coordinator = coordinator else {
+            completion(.failure(pigeonNotInitialized()))
+            return
+        }
+        cameraQueue.async {
+            block(coordinator) { result in
+                DispatchQueue.main.async { completion(result) }
+            }
+        }
+    }
+
+    /// Dispatches [block] to the camera queue and posts the result back
+    /// to the main thread via [completion].
+    private func runInBackground<T>(
+        completion: @escaping (Result<T, Error>) -> Void,
+        block: @escaping (CameraSessionCoordinator) throws -> T
+    ) {
+        guard let coordinator = coordinator else {
+            completion(.failure(pigeonNotInitialized()))
+            return
+        }
+        cameraQueue.async {
+            do {
+                let result = try block(coordinator)
+                DispatchQueue.main.async { completion(.success(result)) }
+            } catch {
+                DispatchQueue.main.async { completion(.failure(error)) }
+            }
+        }
+    }
+
+    private func pigeonNotInitialized() -> PigeonError {
+        PigeonError(
+            code: "NOT_INITIALIZED",
+            message: "Plugin not initialized",
+            details: nil
+        )
+    }
+
+    private func permissionDenied(_ message: String) -> PigeonError {
+        PigeonError(code: "permission_denied", message: message, details: nil)
+    }
+
+    /// Checks (and requests, if undetermined) authorization for [mediaType],
+    /// invoking [completion] with whether access is granted. The callback may
+    /// run on an arbitrary queue.
+    private func ensureAuthorized(
+        for mediaType: AVMediaType,
+        completion: @escaping (Bool) -> Void
+    ) {
+        switch AVCaptureDevice.authorizationStatus(for: mediaType) {
+        case .authorized:
+            completion(true)
+        case .notDetermined:
+            AVCaptureDevice.requestAccess(for: mediaType) { granted in
+                completion(granted)
+            }
+        case .denied, .restricted:
+            completion(false)
+        @unknown default:
+            completion(false)
+        }
+    }
+}

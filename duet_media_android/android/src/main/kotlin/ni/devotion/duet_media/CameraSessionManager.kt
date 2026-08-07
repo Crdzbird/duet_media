@@ -87,6 +87,10 @@ class CameraSessionManager(
             }
         }
 
+    /** See [CameraSession.perfStats]. */
+    fun perfStats(): Map<String, AnalyzerPerfStats> =
+        activeSession?.perfStats() ?: emptyMap()
+
     /** See [CameraSession.switchCamera]. */
     fun switchCamera(cameraId: String, onResult: (Result<Unit>) -> Unit) {
         val session = activeSession ?: run {

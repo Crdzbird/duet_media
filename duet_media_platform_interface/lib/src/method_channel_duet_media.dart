@@ -348,6 +348,23 @@ class MethodChannelDuetMedia extends DuetMediaPlatform {
       _hostApi.switchCamera(cameraId);
 
   @override
+  Future<List<DuetCameraPerfStats>> getPerfStats() async {
+    final stats = await _hostApi.getPerfStats();
+    return stats
+        .map(
+          (s) => DuetCameraPerfStats(
+            cameraId: s.cameraId,
+            analyzedFrames: s.analyzedFrames,
+            droppedFrames: s.droppedFrames,
+            analyzedFps: s.analyzedFps,
+            stagingCopyUs: s.stagingCopyUs,
+            nativeAnalysisUs: s.nativeAnalysisUs,
+          ),
+        )
+        .toList();
+  }
+
+  @override
   Future<void> startRecording({
     String? outputDirectory,
     int? videoBitrate,

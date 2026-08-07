@@ -117,6 +117,10 @@ final class CameraSessionCoordinator {
         activeSession?.stopPreview()
     }
 
+    func perfStats() -> [ApiCameraPerfStats] {
+        activeSession?.perfStats() ?? []
+    }
+
     func switchCamera(
         to cameraId: String,
         completion: @escaping (Result<Void, Error>) -> Void

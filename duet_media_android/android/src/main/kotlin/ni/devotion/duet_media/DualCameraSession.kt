@@ -993,6 +993,11 @@ class DualCameraSession(
         }
     }
 
+    override fun perfStats(): Map<String, AnalyzerPerfStats> = buildMap {
+        frameAnalyzer?.let { put(primaryCameraId, it.perfStats()) }
+        secondaryFrameAnalyzer?.let { put(secondaryCameraId, it.perfStats()) }
+    }
+
     override fun switchCamera(cameraId: String, onResult: (Result<Unit>) -> Unit) {
         // A dual session already runs both cameras — there is nothing to
         // switch to; the Flutter side picks which texture to feature.

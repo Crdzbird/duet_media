@@ -1,0 +1,14 @@
+# 0.1.0
+
+Initial release.
+
+- AVFoundation single-camera capture on macOS 10.15+: preview via a Flutter
+  texture, photo capture, and video recording with pause/resume.
+- In-place camera switching between attached cameras (built-in and USB
+  webcams).
+- Native motion + human frame analysis via the embedded C/C++ detection
+  bridge (compiled with the pod — no external native dependency).
+- CVPixelBuffer-to-JPEG frame streaming off the capture queue.
+- Reduced scope vs iOS/Android: no dual camera, no TFLite object detection,
+  no torch/zoom/focus/exposure controls (macOS hardware has none). See the
+  README for the full support table.

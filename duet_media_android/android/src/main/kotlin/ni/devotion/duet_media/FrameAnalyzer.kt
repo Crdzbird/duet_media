@@ -4,6 +4,22 @@ import android.os.Handler
 import android.os.HandlerThread
 import android.os.Looper
 import android.os.SystemClock
+import java.util.concurrent.atomic.AtomicLong
+
+/**
+ * Rolling analysis-path measurements for one camera stream. All values are
+ * exponential moving averages except the counters. Snapshot type — safe to
+ * hand across threads.
+ */
+data class AnalyzerPerfStats(
+    val analyzedFrames: Long,
+    val droppedFrames: Long,
+    val analyzedFps: Double,
+    /** Camera-thread staging copy, microseconds (EMA). */
+    val stagingCopyUs: Double,
+    /** Worker-thread native analysis (motion+human+model), microseconds (EMA). */
+    val nativeAnalysisUs: Double,
+)
 
 /**
  * Delegates frame analysis to the plugin's embedded C++ detection library
@@ -86,6 +102,30 @@ class FrameAnalyzer(
     private var stagedY = ByteArray(0)
     private var stagedU = ByteArray(0)
     private var stagedV = ByteArray(0)
+
+    // Perf counters (P0 roadmap): cheap enough to run always — two atomics
+    // and a few volatile EMAs per analyzed frame. Written from the camera
+    // thread (copy timing, drops) and the worker (native timing, fps);
+    // read from any thread via [perfStats].
+    private val analyzedFrames = AtomicLong()
+    private val droppedFrames = AtomicLong()
+    @Volatile private var stagingCopyUsEma = 0.0
+    @Volatile private var nativeAnalysisUsEma = 0.0
+    @Volatile private var analyzedFpsEma = 0.0
+    private var lastAnalysisUptimeNs = 0L  // worker-thread only
+
+    /** EMA update with a 0.2 blend — stable after ~10 samples. */
+    private fun ema(current: Double, sample: Double): Double =
+        if (current == 0.0) sample else current * 0.8 + sample * 0.2
+
+    /** Snapshot of this analyzer's rolling measurements. Any thread. */
+    fun perfStats(): AnalyzerPerfStats = AnalyzerPerfStats(
+        analyzedFrames = analyzedFrames.get(),
+        droppedFrames = droppedFrames.get(),
+        analyzedFps = analyzedFpsEma,
+        stagingCopyUs = stagingCopyUsEma,
+        nativeAnalysisUs = nativeAnalysisUsEma,
+    )
 
     fun configure(config: ApiFrameAnalysisConfig) {
         // Analyze 1 of every N frames (N >= 1). N = 1 analyzes every frame.
@@ -187,8 +227,13 @@ class FrameAnalyzer(
         uvRowStride: Int,
         uvPixelStride: Int,
     ) {
-        if (!isAnalyzing || workerBusy) return
+        if (!isAnalyzing) return
+        if (workerBusy) {
+            droppedFrames.incrementAndGet()
+            return
+        }
 
+        val copyStartNs = System.nanoTime()
         val ySize = yRowStride * height
         val chromaRows = (height + 1) / 2
         val uvSize = uvRowStride * chromaRows
@@ -200,6 +245,8 @@ class FrameAnalyzer(
         System.arraycopy(yPlane, 0, stagedY, 0, minOf(ySize, yPlane.size))
         System.arraycopy(uPlane, 0, stagedU, 0, minOf(uvSize, uPlane.size))
         System.arraycopy(vPlane, 0, stagedV, 0, minOf(uvSize, vPlane.size))
+        stagingCopyUsEma =
+            ema(stagingCopyUsEma, (System.nanoTime() - copyStartNs) / 1_000.0)
 
         workerBusy = true
         analysisHandler.post {
@@ -223,6 +270,15 @@ class FrameAnalyzer(
         val yPlane = stagedY
         val uPlane = stagedU
         val vPlane = stagedV
+
+        // Perf: frame cadence + native-section timing (P0 roadmap).
+        val startNs = System.nanoTime()
+        if (lastAnalysisUptimeNs != 0L) {
+            val gapS = (startNs - lastAnalysisUptimeNs) / 1e9
+            if (gapS > 0) analyzedFpsEma = ema(analyzedFpsEma, 1.0 / gapS)
+        }
+        lastAnalysisUptimeNs = startNs
+        analyzedFrames.incrementAndGet()
 
         // Average frame luminance from the Y plane, normalized to 0.0–1.0.
         // Subsampled every LUMA_SUBSAMPLE-th pixel in both axes (honoring
@@ -323,6 +379,9 @@ class FrameAnalyzer(
                 winnerRunLength = 0
             }
         }
+
+        nativeAnalysisUsEma =
+            ema(nativeAnalysisUsEma, (System.nanoTime() - startNs) / 1_000.0)
 
         val result = ApiAnalysisResult(
             motionDetected = motionDetected,
