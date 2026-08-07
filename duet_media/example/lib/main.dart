@@ -69,6 +69,145 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
   List<DuetCameraPerfStats> _perfStats = const [];
   Timer? _perfTimer;
 
+  /// Scripted benchmark (roadmap P0.3): runs fixed scenarios and dumps a
+  /// machine-readable report to the log (`DUET_BENCH|` lines). Each
+  /// startFrameAnalysis creates fresh analyzers, so counters are
+  /// per-scenario. Run from the idle state; leaves the session disposed.
+  Future<void> _runBenchmark() async {
+    final caps = _capabilities;
+    if (_isPreviewing || caps == null || caps.cameras.isEmpty) {
+      _setStatus('Benchmark needs idle state + cameras');
+      return;
+    }
+    if (!await _requestPermissions()) return;
+    _setStatus('Benchmark running…');
+    final b = StringBuffer();
+    final back = caps.cameras.firstWhere(
+      (c) => c.lensDirection == DuetLensDirection.back,
+      orElse: () => caps.cameras.first,
+    );
+    final front = caps.cameras
+        .where((c) => c.lensDirection == DuetLensDirection.front)
+        .firstOrNull;
+    String? model;
+    try {
+      model = await _modelFile();
+    } on Exception catch (e) {
+      b.writeln('model_unavailable: $e');
+    }
+
+    Future<void> sample(String name) async {
+      await Future<void>.delayed(const Duration(seconds: 10));
+      for (final s in await _media.getPerfStats()) {
+        b.writeln(
+          '$name cam=${s.cameraId} '
+          'fps=${s.analyzedFps.toStringAsFixed(1)} '
+          'drop=${(s.droppedRatio * 100).toStringAsFixed(1)}% '
+          'copy=${s.stagingCopyUs.toStringAsFixed(0)}us '
+          'analyze=${s.nativeAnalysisUs.toStringAsFixed(0)}us '
+          'n=${s.analyzedFrames}',
+        );
+      }
+    }
+
+    Future<int> timed(Future<void> Function() op) async {
+      final t0 = DateTime.now();
+      await op();
+      return DateTime.now().difference(t0).inMilliseconds;
+    }
+
+    try {
+      final initMs = await timed(
+        () async => _media.initialize(
+          mode: SingleCameraMode(cameraId: back.id),
+        ),
+      );
+      b
+        ..writeln('init_single_ms=$initMs')
+        ..writeln('start_preview_ms=${await timed(_media.startPreview)}');
+      await _media.startFrameAnalysis(
+        const DuetFrameAnalysisConfig(
+          skipFrames: 1,
+          enableHumanDetection: true,
+        ),
+      );
+      await sample('motion_human_skip1');
+      await _media.stopFrameAnalysis();
+      if (model != null) {
+        final m = model;
+        await _media.startFrameAnalysis(
+          DuetFrameAnalysisConfig(modelPath: m, skipFrames: 1),
+        );
+        await sample('model_skip1');
+        await _media.stopFrameAnalysis();
+        await _media.startFrameAnalysis(
+          DuetFrameAnalysisConfig(modelPath: m, skipFrames: 1),
+        );
+        await _media.startStreaming();
+        await sample('model_stream_skip1');
+        await _media.stopStreaming();
+        await _media.stopFrameAnalysis();
+        await _media.startFrameAnalysis(
+          DuetFrameAnalysisConfig(modelPath: m, skipFrames: 1),
+        );
+        await _media.startRecording();
+        await sample('model_record_skip1');
+        await _media.stopRecording();
+        await _media.stopFrameAnalysis();
+      }
+      if (front != null) {
+        b
+          ..writeln('switch_to_front_ms='
+              '${await timed(() => _media.switchCamera(front.id))}')
+          ..writeln('switch_to_back_ms='
+              '${await timed(() => _media.switchCamera(back.id))}');
+      }
+      await _media.stopPreview();
+      await _media.dispose();
+      if (caps.supportsDualCamera && front != null && model != null) {
+        final m = model;
+        b.writeln('init_dual_ms=${await timed(() async => _media.initialize(
+              mode: DualCameraMode(
+                frontCameraId: front.id,
+                backCameraId: back.id,
+              ),
+              primaryResolution: const DuetResolutionConfig(
+                preset: DuetResolutionPreset.hd720,
+              ),
+              secondaryResolution: const DuetResolutionConfig(
+                preset: DuetResolutionPreset.hd720,
+              ),
+            ))}');
+        await _media.startPreview();
+        await _media.startFrameAnalysis(
+          DuetFrameAnalysisConfig(
+            modelPath: m,
+            skipFrames: 1,
+            camera: DuetDetectionCamera.both,
+          ),
+        );
+        await sample('dual_model_both_skip1');
+        await _media.stopFrameAnalysis();
+        await _media.stopPreview();
+        await _media.dispose();
+      }
+    } on Exception catch (e) {
+      b.writeln('ERROR: $e');
+    }
+    debugPrint('==DUET_BENCH_START==');
+    for (final line in b.toString().split('\n')) {
+      debugPrint('DUET_BENCH| $line');
+    }
+    debugPrint('==DUET_BENCH_END==');
+    if (mounted) {
+      setState(() {
+        _textureIds = null;
+        _isPreviewing = false;
+        _statusMessage = 'Benchmark done — report in logcat';
+      });
+    }
+  }
+
   void _togglePerfOverlay() {
     setState(() => _showPerf = !_showPerf);
     _perfTimer?.cancel();
@@ -555,6 +694,12 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
       appBar: AppBar(
         title: const Text('DuetMedia'),
         actions: [
+          if (!_isPreviewing)
+            IconButton(
+              tooltip: 'Run scripted benchmark',
+              icon: const Icon(Icons.science),
+              onPressed: _runBenchmark,
+            ),
           IconButton(
             tooltip: 'Performance overlay',
             icon: Icon(
