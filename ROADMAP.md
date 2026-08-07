@@ -1,0 +1,190 @@
+# duet_media — Performance & Feature Roadmap
+
+Drafted 2026-08-07 from the 2026-07-06 four-track review, the host-side
+benchmarks, and the first Pixel 7 Pro hardware session. Supersedes the
+(fully executed) IMPROVEMENT_PLAN.md as the forward-looking plan.
+
+Two hard lessons already paid for, baked in as rules:
+
+1. **Measure on device before optimizing.** The separable+NEON resampler
+   was predicted at 3–5x and measured **1.0x** on an out-of-order core —
+   the gather-bound horizontal pass dominates at 6:1 downscale and SIMD
+   cannot touch it. Every performance item below is gated on a device
+   measurement, and Phase P0 builds the harness that makes those
+   measurements cheap.
+2. **iOS has one hardware run of zero.** Nothing iOS-perf gets optimized
+   before the deferred correctness batch (S4 mirror composition, S6/S7
+   writer dimensions, S15 thermal, S20 mic-at-init) is validated on a
+   physical iPhone. Optimizing unvalidated code is building on sand.
+
+---
+
+## Part 1 — Performance
+
+### P0. Measurement infrastructure (prerequisite for everything)
+
+The library currently has zero on-device observability. Build once, use
+for every item below and for regression-guarding releases.
+
+| # | Item | Detail | Effort |
+|---|------|--------|--------|
+| P0.1 | Native stage timers | Cheap `ATrace`/`os_signpost` sections + a rolling per-stage µs accumulator in the C++ core (resample, invoke, motion) and the platform frame paths (plane copy, JPEG encode, writer append). Zero overhead when disabled. | S |
+| P0.2 | Perf event surface | Opt-in `DuetPerfStats` stream (or field on `DuetAnalysisResult`): analyzed-fps, dropped-frame ratio from the latest-wins gates, per-stage timings, thermal status. Lets the example (and users) see cost live; lets us A/B changes on device without a debugger. | M |
+| P0.3 | On-device benchmark mode | Example-app screen that runs scripted scenarios (preview-only / analysis / streaming / recording / dual, N seconds each) and dumps a comparable report. This is how every claim below gets accepted or rejected. | M |
+| P0.4 | Baseline capture | Run P0.3 on the Pixel 7 Pro (and an iPhone when available); commit the numbers. All later work quotes deltas against this file. | S |
+
+**Success gate for the whole roadmap:** no perf PR merges without a
+before/after from P0.3.
+
+### P1. Frame-path cost (per analyzed/streamed frame)
+
+Ordered by expected-value ÷ risk given what we already know.
+
+| # | Item | Why / evidence | Expected | Effort |
+|---|------|----------------|----------|--------|
+| P1.1 | Kill the double plane copy (Android) | The session copies planes into reusable arrays, then `FrameAnalyzer.analyzeYuvFrame` copies AGAIN into staging (added for the async handoff). Rotate ownership of 2 buffer sets between session and analyzer instead — same safety, one copy (~1–2 MB/frame saved). | 0.5–1.5 ms/frame on LITTLE cores | M |
+| P1.2 | Direct-ByteBuffer JNI entry points | Review finding CPP13, deferred: `GetByteArrayElements` may copy on ART. Add `GetDirectBufferAddress`-based overloads; combined with P1.1 the camera→native path approaches zero-copy. Gate: P0 numbers must show the copy actually costs on device. | measure first | M |
+| P1.3 | iOS grayscale via vImage | S13: the human-detection path allocates + walks a full-res gray array per analyzed frame in Swift. vImage or reuse of a persistent buffer; better: feed native `detect_human` from the already-downsampled context grid (CPP16 — deletes the full-res walk entirely). | removes an 8 MB/frame alloc at 4K | S–M |
+| P1.4 | Resampler: area-average pre-reduction | The honest fix for the gather-bound horizontal pass at >2:1 downscale: a 2×2 (or 4×4) box-filter pre-reduce is sequential-read, NEON-friendly, and *improves* detection quality at heavy minification (less aliasing). Changes bytes → must be validated for mAP on-device with the real model, and differential-tested for the ≤2:1 path which keeps exact bilinear. | 2–3x preprocessor (hypothesis) + quality win | M |
+| P1.5 | Analysis-event batching knob | Per-analyzed-frame Pigeon messages encode on the main thread (S14). Add `analysisEventInterval`/coalescing (deliver latest at ≤N Hz) for apps that only drive UI. Boxes overlay wants every event; default unchanged. | main-thread relief in dual mode | S |
+| P1.6 | Streaming: hardware JPEG / smaller pipeline | Android `YuvImage` software-encodes every streamed frame. Evaluate `ImageReader(JPEG)` tap or MediaCodec JPEG; iOS already uses a reused `CIContext`. Gate on P0 numbers. | measure first | M |
+
+### P2. Inference acceleration (likely the biggest single win)
+
+The detector runs XNNPACK-CPU only. Inference dominates the analysis
+budget (tens of ms) — a delegate that halves it beats every µs-level
+item above combined.
+
+| # | Item | Detail | Effort |
+|---|------|--------|--------|
+| P2.1 | Migrate vendored TFLite → LiteRT official artifacts | Replaces the hand-vendored 4KB-era `libtensorflowlite_jni.so` + header copies with maintained Maven/CocoaPods deps; unlocks GPU/NNAPI/CoreML delegates, shrinks repo, removes the two-copy C header burden for TFLite itself. Prereq for the rest of P2. | M–L |
+| P2.2 | Delegate ladder with fallback | Try GPU delegate → (Android) NNAPI / (iOS) CoreML → XNNPACK, verified at model-load with a one-off timed smoke inference; report the chosen delegate in `detector_last_error`-style diagnostics + capabilities. Never crash on an unsupported graph — fall through. | M |
+| P2.3 | Model flexibility | Accept float32/float16 inputs (resampler already rejects them deliberately); expose input-size/threshold/max-detections knobs; document EfficientDet-Lite0/1/2 tradeoffs with P0-measured device numbers. | M |
+| P2.4 | Frame-rate-aware skipping | Auto-tune `skipFrames` from measured inference time (target: analysis ≤ X% of frame budget) instead of a fixed N — the latest-wins worker already self-paces; this makes cadence predictable and battery-friendlier. | S |
+
+### P3. Capture pipeline & lifecycle
+
+| # | Item | Why | Effort |
+|---|------|-----|--------|
+| P3.1 | Async session teardown on re-init (K7, deferred) | `initialize()` can block the Android main thread up to ~2.3 s joining old teardown (mode switches!). Make teardown fully async with a completion, then create textures. Directly felt as app jank today. | M |
+| P3.2 | Thermal-adaptive quality (both platforms) | Android has *no* thermal handling; iOS single-session has none (S15). Use `PowerManager.getThermalHeadroom` / `ProcessInfo.thermalState`: shave analysis fps → stream fps → recording fps before the OS kills the session. Emit the existing informational events. | M |
+| P3.3 | iOS writer dimensions (S6/S7) | Writers use requested target dims while the session may deliver 4:3/downgraded buffers → anamorphic recordings; secondaryResolution resolved then ignored. Correctness *and* wasted encode budget. **Hardware-gated.** | M |
+| P3.4 | Recording engine evaluation: MediaCodec/AVAssetWriter parity | Android's MediaRecorder limits us (no HEVC config surface here, coarse pause behavior, no per-frame control for future PiP composition). Spike a MediaCodec+MediaMuxer writer behind the same interface; decide with data. Prereq for F3.1. | L (spike M) |
+| P3.5 | Switch latency polish | Switch now resolves on first new-camera frame (correct); measure tap→frame latency in P0.3 and, if >400 ms, keep the new device warm-opening while the old closes (Camera2 allows concurrent opens on most devices). | S–M |
+
+### P4. Delivery & footprint
+
+| # | Item | Why | Effort |
+|---|------|-----|--------|
+| P4.1 | Stream back-pressure option (B1) | JPEG frames are fire-and-forget; a slow consumer buffers unboundedly. Add `latestOnly` delivery (native holds 1, Dart acks) as opt-in. | M |
+| P4.2 | Raw-frame streaming format | JPEG-only today. Optional NV21/BGRA (or YUV plane) delivery for consumers doing their own encode/ML — avoids decode-re-encode round trips. | M |
+| P4.3 | Binary size audit | After P2.1: measure per-ABI .so + pod contribution; strip, LTO, and document the number in the README. | S |
+
+---
+
+## Part 2 — Features
+
+### F1. Camera-controls parity (usability: table stakes vs. the official plugin)
+
+All small-to-medium, all reuse the existing `CameraControlState` /
+control-refresh machinery and capability plumbing:
+
+- **F1.1 Exposure compensation** — `setExposureOffset(ev)` + min/max/step
+  in `DuetCameraDescription` (K23/S18).
+- **F1.2 Smooth zoom** — `ramp(toVideoZoomFactor:)` on iOS; stepped
+  per-frame `CONTROL_ZOOM_RATIO` interpolation on Android (K22/S17). The
+  preview widget's pinch then feels continuous instead of channel-rate
+  stepped.
+- **F1.3 Focus/exposure lock** — `DuetFocusMode.locked` / AE lock; the
+  long-press-to-lock gesture lands in `DuetCameraPreview`.
+- **F1.4 Photo flash** — one-shot flash for stills (today only torch);
+  `hasFlash` already known internally, expose it in capabilities.
+- **F1.5 FPS range control** — pin `CONTROL_AE_TARGET_FPS_RANGE` /
+  `activeVideoMin/MaxFrameDuration` (K24); prereq for timelapse & 60fps.
+- **F1.6 Stabilization control** — expose off/standard/cinematic instead
+  of the hardcoded `.auto`.
+
+### F2. Detection UX (differentiator: nobody else ships this integrated)
+
+- **F2.1 Stable track IDs** — greedy IoU matcher over `detections` in the
+  platform interface (pure Dart, testable): boxes gain `trackId`, the
+  overlay can animate boxes smoothly instead of popping. | M
+- **F2.2 Enter/exit events** — `DuetDetectionEvent(appeared/left, track)`
+  derived from F2.1; apps get "person entered frame" without polling. | S
+- **F2.3 Detection zones** — normalized ROI polygon(s) in the config;
+  native filters box-center-in-zone before actions fire (doorbell/corner
+  use cases). | M
+- **F2.4 Per-class actions** — today one action set for the allowlist;
+  allow `{person: record, dog: photo}` maps. | M
+- **F2.5 Model hot-swap** — `setDetectionModel(path)` without restarting
+  analysis (the load already lives on the worker thread). | S
+- **F2.6 Overlay polish** — animated box transitions (uses F2.1), per-class
+  colors, score-fade; goldens for the painter. | S
+
+### F3. Capture features (new capabilities)
+
+- **F3.1 Composited dual recording (flagship)** — one output file with
+  PiP/side-by-side layout, composited natively (OpenGL/Metal into one
+  encoder surface). Big; depends on P3.4 (Android) and the iOS hardware
+  batch. Stage: layout API → Android GL compositor → iOS Metal
+  compositor. | XL, staged
+- **F3.2 Timelapse & high-fps** — timelapse = frame-interval capture into
+  the writer (needs P3.4); high-fps = 60/120 capture where hardware
+  allows (needs F1.5). | M–L
+- **F3.3 HEVC + bitrate/codec config** — H.264-only today; HEVC halves
+  file sizes. Android easy via MediaRecorder profile, better under P3.4;
+  iOS is a writer-settings flag. | S–M
+- **F3.4 Gallery/MediaStore save + EXIF** — optional save-to-gallery
+  (scoped storage / PHPhotoLibrary) and GPS/orientation EXIF enrichment;
+  today files land in app dirs only and apps re-implement this. | M
+- **F3.5 Video thumbnails** — return a poster frame path with
+  `VideoFileReady` (both platforms have cheap APIs). | S
+
+### F4. API ergonomics & adoption (usability)
+
+- **F4.1 `DuetCameraController`** — a `ValueListenable<DuetCameraValue>`
+  controller wrapping the streams/state (zoom, torch, recording,
+  activeCamera, lastError), mirroring the official plugin's ergonomics so
+  UIs rebuild off one listenable. The raw streams stay for power users.
+  This also fixes the example's hand-rolled `_isRecording` bookkeeping
+  class of bugs (review D1). | M
+- **F4.2 Recovery helper** — documented auto-recovery flow for
+  `camera_disconnected`/pressure shutdown (the events exist; apps
+  shouldn't each reinvent the state machine). | S
+- **F4.3 Docs & cookbook** — task-oriented guides (selfie recorder,
+  security cam, dual vlog, detection doorbell) + dartdoc pass; the README
+  is good but single-page. | M
+- **F4.4 Publishing readiness** — drop `publish_to: none`, pana score to
+  ≥90%, platform notes, semver discipline; 7.x groundwork is already
+  done. | S
+- **F4.5 Hardware CI smoke** — Firebase Test Lab (or local `flutter
+  drive` on the Pixel) running init→preview→switch→photo→record on real
+  hardware per PR — this session proved how much only hardware catches. | M
+
+---
+
+## Part 3 — Sequencing & gates
+
+1. **Sprint 1 — P0 (all) + iOS hardware batch** (S4/S6=P3.3/S15=P3.2-iOS/
+   S20 + first iPhone run). Everything else queues behind honest numbers
+   and a validated iOS floor.
+2. **Sprint 2 — P1.1–P1.4 + P2.1–P2.2** (frame path + delegates), then
+   re-baseline. Expected headline: analysis cost and battery, dual mode.
+3. **Sprint 3 — F1 (controls parity) + F4.1 controller + P3.1/P3.2.**
+   Mostly Dart/Kotlin/Swift surface work, low risk, high usability yield.
+4. **Sprint 4 — F2 (detection UX) + P4.1/P4.2.** Pure-Dart tracker first
+   (testable without hardware), zones/actions after.
+5. **Sprint 5 — F3.3/F3.4/F3.5 quick capture wins; P3.4 spike; then
+   F3.1 composited dual as its own project.**
+6. **Continuous — F4.3/F4.4/F4.5.**
+
+**Metrics that define "more optimized" (tracked via P0.3 baseline):**
+cold init→first frame ms · switch tap→new-frame ms · analyzed fps &
+dropped ratio at fixed model · main-thread jank count during dual
+preview+analysis · mAh per 10-min dual session · recording fps stability
+under thermal load · crash-free session rate.
+
+**Explicit non-goals for now:** further SIMD micro-work on the resampler
+without new device profiles (measured ~1.0x), background replacement /
+beauty filters, WebRTC transport (P4.2 gives consumers the frames to do
+it themselves).
