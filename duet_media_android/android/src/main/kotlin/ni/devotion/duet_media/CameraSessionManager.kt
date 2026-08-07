@@ -254,10 +254,32 @@ class CameraSessionManager(
     fun dispose() {
         activeSession?.release()
         activeSession = null
-        primarySurfaceProducer?.release()
+        // TextureRegistry APIs (SurfaceProducer.release) are @UiThread-only
+        // — Android 16 enforces it, and disposeCamera reaches here from the
+        // plugin's background executor. The session teardown above already
+        // stopped all frame production, so releasing the producers
+        // asynchronously on main is safe; createTextures (main-thread-only
+        // by contract) re-running first is also safe because it creates
+        // fresh producers rather than reusing these.
+        val primary = primarySurfaceProducer
+        val secondary = secondarySurfaceProducer
         primarySurfaceProducer = null
-        secondarySurfaceProducer?.release()
         secondarySurfaceProducer = null
+        if (primary != null || secondary != null) {
+            runOnMain {
+                primary?.release()
+                secondary?.release()
+            }
+        }
+    }
+
+    /** Runs [block] on the main thread — inline when already there. */
+    private fun runOnMain(block: () -> Unit) {
+        if (Looper.myLooper() == Looper.getMainLooper()) {
+            block()
+        } else {
+            mainHandler.post(block)
+        }
     }
 
     // -------------------------------------------------------------------------
