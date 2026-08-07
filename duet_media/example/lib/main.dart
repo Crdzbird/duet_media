@@ -63,6 +63,28 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
   int _frameCount = 0;
   int _displayRotation = 0;
 
+  // Perf overlay (roadmap P0): 1 Hz polling of the plugin's always-on
+  // analysis counters while enabled.
+  bool _showPerf = false;
+  List<DuetCameraPerfStats> _perfStats = const [];
+  Timer? _perfTimer;
+
+  void _togglePerfOverlay() {
+    setState(() => _showPerf = !_showPerf);
+    _perfTimer?.cancel();
+    _perfTimer = null;
+    if (_showPerf) {
+      _perfTimer = Timer.periodic(const Duration(seconds: 1), (_) async {
+        try {
+          final stats = await _media.getPerfStats();
+          if (mounted && _showPerf) setState(() => _perfStats = stats);
+        } on Exception {
+          // Stats are best-effort; keep the overlay quiet on errors.
+        }
+      });
+    }
+  }
+
   @override
   void initState() {
     super.initState();
@@ -89,6 +111,7 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
     unawaited(_analysisSubscription?.cancel());
     unawaited(_frameSubscription?.cancel());
     unawaited(_rotationSubscription?.cancel());
+    _perfTimer?.cancel();
     unawaited(_media.dispose());
     super.dispose();
   }
@@ -138,6 +161,10 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
   }
 
   Future<bool> _requestPermissions() async {
+    // permission_handler has no macOS implementation; on macOS the OS
+    // prompts on first capture-device use (the plugin requests access via
+    // AVCaptureDevice), so skip the plugin calls entirely.
+    if (Platform.isMacOS) return true;
     final camera = await Permission.camera.request();
     final microphone = await Permission.microphone.request();
     if (!camera.isGranted || !microphone.isGranted) {
@@ -528,6 +555,14 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
       appBar: AppBar(
         title: const Text('DuetMedia'),
         actions: [
+          IconButton(
+            tooltip: 'Performance overlay',
+            icon: Icon(
+              Icons.speed,
+              color: _showPerf ? Colors.greenAccent : null,
+            ),
+            onPressed: _togglePerfOverlay,
+          ),
           if (_isPreviewing)
             IconButton(
               tooltip: 'Toggle person/object detection',
@@ -624,6 +659,45 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
                     ),
                   ),
                 ),
+                if (_showPerf)
+                  Positioned(
+                    left: 8,
+                    top: 8,
+                    child: Container(
+                      padding: const EdgeInsets.all(6),
+                      decoration: BoxDecoration(
+                        color: Colors.black54,
+                        borderRadius: BorderRadius.circular(4),
+                      ),
+                      child: Text(
+                        _perfStats.isEmpty
+                            ? 'perf: no analysis running'
+                            : _perfStats
+                                .map(
+                                  (s) {
+                                    final fps =
+                                        s.analyzedFps.toStringAsFixed(1);
+                                    final drop = (s.droppedRatio * 100)
+                                        .toStringAsFixed(0);
+                                    final copy = (s.stagingCopyUs / 1000)
+                                        .toStringAsFixed(1);
+                                    final analyze =
+                                        (s.nativeAnalysisUs / 1000)
+                                            .toStringAsFixed(1);
+                                    return 'cam ${s.cameraId}: ${fps}fps '
+                                        'drop $drop% copy ${copy}ms '
+                                        'analyze ${analyze}ms';
+                                  },
+                                )
+                                .join('\n'),
+                        style: const TextStyle(
+                          fontSize: 11,
+                          color: Colors.greenAccent,
+                          fontFeatures: [FontFeature.tabularFigures()],
+                        ),
+                      ),
+                    ),
+                  ),
                 if (_lastFrames.isNotEmpty)
                   Positioned(
                     right: 8,

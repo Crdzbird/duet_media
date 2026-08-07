@@ -60,6 +60,13 @@ abstract class DuetMediaPlatform extends PlatformInterface {
   /// Starts the camera preview, emitting frames to the registered textures.
   Future<void> startPreview();
 
+  /// Rolling analysis-path measurements per analyzing camera (empty while
+  /// no frame analysis runs). Cheap lock-free snapshots — poll at ~1 Hz
+  /// for perf overlays or benchmarking.
+  Future<List<DuetCameraPerfStats>> getPerfStats() {
+    throw UnimplementedError('getPerfStats() has not been implemented.');
+  }
+
   /// Switches a single-camera session to [cameraId] in place — the texture
   /// and preview survive, so the UI never goes black and no re-initialize
   /// is needed. Frame analysis and streaming are stopped (their

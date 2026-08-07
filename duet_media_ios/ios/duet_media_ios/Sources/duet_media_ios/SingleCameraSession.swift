@@ -332,6 +332,10 @@ final class SingleCameraSession: NSObject, CameraSessionProtocol {
         }
     }
 
+    func perfStats() -> [ApiCameraPerfStats] {
+        frameAnalyzer.map { [$0.perfStats()] } ?? []
+    }
+
     func switchCamera(
         to cameraId: String,
         completion: @escaping (Result<Void, Error>) -> Void

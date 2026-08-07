@@ -52,6 +52,23 @@ void main() {
       verify(() => mockPlatform.startPreview()).called(1);
     });
 
+    test('getPerfStats delegates to platform', () async {
+      const stats = [
+        DuetCameraPerfStats(
+          cameraId: '0',
+          analyzedFrames: 5,
+          droppedFrames: 1,
+          analyzedFps: 8,
+          stagingCopyUs: 100,
+          nativeAnalysisUs: 30000,
+        ),
+      ];
+      when(() => mockPlatform.getPerfStats())
+          .thenAnswer((_) async => stats);
+
+      expect(await media.getPerfStats(), stats);
+    });
+
     test('switchCamera delegates to platform', () async {
       when(() => mockPlatform.switchCamera(any()))
           .thenAnswer((_) async {});

@@ -37,6 +37,14 @@ class _RecordingHostApi extends DuetMediaHostApi {
     _record('switchCamera');
   }
 
+  List<ApiCameraPerfStats> perfStats = [];
+
+  @override
+  Future<List<ApiCameraPerfStats>> getPerfStats() async {
+    _record('getPerfStats');
+    return perfStats;
+  }
+
   @override
   Future<void> startRecording(
     String? outputDirectory,
@@ -348,6 +356,37 @@ void main() {
         audioEnabled: false,
       );
       expect(hostApi.recordingArgs, ['/videos', 1000000, 30000, false]);
+    });
+  });
+
+  group('perf stats', () {
+    test('maps native stats and computes the dropped ratio', () async {
+      hostApi.perfStats = [
+        ApiCameraPerfStats(
+          cameraId: '0',
+          analyzedFrames: 90,
+          droppedFrames: 10,
+          analyzedFps: 9.7,
+          stagingCopyUs: 850.5,
+          nativeAnalysisUs: 41250,
+        ),
+      ];
+
+      final stats = await platform.getPerfStats();
+
+      expect(stats, hasLength(1));
+      final s = stats.single;
+      expect(s.cameraId, '0');
+      expect(s.analyzedFrames, 90);
+      expect(s.droppedFrames, 10);
+      expect(s.analyzedFps, 9.7);
+      expect(s.stagingCopyUs, 850.5);
+      expect(s.nativeAnalysisUs, 41250.0);
+      expect(s.droppedRatio, closeTo(0.1, 1e-9));
+    });
+
+    test('empty while no analysis runs', () async {
+      expect(await platform.getPerfStats(), isEmpty);
     });
   });
 

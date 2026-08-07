@@ -210,6 +210,13 @@ public class DuetMediaPlugin: NSObject, FlutterPlugin, DuetMediaHostApi {
         }
     }
 
+    func getPerfStats(
+        completion: @escaping (Result<[ApiCameraPerfStats], Error>) -> Void
+    ) {
+        // Lock-free snapshots; safe to read from the platform thread.
+        completion(.success(coordinator?.perfStats() ?? []))
+    }
+
     func switchCamera(
         cameraId: String,
         completion: @escaping (Result<Void, Error>) -> Void

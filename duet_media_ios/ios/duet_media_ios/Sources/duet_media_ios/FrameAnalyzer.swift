@@ -42,6 +42,33 @@ final class FrameAnalyzer {
     private let busyLock = NSLock()
     private var workerBusy = false
 
+    // Perf counters (P0 roadmap): guarded by `busyLock` (already taken on
+    // both the capture-queue gate and the worker), read via [perfStats].
+    // iOS hands the CVPixelBuffer over zero-copy, so stagingCopyUs is 0.
+    private var perfAnalyzedFrames: Int64 = 0
+    private var perfDroppedFrames: Int64 = 0
+    private var perfAnalyzedFpsEma = 0.0
+    private var perfNativeUsEma = 0.0
+    private var perfLastStart: UInt64 = 0
+
+    /// Snapshot of this analyzer's rolling measurements. Any thread.
+    func perfStats() -> ApiCameraPerfStats {
+        busyLock.lock()
+        defer { busyLock.unlock() }
+        return ApiCameraPerfStats(
+            cameraId: cameraId,
+            analyzedFrames: perfAnalyzedFrames,
+            droppedFrames: perfDroppedFrames,
+            analyzedFps: perfAnalyzedFpsEma,
+            stagingCopyUs: 0,
+            nativeAnalysisUs: perfNativeUsEma
+        )
+    }
+
+    private static func ema(_ current: Double, _ sample: Double) -> Double {
+        current == 0 ? sample : current * 0.8 + sample * 0.2
+    }
+
     /// Invoked with (code, message) when the analyzer hits a load-time error —
     /// currently only a failed TFLite model load during [configure]. Never
     /// fired per frame, so the owning session can forward it to Dart as a
@@ -185,6 +212,7 @@ final class FrameAnalyzer {
 
         busyLock.lock()
         if workerBusy {
+            perfDroppedFrames += 1
             busyLock.unlock()
             return
         }
@@ -207,6 +235,26 @@ final class FrameAnalyzer {
     /// Full analysis of one frame. Worker queue only.
     private func runAnalysis(on pixelBuffer: CVPixelBuffer) {
         guard isAnalyzing else { return }
+
+        // Perf: frame cadence + section timing (P0 roadmap).
+        let startNs = DispatchTime.now().uptimeNanoseconds
+        busyLock.lock()
+        if perfLastStart != 0 {
+            let gapS = Double(startNs - perfLastStart) / 1e9
+            if gapS > 0 {
+                perfAnalyzedFpsEma = Self.ema(perfAnalyzedFpsEma, 1.0 / gapS)
+            }
+        }
+        perfLastStart = startNs
+        perfAnalyzedFrames += 1
+        busyLock.unlock()
+        defer {
+            let elapsedUs =
+                Double(DispatchTime.now().uptimeNanoseconds - startNs) / 1_000.0
+            busyLock.lock()
+            perfNativeUsEma = Self.ema(perfNativeUsEma, elapsedUs)
+            busyLock.unlock()
+        }
 
         let width = CVPixelBufferGetWidth(pixelBuffer)
         let height = CVPixelBufferGetHeight(pixelBuffer)

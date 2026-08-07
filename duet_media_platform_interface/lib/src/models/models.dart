@@ -1,6 +1,7 @@
 export 'duet_analysis_result.dart';
 export 'duet_camera_description.dart';
 export 'duet_camera_mode.dart';
+export 'duet_camera_perf_stats.dart';
 export 'duet_capture_event.dart';
 export 'duet_detected_object.dart';
 export 'duet_detection_actions.dart';

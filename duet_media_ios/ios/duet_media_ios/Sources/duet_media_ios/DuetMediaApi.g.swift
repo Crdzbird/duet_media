@@ -699,6 +699,55 @@ struct ApiAnalysisResult {
   }
 }
 
+/// Rolling analysis-path measurements for one camera stream (P0 roadmap).
+/// All timing values are exponential moving averages in microseconds.
+///
+/// Generated class from Pigeon that represents data sent in messages.
+struct ApiCameraPerfStats {
+  var cameraId: String
+  /// Frames fully analyzed since analysis started.
+  var analyzedFrames: Int64
+  /// Frames skipped by the latest-wins gate because the worker was busy —
+  /// the honest "model is slower than the requested cadence" signal.
+  var droppedFrames: Int64
+  /// Analyzed frames per second (EMA).
+  var analyzedFps: Double
+  /// Camera-thread staging copy cost (EMA, µs; 0 on zero-copy platforms).
+  var stagingCopyUs: Double
+  /// Worker-thread analysis cost — motion + human + model (EMA, µs).
+  var nativeAnalysisUs: Double
+
+
+  // swift-format-ignore: AlwaysUseLowerCamelCase
+  static func fromList(_ pigeonVar_list: [Any?]) -> ApiCameraPerfStats? {
+    let cameraId = pigeonVar_list[0] as! String
+    let analyzedFrames = pigeonVar_list[1] as! Int64
+    let droppedFrames = pigeonVar_list[2] as! Int64
+    let analyzedFps = pigeonVar_list[3] as! Double
+    let stagingCopyUs = pigeonVar_list[4] as! Double
+    let nativeAnalysisUs = pigeonVar_list[5] as! Double
+
+    return ApiCameraPerfStats(
+      cameraId: cameraId,
+      analyzedFrames: analyzedFrames,
+      droppedFrames: droppedFrames,
+      analyzedFps: analyzedFps,
+      stagingCopyUs: stagingCopyUs,
+      nativeAnalysisUs: nativeAnalysisUs
+    )
+  }
+  func toList() -> [Any?] {
+    return [
+      cameraId,
+      analyzedFrames,
+      droppedFrames,
+      analyzedFps,
+      stagingCopyUs,
+      nativeAnalysisUs,
+    ]
+  }
+}
+
 /// Generated class from Pigeon that represents data sent in messages.
 struct ApiCaptureEvent {
   var type: String
@@ -797,6 +846,8 @@ private class DuetMediaApiPigeonCodecReader: FlutterStandardReader {
     case 145:
       return ApiAnalysisResult.fromList(self.readValue() as! [Any?])
     case 146:
+      return ApiCameraPerfStats.fromList(self.readValue() as! [Any?])
+    case 147:
       return ApiCaptureEvent.fromList(self.readValue() as! [Any?])
     default:
       return super.readValue(ofType: type)
@@ -857,8 +908,11 @@ private class DuetMediaApiPigeonCodecWriter: FlutterStandardWriter {
     } else if let value = value as? ApiAnalysisResult {
       super.writeByte(145)
       super.writeValue(value.toList())
-    } else if let value = value as? ApiCaptureEvent {
+    } else if let value = value as? ApiCameraPerfStats {
       super.writeByte(146)
+      super.writeValue(value.toList())
+    } else if let value = value as? ApiCaptureEvent {
+      super.writeByte(147)
       super.writeValue(value.toList())
     } else {
       super.writeValue(value)
@@ -898,6 +952,10 @@ protocol DuetMediaHostApi {
   /// session already runs both cameras), and with `no_camera` for an
   /// unknown id.
   func switchCamera(cameraId: String, completion: @escaping (Result<Void, Error>) -> Void)
+  /// Rolling analysis-path measurements per analyzing camera (empty while
+  /// no frame analysis runs). Cheap lock-free snapshots — poll at ~1 Hz
+  /// for perf overlays and the benchmark harness.
+  func getPerfStats(completion: @escaping (Result<[ApiCameraPerfStats], Error>) -> Void)
   /// [videoBitrate] is bits/second (null = platform default); recording
   /// stops automatically after [maxDurationMs] when set, emitting the usual
   /// file-ready events. [audioEnabled] false records video-only (null=true).
@@ -1035,6 +1093,24 @@ class DuetMediaHostApiSetup {
       }
     } else {
       switchCameraChannel.setMessageHandler(nil)
+    }
+    /// Rolling analysis-path measurements per analyzing camera (empty while
+    /// no frame analysis runs). Cheap lock-free snapshots — poll at ~1 Hz
+    /// for perf overlays and the benchmark harness.
+    let getPerfStatsChannel = FlutterBasicMessageChannel(name: "dev.flutter.pigeon.duet_media_platform_interface.DuetMediaHostApi.getPerfStats\(channelSuffix)", binaryMessenger: binaryMessenger, codec: codec)
+    if let api = api {
+      getPerfStatsChannel.setMessageHandler { _, reply in
+        api.getPerfStats { result in
+          switch result {
+          case .success(let res):
+            reply(wrapResult(res))
+          case .failure(let error):
+            reply(wrapError(error))
+          }
+        }
+      }
+    } else {
+      getPerfStatsChannel.setMessageHandler(nil)
     }
     /// [videoBitrate] is bits/second (null = platform default); recording
     /// stops automatically after [maxDurationMs] when set, emitting the usual

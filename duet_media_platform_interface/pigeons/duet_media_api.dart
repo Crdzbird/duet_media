@@ -405,6 +405,37 @@ class ApiAnalysisResult {
   final List<ApiDetectionBox>? detections;
 }
 
+/// Rolling analysis-path measurements for one camera stream (P0 roadmap).
+/// All timing values are exponential moving averages in microseconds.
+class ApiCameraPerfStats {
+  ApiCameraPerfStats({
+    required this.cameraId,
+    required this.analyzedFrames,
+    required this.droppedFrames,
+    required this.analyzedFps,
+    required this.stagingCopyUs,
+    required this.nativeAnalysisUs,
+  });
+
+  final String cameraId;
+
+  /// Frames fully analyzed since analysis started.
+  final int analyzedFrames;
+
+  /// Frames skipped by the latest-wins gate because the worker was busy —
+  /// the honest "model is slower than the requested cadence" signal.
+  final int droppedFrames;
+
+  /// Analyzed frames per second (EMA).
+  final double analyzedFps;
+
+  /// Camera-thread staging copy cost (EMA, µs; 0 on zero-copy platforms).
+  final double stagingCopyUs;
+
+  /// Worker-thread analysis cost — motion + human + model (EMA, µs).
+  final double nativeAnalysisUs;
+}
+
 class ApiCaptureEvent {
   ApiCaptureEvent({
     required this.type,
@@ -456,6 +487,12 @@ abstract class DuetMediaHostApi {
   /// unknown id.
   @async
   void switchCamera(String cameraId);
+
+  /// Rolling analysis-path measurements per analyzing camera (empty while
+  /// no frame analysis runs). Cheap lock-free snapshots — poll at ~1 Hz
+  /// for perf overlays and the benchmark harness.
+  @async
+  List<ApiCameraPerfStats> getPerfStats();
 
   /// [videoBitrate] is bits/second (null = platform default); recording
   /// stops automatically after [maxDurationMs] when set, emitting the usual

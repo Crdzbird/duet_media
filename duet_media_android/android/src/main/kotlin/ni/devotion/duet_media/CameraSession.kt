@@ -74,6 +74,13 @@ sealed interface CameraSession {
     fun stopStreaming()
 
     /**
+     * Rolling analysis-path measurements keyed by camera id (empty while no
+     * analyzer runs). Counter reads are lock-free snapshots — callable from
+     * any thread, cheap enough to poll every second.
+     */
+    fun perfStats(): Map<String, AnalyzerPerfStats>
+
+    /**
      * Switches a single session to [cameraId] in place: the device is
      * reopened but the SurfaceProducer/texture survive, so the Flutter side
      * never re-initializes. Frame analysis and streaming are stopped (their

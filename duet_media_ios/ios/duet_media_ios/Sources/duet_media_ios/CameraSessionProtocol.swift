@@ -289,6 +289,10 @@ protocol CameraSessionProtocol: AnyObject {
     /// Stops the camera preview (stops the AVCaptureSession).
     func stopPreview()
 
+    /// Rolling analysis-path measurements per analyzing camera (empty
+    /// while no analyzer runs). Lock-free snapshots — any thread.
+    func perfStats() -> [ApiCameraPerfStats]
+
     /// Switches a single session to [cameraId] in place: the video input is
     /// swapped inside one begin/commitConfiguration, so the texture and
     /// session survive and the Flutter side never re-initializes. Frame

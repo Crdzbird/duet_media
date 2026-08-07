@@ -730,6 +730,60 @@ class ApiAnalysisResult {
   }
 }
 
+/// Rolling analysis-path measurements for one camera stream (P0 roadmap).
+/// All timing values are exponential moving averages in microseconds.
+class ApiCameraPerfStats {
+  ApiCameraPerfStats({
+    required this.cameraId,
+    required this.analyzedFrames,
+    required this.droppedFrames,
+    required this.analyzedFps,
+    required this.stagingCopyUs,
+    required this.nativeAnalysisUs,
+  });
+
+  String cameraId;
+
+  /// Frames fully analyzed since analysis started.
+  int analyzedFrames;
+
+  /// Frames skipped by the latest-wins gate because the worker was busy —
+  /// the honest "model is slower than the requested cadence" signal.
+  int droppedFrames;
+
+  /// Analyzed frames per second (EMA).
+  double analyzedFps;
+
+  /// Camera-thread staging copy cost (EMA, µs; 0 on zero-copy platforms).
+  double stagingCopyUs;
+
+  /// Worker-thread analysis cost — motion + human + model (EMA, µs).
+  double nativeAnalysisUs;
+
+  Object encode() {
+    return <Object?>[
+      cameraId,
+      analyzedFrames,
+      droppedFrames,
+      analyzedFps,
+      stagingCopyUs,
+      nativeAnalysisUs,
+    ];
+  }
+
+  static ApiCameraPerfStats decode(Object result) {
+    result as List<Object?>;
+    return ApiCameraPerfStats(
+      cameraId: result[0]! as String,
+      analyzedFrames: result[1]! as int,
+      droppedFrames: result[2]! as int,
+      analyzedFps: result[3]! as double,
+      stagingCopyUs: result[4]! as double,
+      nativeAnalysisUs: result[5]! as double,
+    );
+  }
+}
+
 class ApiCaptureEvent {
   ApiCaptureEvent({
     required this.type,
@@ -835,8 +889,11 @@ class _PigeonCodec extends StandardMessageCodec {
     }    else if (value is ApiAnalysisResult) {
       buffer.putUint8(145);
       writeValue(buffer, value.encode());
-    }    else if (value is ApiCaptureEvent) {
+    }    else if (value is ApiCameraPerfStats) {
       buffer.putUint8(146);
+      writeValue(buffer, value.encode());
+    }    else if (value is ApiCaptureEvent) {
+      buffer.putUint8(147);
       writeValue(buffer, value.encode());
     } else {
       super.writeValue(buffer, value);
@@ -886,6 +943,8 @@ class _PigeonCodec extends StandardMessageCodec {
       case 145: 
         return ApiAnalysisResult.decode(readValue(buffer)!);
       case 146: 
+        return ApiCameraPerfStats.decode(readValue(buffer)!);
+      case 147: 
         return ApiCaptureEvent.decode(readValue(buffer)!);
       default:
         return super.readValueOfType(type, buffer);
@@ -1038,6 +1097,36 @@ class DuetMediaHostApi {
       );
     } else {
       return;
+    }
+  }
+
+  /// Rolling analysis-path measurements per analyzing camera (empty while
+  /// no frame analysis runs). Cheap lock-free snapshots — poll at ~1 Hz
+  /// for perf overlays and the benchmark harness.
+  Future<List<ApiCameraPerfStats>> getPerfStats() async {
+    final String pigeonVar_channelName = 'dev.flutter.pigeon.duet_media_platform_interface.DuetMediaHostApi.getPerfStats$pigeonVar_messageChannelSuffix';
+    final BasicMessageChannel<Object?> pigeonVar_channel = BasicMessageChannel<Object?>(
+      pigeonVar_channelName,
+      pigeonChannelCodec,
+      binaryMessenger: pigeonVar_binaryMessenger,
+    );
+    final List<Object?>? pigeonVar_replyList =
+        await pigeonVar_channel.send(null) as List<Object?>?;
+    if (pigeonVar_replyList == null) {
+      throw _createConnectionError(pigeonVar_channelName);
+    } else if (pigeonVar_replyList.length > 1) {
+      throw PlatformException(
+        code: pigeonVar_replyList[0]! as String,
+        message: pigeonVar_replyList[1] as String?,
+        details: pigeonVar_replyList[2],
+      );
+    } else if (pigeonVar_replyList[0] == null) {
+      throw PlatformException(
+        code: 'null-error',
+        message: 'Host platform returned null value for non-null return value.',
+      );
+    } else {
+      return (pigeonVar_replyList[0] as List<Object?>?)!.cast<ApiCameraPerfStats>();
     }
   }
 

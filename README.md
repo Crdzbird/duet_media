@@ -37,13 +37,14 @@ A Flutter federated plugin for single and dual-camera video capture with photo c
 
 ## Platform Support
 
-| Feature | Android | iOS |
-|---|---|---|
-| Single camera | API 24+ | iOS 15+ |
-| Dual camera | API 30+ (device-dependent) | iOS 15+ (A12 Bionic+) |
-| Default dual resolution | 720p @ 30fps | 1080p @ 30fps |
-| Photo during recording | Yes | Yes |
-| TFLite detection + streaming | Yes | Yes |
+| Feature | Android | iOS | macOS |
+|---|---|---|---|
+| Single camera | API 24+ | iOS 15+ | 10.15+ |
+| Dual camera | API 30+ (device-dependent) | iOS 15+ (A12 Bionic+) | — |
+| Default dual resolution | 720p @ 30fps | 1080p @ 30fps | — |
+| Photo during recording | Yes | Yes | Yes |
+| TFLite detection + streaming | Yes | Yes | motion/human only |
+| Torch / zoom / focus point | Yes | Yes | — |
 
 ## Installation
 

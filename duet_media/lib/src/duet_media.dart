@@ -103,6 +103,13 @@ class DuetMedia {
   Future<void> switchCamera(String cameraId) =>
       _platform.switchCamera(cameraId);
 
+  /// Rolling analysis-path measurements per analyzing camera (empty while
+  /// no frame analysis runs): analyzed/dropped frame counters, analyzed
+  /// fps, and per-stage costs. Poll at ~1 Hz for a perf overlay or
+  /// benchmarking — the counters are lock-free and always on.
+  Future<List<DuetCameraPerfStats>> getPerfStats() =>
+      _platform.getPerfStats();
+
   /// Starts recording video to file(s).
   ///
   /// [videoBitrate] is bits/second (null = platform default). When

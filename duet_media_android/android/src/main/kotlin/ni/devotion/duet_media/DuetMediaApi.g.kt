@@ -666,6 +666,52 @@ data class ApiAnalysisResult (
   }
 }
 
+/**
+ * Rolling analysis-path measurements for one camera stream (P0 roadmap).
+ * All timing values are exponential moving averages in microseconds.
+ *
+ * Generated class from Pigeon that represents data sent in messages.
+ */
+data class ApiCameraPerfStats (
+  val cameraId: String,
+  /** Frames fully analyzed since analysis started. */
+  val analyzedFrames: Long,
+  /**
+   * Frames skipped by the latest-wins gate because the worker was busy —
+   * the honest "model is slower than the requested cadence" signal.
+   */
+  val droppedFrames: Long,
+  /** Analyzed frames per second (EMA). */
+  val analyzedFps: Double,
+  /** Camera-thread staging copy cost (EMA, µs; 0 on zero-copy platforms). */
+  val stagingCopyUs: Double,
+  /** Worker-thread analysis cost — motion + human + model (EMA, µs). */
+  val nativeAnalysisUs: Double
+)
+ {
+  companion object {
+    fun fromList(pigeonVar_list: List<Any?>): ApiCameraPerfStats {
+      val cameraId = pigeonVar_list[0] as String
+      val analyzedFrames = pigeonVar_list[1] as Long
+      val droppedFrames = pigeonVar_list[2] as Long
+      val analyzedFps = pigeonVar_list[3] as Double
+      val stagingCopyUs = pigeonVar_list[4] as Double
+      val nativeAnalysisUs = pigeonVar_list[5] as Double
+      return ApiCameraPerfStats(cameraId, analyzedFrames, droppedFrames, analyzedFps, stagingCopyUs, nativeAnalysisUs)
+    }
+  }
+  fun toList(): List<Any?> {
+    return listOf(
+      cameraId,
+      analyzedFrames,
+      droppedFrames,
+      analyzedFps,
+      stagingCopyUs,
+      nativeAnalysisUs,
+    )
+  }
+}
+
 /** Generated class from Pigeon that represents data sent in messages. */
 data class ApiCaptureEvent (
   val type: String,
@@ -788,6 +834,11 @@ private open class DuetMediaApiPigeonCodec : StandardMessageCodec() {
       }
       146.toByte() -> {
         return (readValue(buffer) as? List<Any?>)?.let {
+          ApiCameraPerfStats.fromList(it)
+        }
+      }
+      147.toByte() -> {
+        return (readValue(buffer) as? List<Any?>)?.let {
           ApiCaptureEvent.fromList(it)
         }
       }
@@ -864,8 +915,12 @@ private open class DuetMediaApiPigeonCodec : StandardMessageCodec() {
         stream.write(145)
         writeValue(stream, value.toList())
       }
-      is ApiCaptureEvent -> {
+      is ApiCameraPerfStats -> {
         stream.write(146)
+        writeValue(stream, value.toList())
+      }
+      is ApiCaptureEvent -> {
+        stream.write(147)
         writeValue(stream, value.toList())
       }
       else -> super.writeValue(stream, value)
@@ -895,6 +950,12 @@ interface DuetMediaHostApi {
    * unknown id.
    */
   fun switchCamera(cameraId: String, callback: (Result<Unit>) -> Unit)
+  /**
+   * Rolling analysis-path measurements per analyzing camera (empty while
+   * no frame analysis runs). Cheap lock-free snapshots — poll at ~1 Hz
+   * for perf overlays and the benchmark harness.
+   */
+  fun getPerfStats(callback: (Result<List<ApiCameraPerfStats>>) -> Unit)
   /**
    * [videoBitrate] is bits/second (null = platform default); recording
    * stops automatically after [maxDurationMs] when set, emitting the usual
@@ -1044,6 +1105,24 @@ interface DuetMediaHostApi {
                 reply.reply(wrapError(error))
               } else {
                 reply.reply(wrapResult(null))
+              }
+            }
+          }
+        } else {
+          channel.setMessageHandler(null)
+        }
+      }
+      run {
+        val channel = BasicMessageChannel<Any?>(binaryMessenger, "dev.flutter.pigeon.duet_media_platform_interface.DuetMediaHostApi.getPerfStats$separatedMessageChannelSuffix", codec)
+        if (api != null) {
+          channel.setMessageHandler { _, reply ->
+            api.getPerfStats{ result: Result<List<ApiCameraPerfStats>> ->
+              val error = result.exceptionOrNull()
+              if (error != null) {
+                reply.reply(wrapError(error))
+              } else {
+                val data = result.getOrNull()
+                reply.reply(wrapResult(data))
               }
             }
           }

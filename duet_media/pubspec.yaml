@@ -19,12 +19,16 @@ flutter:
         default_package: duet_media_android
       ios:
         default_package: duet_media_ios
+      macos:
+        default_package: duet_media_macos
 
 dependencies:
   duet_media_android:
     path: ../duet_media_android
   duet_media_ios:
     path: ../duet_media_ios
+  duet_media_macos:
+    path: ../duet_media_macos
   duet_media_platform_interface:
     path: ../duet_media_platform_interface
   flutter:

@@ -827,6 +827,13 @@ class SingleCameraSession(
         }
     }
 
+    override fun perfStats(): Map<String, AnalyzerPerfStats> {
+        // cameraId is camera-thread-confined; this read is a stats-only
+        // benign race (worst case the map key lags one switch).
+        val analyzer = frameAnalyzer ?: return emptyMap()
+        return mapOf(cameraId to analyzer.perfStats())
+    }
+
     override fun switchCamera(cameraId: String, onResult: (Result<Unit>) -> Unit) {
         runOnCameraThread {
             if (isRecording || recordingStartPending) {

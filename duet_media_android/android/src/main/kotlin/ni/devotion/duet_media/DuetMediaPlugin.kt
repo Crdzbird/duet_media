@@ -208,6 +208,23 @@ class DuetMediaPlugin : FlutterPlugin, DuetMediaHostApi {
         runInBackground(callback) { manager -> manager.startPreview() }
     }
 
+    override fun getPerfStats(
+        callback: (Result<List<ApiCameraPerfStats>>) -> Unit,
+    ) {
+        val manager = sessionManager
+        val stats = manager?.perfStats().orEmpty().map { (camId, s) ->
+            ApiCameraPerfStats(
+                cameraId = camId,
+                analyzedFrames = s.analyzedFrames,
+                droppedFrames = s.droppedFrames,
+                analyzedFps = s.analyzedFps,
+                stagingCopyUs = s.stagingCopyUs,
+                nativeAnalysisUs = s.nativeAnalysisUs,
+            )
+        }
+        callback(Result.success(stats))
+    }
+
     override fun switchCamera(cameraId: String, callback: (Result<Unit>) -> Unit) {
         val manager = sessionManager ?: run {
             callback(
