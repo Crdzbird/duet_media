@@ -515,6 +515,12 @@ struct ApiFrameAnalysisConfig {
   /// before it is reported or triggers [actions] (default 1). Raising
   /// this suppresses single-frame misclassifications.
   var consecutiveHits: Int64? = nil
+  /// Acceleration preference for the detector: null/'auto' tries the
+  /// platform ladder (Android: NNAPI -> XNNPACK -> CPU), 'nnapi',
+  /// 'xnnpack' or 'cpu' pin a rung (still falling back to CPU when the
+  /// rung rejects the model). The rung actually chosen is reported via
+  /// ApiCameraPerfStats.activeDelegate.
+  var preferredDelegate: String? = nil
   /// Average-luminance threshold (0.0–1.0, default 0.15) below which a
   /// frame is reported as low-light. Detection models are unreliable in
   /// the dark; callers can surface a warning or switch behavior.
@@ -535,7 +541,8 @@ struct ApiFrameAnalysisConfig {
     let camera: ApiDetectionCamera? = nilOrValue(pigeonVar_list[9])
     let allowedClassIds: [Int64]? = nilOrValue(pigeonVar_list[10])
     let consecutiveHits: Int64? = nilOrValue(pigeonVar_list[11])
-    let lowLightThreshold: Double? = nilOrValue(pigeonVar_list[12])
+    let preferredDelegate: String? = nilOrValue(pigeonVar_list[12])
+    let lowLightThreshold: Double? = nilOrValue(pigeonVar_list[13])
 
     return ApiFrameAnalysisConfig(
       skipFrames: skipFrames,
@@ -550,6 +557,7 @@ struct ApiFrameAnalysisConfig {
       camera: camera,
       allowedClassIds: allowedClassIds,
       consecutiveHits: consecutiveHits,
+      preferredDelegate: preferredDelegate,
       lowLightThreshold: lowLightThreshold
     )
   }
@@ -567,6 +575,7 @@ struct ApiFrameAnalysisConfig {
       camera,
       allowedClassIds,
       consecutiveHits,
+      preferredDelegate,
       lowLightThreshold,
     ]
   }
@@ -716,6 +725,9 @@ struct ApiCameraPerfStats {
   var stagingCopyUs: Double
   /// Worker-thread analysis cost — motion + human + model (EMA, µs).
   var nativeAnalysisUs: Double
+  /// Delegate the detector runs on ('nnapi'/'xnnpack'/'cpu'; 'none' when
+  /// no model is loaded).
+  var activeDelegate: String? = nil
 
 
   // swift-format-ignore: AlwaysUseLowerCamelCase
@@ -726,6 +738,7 @@ struct ApiCameraPerfStats {
     let analyzedFps = pigeonVar_list[3] as! Double
     let stagingCopyUs = pigeonVar_list[4] as! Double
     let nativeAnalysisUs = pigeonVar_list[5] as! Double
+    let activeDelegate: String? = nilOrValue(pigeonVar_list[6])
 
     return ApiCameraPerfStats(
       cameraId: cameraId,
@@ -733,7 +746,8 @@ struct ApiCameraPerfStats {
       droppedFrames: droppedFrames,
       analyzedFps: analyzedFps,
       stagingCopyUs: stagingCopyUs,
-      nativeAnalysisUs: nativeAnalysisUs
+      nativeAnalysisUs: nativeAnalysisUs,
+      activeDelegate: activeDelegate
     )
   }
   func toList() -> [Any?] {
@@ -744,6 +758,7 @@ struct ApiCameraPerfStats {
       analyzedFps,
       stagingCopyUs,
       nativeAnalysisUs,
+      activeDelegate,
     ]
   }
 }

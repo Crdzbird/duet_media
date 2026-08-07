@@ -61,7 +61,9 @@ final class FrameAnalyzer {
             droppedFrames: perfDroppedFrames,
             analyzedFps: perfAnalyzedFpsEma,
             stagingCopyUs: 0,
-            nativeAnalysisUs: perfNativeUsEma
+            nativeAnalysisUs: perfNativeUsEma,
+            activeDelegate: detector_delegate_name(detectorContext)
+                .map { String(cString: $0) }
         )
     }
 
@@ -168,7 +170,7 @@ final class FrameAnalyzer {
             detector_reset(self.detectorContext)
 
             if let path = modelPath {
-                self.modelLoaded = detector_load_model(self.detectorContext, path) != 0
+                self.modelLoaded = detector_load_model(self.detectorContext, path, 0) != 0
                 if !self.modelLoaded {
                     // Per-context message from the C library, read on this
                     // thread immediately after the failing call (the bridge

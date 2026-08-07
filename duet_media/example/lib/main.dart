@@ -105,7 +105,7 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
           'drop=${(s.droppedRatio * 100).toStringAsFixed(1)}% '
           'copy=${s.stagingCopyUs.toStringAsFixed(0)}us '
           'analyze=${s.nativeAnalysisUs.toStringAsFixed(0)}us '
-          'n=${s.analyzedFrames}',
+          'n=${s.analyzedFrames} dg=${s.activeDelegate ?? '-'}',
         );
       }
     }

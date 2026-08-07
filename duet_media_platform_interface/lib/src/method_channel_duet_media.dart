@@ -359,6 +359,7 @@ class MethodChannelDuetMedia extends DuetMediaPlatform {
             analyzedFps: s.analyzedFps,
             stagingCopyUs: s.stagingCopyUs,
             nativeAnalysisUs: s.nativeAnalysisUs,
+            activeDelegate: s.activeDelegate,
           ),
         )
         .toList();
@@ -515,6 +516,7 @@ extension on DuetFrameAnalysisConfig {
         camera: ApiDetectionCamera.values.byName(camera.name),
         allowedClassIds: allowedObjects.map((o) => o.classId).toList(),
         consecutiveHits: consecutiveHits,
+        preferredDelegate: preferredDelegate,
         lowLightThreshold: lowLightThreshold,
       );
 }

@@ -287,10 +287,11 @@ void test_tflite_fallbacks_without_model() {
     // This binary is built WITHOUT GUARD_NEST_TFLITE, so the bridge must
     // fail model loads with a message and return zero detections.
     DetectorContext* ctx = detector_create();
-    CHECK(detector_load_model(ctx, "/nonexistent/model.tflite") == 0);
+    CHECK(detector_load_model(ctx, "/nonexistent/model.tflite", 0) == 0);
+    CHECK(std::string(detector_delegate_name(ctx)) == "none");
     CHECK_MSG(!std::string(detector_last_error(ctx)).empty(),
               "failed load must leave a readable error message");
-    CHECK(detector_load_model(nullptr, "x") == 0);
+    CHECK(detector_load_model(nullptr, "x", 0) == 0);
 
     const auto f = flat_frame(128);
     Detection out[4];
