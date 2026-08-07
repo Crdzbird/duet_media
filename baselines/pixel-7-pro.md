@@ -17,6 +17,16 @@ switch_to_front_ms=2863
 switch_to_back_ms=379
 ```
 
+Re-run after the re-init fix (same setup; single-cam numbers within
+run-to-run noise — switch 2918/439 ms, model 40.6 ms) added the dual
+scenario:
+
+```
+init_dual_ms=13
+dual_model_both_skip1 cam=0 fps=7.5 drop=51.5% copy=62us analyze=102751us n=66
+dual_model_both_skip1 cam=1 fps=8.2 drop=66.2% copy=58us analyze=100182us n=74
+```
+
 ## Readings
 
 - **Inference is the budget: ~42 ms/frame** (XNNPACK CPU). Motion+human
@@ -37,13 +47,16 @@ switch_to_back_ms=379
 
 ## Gaps
 
-- **Dual-mode scenario missing**: re-`initialize` after `dispose()` from
-  the benchmark flow throws
-  `operation_error: Methods marked with @UiThread must be executed on
-  the main thread. Current thread: pool-3-thread-1` — the Android
-  re-init path calls a TextureRegistry (main-thread-only) API on the
-  plugin executor. Found BY this benchmark; tracked as a follow-up.
-  Re-run the dual scenario after the fix.
+- ~~Dual-mode scenario missing~~ — the benchmark-found bug
+  (`SurfaceProducer.release()` on the plugin executor from
+  `disposeCamera`; @UiThread enforced on Android 16) is fixed by routing
+  producer release to the main thread, and the dual row is captured
+  above.
+- **Dual analysis saturates the CPU**: two concurrent XNNPACK inferences
+  cost ~100 ms each (2.4x the single-camera 42 ms — each analyzer spins
+  its own 4-thread pool, so 8 threads contend), yielding 7.5-8.2
+  analyzed fps at 50-66% drops. Strengthens P2 (delegates) and suggests
+  a shared/serialized inference scheduler for dual mode.
 - `start_preview_ms=0` shows the call is async-dispatched; a real
   first-frame-latency metric needs a texture-frame probe.
 - iPhone baseline pending hardware.
