@@ -19,6 +19,8 @@ data class AnalyzerPerfStats(
     val stagingCopyUs: Double,
     /** Worker-thread native analysis (motion+human+model), microseconds (EMA). */
     val nativeAnalysisUs: Double,
+    /** Delegate the detector runs on: nnapi / xnnpack / cpu / none. */
+    val activeDelegate: String,
 )
 
 /**
@@ -112,6 +114,7 @@ class FrameAnalyzer(
     @Volatile private var stagingCopyUsEma = 0.0
     @Volatile private var nativeAnalysisUsEma = 0.0
     @Volatile private var analyzedFpsEma = 0.0
+    @Volatile private var activeDelegate = "none"
     private var lastAnalysisUptimeNs = 0L  // worker-thread only
 
     /** EMA update with a 0.2 blend — stable after ~10 samples. */
@@ -125,6 +128,7 @@ class FrameAnalyzer(
         analyzedFps = analyzedFpsEma,
         stagingCopyUs = stagingCopyUsEma,
         nativeAnalysisUs = nativeAnalysisUsEma,
+        activeDelegate = activeDelegate,
     )
 
     fun configure(config: ApiFrameAnalysisConfig) {
@@ -146,6 +150,14 @@ class FrameAnalyzer(
         lastActionMs = 0L
 
         val modelPath = config.modelPath
+        // Delegate ladder preference (P2.2): auto tries NNAPI -> XNNPACK ->
+        // CPU; a named rung pins it (with CPU as the only fallback).
+        val delegatePref = when (config.preferredDelegate) {
+            "nnapi" -> 1
+            "xnnpack" -> 2
+            "cpu" -> 3
+            else -> 0
+        }
         // All native work (reset, model load) happens on the worker thread:
         // a model load takes hundreds of milliseconds (disk + interpreter
         // build) and would freeze preview callbacks if run on the camera
@@ -157,7 +169,8 @@ class FrameAnalyzer(
             winnerRunLength = 0
             detector.reset()
             modelLoaded = if (modelPath != null) {
-                val loaded = detector.loadModel(modelPath)
+                val loaded = detector.loadModel(modelPath, delegatePref)
+                activeDelegate = detector.delegateName()
                 if (!loaded) {
                     // lastError() is per-context and must be read on the
                     // thread that made the failing call.

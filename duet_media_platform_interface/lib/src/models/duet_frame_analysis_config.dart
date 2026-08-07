@@ -26,6 +26,7 @@ final class DuetFrameAnalysisConfig extends Equatable {
     this.allowedObjects = const {},
     this.consecutiveHits = 1,
     this.lowLightThreshold = 0.15,
+    this.preferredDelegate,
   });
 
   /// Process every Nth frame (default 3 = ~10fps at 30fps capture).
@@ -81,6 +82,13 @@ final class DuetFrameAnalysisConfig extends Equatable {
   /// callers can surface a warning or switch behavior.
   final double lowLightThreshold;
 
+  /// Detector acceleration preference: null tries the platform's auto
+  /// ladder (Android: NNAPI -> XNNPACK -> CPU); 'nnapi', 'xnnpack' or
+  /// 'cpu' pin a rung (CPU remains the fallback when a rung rejects the
+  /// model). The chosen rung is reported by
+  /// `DuetCameraPerfStats.activeDelegate`.
+  final String? preferredDelegate;
+
   @override
   List<Object?> get props => [
         skipFrames,
@@ -96,5 +104,6 @@ final class DuetFrameAnalysisConfig extends Equatable {
         allowedObjects,
         consecutiveHits,
         lowLightThreshold,
+        preferredDelegate,
       ];
 }

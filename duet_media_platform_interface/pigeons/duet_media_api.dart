@@ -322,6 +322,13 @@ class ApiFrameAnalysisConfig {
   /// this suppresses single-frame misclassifications.
   final int? consecutiveHits;
 
+  /// Acceleration preference for the detector: null/'auto' tries the
+  /// platform ladder (Android: NNAPI -> XNNPACK -> CPU), 'nnapi',
+  /// 'xnnpack' or 'cpu' pin a rung (still falling back to CPU when the
+  /// rung rejects the model). The rung actually chosen is reported via
+  /// ApiCameraPerfStats.activeDelegate.
+  final String? preferredDelegate;
+
   /// Average-luminance threshold (0.0–1.0, default 0.15) below which a
   /// frame is reported as low-light. Detection models are unreliable in
   /// the dark; callers can surface a warning or switch behavior.
@@ -434,6 +441,10 @@ class ApiCameraPerfStats {
 
   /// Worker-thread analysis cost — motion + human + model (EMA, µs).
   final double nativeAnalysisUs;
+
+  /// Delegate the detector runs on ('nnapi'/'xnnpack'/'cpu'; 'none' when
+  /// no model is loaded).
+  final String? activeDelegate;
 }
 
 class ApiCaptureEvent {

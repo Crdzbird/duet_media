@@ -132,13 +132,19 @@ static jstring nativeLastError(JNIEnv* env, jclass /*cls*/, jlong handle) {
     return env->NewStringUTF(detector_last_error(asContext(handle)));
 }
 
+static jstring nativeDelegateName(JNIEnv* env, jclass /*cls*/, jlong handle) {
+    return env->NewStringUTF(detector_delegate_name(asContext(handle)));
+}
+
 static jboolean nativeLoadModel(
-    JNIEnv* env, jclass /*cls*/, jlong handle, jstring path
+    JNIEnv* env, jclass /*cls*/, jlong handle, jstring path,
+    jint delegatePreference
 ) {
     if (path == nullptr) return JNI_FALSE;
     const char* p = env->GetStringUTFChars(path, nullptr);
     if (p == nullptr) return JNI_FALSE;  // OOM pending
-    const int32_t ok = detector_load_model(asContext(handle), p);
+    const int32_t ok =
+        detector_load_model(asContext(handle), p, delegatePreference);
     env->ReleaseStringUTFChars(path, p);
     return ok ? JNI_TRUE : JNI_FALSE;
 }
@@ -324,8 +330,13 @@ static const JNINativeMethod gMethods[] = {
     },
     {
         "nLoadModel",
-        "(JLjava/lang/String;)Z",
+        "(JLjava/lang/String;I)Z",
         reinterpret_cast<void*>(nativeLoadModel)
+    },
+    {
+        "nDelegateName",
+        "(J)Ljava/lang/String;",
+        reinterpret_cast<void*>(nativeDelegateName)
     },
     {
         "nDetectObjects",

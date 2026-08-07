@@ -113,7 +113,7 @@ final class FrameAnalyzer {
                 // always returns 0 with "TFLite is not linked on this
                 // platform" — surfaced as model_load_failed, matching the
                 // load-failure contract of the mobile implementations.
-                let loaded = detector_load_model(self.detectorContext, path) != 0
+                let loaded = detector_load_model(self.detectorContext, path, 0) != 0
                 if !loaded {
                     // Per-context message from the C library, read on this
                     // thread immediately after the failing call (the bridge

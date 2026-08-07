@@ -507,6 +507,14 @@ data class ApiFrameAnalysisConfig (
    */
   val consecutiveHits: Long? = null,
   /**
+   * Acceleration preference for the detector: null/'auto' tries the
+   * platform ladder (Android: NNAPI -> XNNPACK -> CPU), 'nnapi',
+   * 'xnnpack' or 'cpu' pin a rung (still falling back to CPU when the
+   * rung rejects the model). The rung actually chosen is reported via
+   * ApiCameraPerfStats.activeDelegate.
+   */
+  val preferredDelegate: String? = null,
+  /**
    * Average-luminance threshold (0.0–1.0, default 0.15) below which a
    * frame is reported as low-light. Detection models are unreliable in
    * the dark; callers can surface a warning or switch behavior.
@@ -528,8 +536,9 @@ data class ApiFrameAnalysisConfig (
       val camera = pigeonVar_list[9] as ApiDetectionCamera?
       val allowedClassIds = pigeonVar_list[10] as List<Long>?
       val consecutiveHits = pigeonVar_list[11] as Long?
-      val lowLightThreshold = pigeonVar_list[12] as Double?
-      return ApiFrameAnalysisConfig(skipFrames, enableHumanDetection, motionThreshold, motionDeadZone, modelPath, detectionThreshold, actions, debounceMs, stream, camera, allowedClassIds, consecutiveHits, lowLightThreshold)
+      val preferredDelegate = pigeonVar_list[12] as String?
+      val lowLightThreshold = pigeonVar_list[13] as Double?
+      return ApiFrameAnalysisConfig(skipFrames, enableHumanDetection, motionThreshold, motionDeadZone, modelPath, detectionThreshold, actions, debounceMs, stream, camera, allowedClassIds, consecutiveHits, preferredDelegate, lowLightThreshold)
     }
   }
   fun toList(): List<Any?> {
@@ -546,6 +555,7 @@ data class ApiFrameAnalysisConfig (
       camera,
       allowedClassIds,
       consecutiveHits,
+      preferredDelegate,
       lowLightThreshold,
     )
   }
@@ -686,7 +696,12 @@ data class ApiCameraPerfStats (
   /** Camera-thread staging copy cost (EMA, µs; 0 on zero-copy platforms). */
   val stagingCopyUs: Double,
   /** Worker-thread analysis cost — motion + human + model (EMA, µs). */
-  val nativeAnalysisUs: Double
+  val nativeAnalysisUs: Double,
+  /**
+   * Delegate the detector runs on ('nnapi'/'xnnpack'/'cpu'; 'none' when
+   * no model is loaded).
+   */
+  val activeDelegate: String? = null
 )
  {
   companion object {
@@ -697,7 +712,8 @@ data class ApiCameraPerfStats (
       val analyzedFps = pigeonVar_list[3] as Double
       val stagingCopyUs = pigeonVar_list[4] as Double
       val nativeAnalysisUs = pigeonVar_list[5] as Double
-      return ApiCameraPerfStats(cameraId, analyzedFrames, droppedFrames, analyzedFps, stagingCopyUs, nativeAnalysisUs)
+      val activeDelegate = pigeonVar_list[6] as String?
+      return ApiCameraPerfStats(cameraId, analyzedFrames, droppedFrames, analyzedFps, stagingCopyUs, nativeAnalysisUs, activeDelegate)
     }
   }
   fun toList(): List<Any?> {
@@ -708,6 +724,7 @@ data class ApiCameraPerfStats (
       analyzedFps,
       stagingCopyUs,
       nativeAnalysisUs,
+      activeDelegate,
     )
   }
 }

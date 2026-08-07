@@ -15,6 +15,7 @@ final class DuetCameraPerfStats extends Equatable {
     required this.analyzedFps,
     required this.stagingCopyUs,
     required this.nativeAnalysisUs,
+    this.activeDelegate,
   });
 
   /// Platform id of the analyzed camera stream.
@@ -39,6 +40,10 @@ final class DuetCameraPerfStats extends Equatable {
   /// microseconds (EMA).
   final double nativeAnalysisUs;
 
+  /// Delegate the detector runs on ('nnapi'/'xnnpack'/'cpu'; 'none' when
+  /// no model is loaded, null when the platform did not report).
+  final String? activeDelegate;
+
   /// Fraction of gated frames that were dropped (0.0–1.0).
   double get droppedRatio {
     final total = analyzedFrames + droppedFrames;
@@ -53,5 +58,6 @@ final class DuetCameraPerfStats extends Equatable {
         analyzedFps,
         stagingCopyUs,
         nativeAnalysisUs,
+        activeDelegate,
       ];
 }

@@ -220,6 +220,7 @@ class DuetMediaPlugin : FlutterPlugin, DuetMediaHostApi {
                 analyzedFps = s.analyzedFps,
                 stagingCopyUs = s.stagingCopyUs,
                 nativeAnalysisUs = s.nativeAnalysisUs,
+                activeDelegate = s.activeDelegate,
             )
         }
         callback(Result.success(stats))

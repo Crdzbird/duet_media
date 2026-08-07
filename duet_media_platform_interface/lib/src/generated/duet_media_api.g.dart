@@ -498,6 +498,7 @@ class ApiFrameAnalysisConfig {
     this.camera,
     this.allowedClassIds,
     this.consecutiveHits,
+    this.preferredDelegate,
     this.lowLightThreshold,
   });
 
@@ -543,6 +544,13 @@ class ApiFrameAnalysisConfig {
   /// this suppresses single-frame misclassifications.
   int? consecutiveHits;
 
+  /// Acceleration preference for the detector: null/'auto' tries the
+  /// platform ladder (Android: NNAPI -> XNNPACK -> CPU), 'nnapi',
+  /// 'xnnpack' or 'cpu' pin a rung (still falling back to CPU when the
+  /// rung rejects the model). The rung actually chosen is reported via
+  /// ApiCameraPerfStats.activeDelegate.
+  String? preferredDelegate;
+
   /// Average-luminance threshold (0.0–1.0, default 0.15) below which a
   /// frame is reported as low-light. Detection models are unreliable in
   /// the dark; callers can surface a warning or switch behavior.
@@ -562,6 +570,7 @@ class ApiFrameAnalysisConfig {
       camera,
       allowedClassIds,
       consecutiveHits,
+      preferredDelegate,
       lowLightThreshold,
     ];
   }
@@ -581,7 +590,8 @@ class ApiFrameAnalysisConfig {
       camera: result[9] as ApiDetectionCamera?,
       allowedClassIds: (result[10] as List<Object?>?)?.cast<int>(),
       consecutiveHits: result[11] as int?,
-      lowLightThreshold: result[12] as double?,
+      preferredDelegate: result[12] as String?,
+      lowLightThreshold: result[13] as double?,
     );
   }
 }
@@ -740,6 +750,7 @@ class ApiCameraPerfStats {
     required this.analyzedFps,
     required this.stagingCopyUs,
     required this.nativeAnalysisUs,
+    this.activeDelegate,
   });
 
   String cameraId;
@@ -760,6 +771,10 @@ class ApiCameraPerfStats {
   /// Worker-thread analysis cost — motion + human + model (EMA, µs).
   double nativeAnalysisUs;
 
+  /// Delegate the detector runs on ('nnapi'/'xnnpack'/'cpu'; 'none' when
+  /// no model is loaded).
+  String? activeDelegate;
+
   Object encode() {
     return <Object?>[
       cameraId,
@@ -768,6 +783,7 @@ class ApiCameraPerfStats {
       analyzedFps,
       stagingCopyUs,
       nativeAnalysisUs,
+      activeDelegate,
     ];
   }
 
@@ -780,6 +796,7 @@ class ApiCameraPerfStats {
       analyzedFps: result[3]! as double,
       stagingCopyUs: result[4]! as double,
       nativeAnalysisUs: result[5]! as double,
+      activeDelegate: result[6] as String?,
     );
   }
 }

@@ -152,9 +152,21 @@ typedef struct {
 /// Loads a TFLite object-detection model into `ctx` from `model_path`.
 /// Returns 1 on success, 0 on failure (including when TFLite is not linked on
 /// this platform).
+/// `delegate_preference` picks the acceleration rung: 0 = auto ladder
+/// (Android: NNAPI -> XNNPACK -> CPU; other platforms: XNNPACK -> CPU),
+/// 1 = NNAPI only-then-CPU, 2 = XNNPACK only-then-CPU, 3 = plain CPU.
+/// The rung actually chosen is readable via detector_delegate_name().
 FFI_PLUGIN_EXPORT int32_t detector_load_model(
     DetectorContext* ctx,
-    const char* model_path
+    const char* model_path,
+    int32_t delegate_preference
+);
+
+/// Name of the delegate the loaded model runs on: "nnapi", "xnnpack" or
+/// "cpu"; "none" when no model is loaded (or TFLite is not linked).
+/// Same buffer/threading contract as detector_last_error().
+FFI_PLUGIN_EXPORT const char* detector_delegate_name(
+    const DetectorContext* ctx
 );
 
 /// Runs object detection on a Y-plane (expanded to RGB and resized to the

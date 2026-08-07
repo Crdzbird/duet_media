@@ -23,6 +23,16 @@
 #include <dlfcn.h>
 #define GN_XNNPACK_HEADER 0
 #endif
+#if defined(__ANDROID__) && defined(__has_include) && \
+    __has_include("tensorflow/lite/delegates/nnapi/nnapi_delegate_c_api.h")
+#include "tensorflow/lite/delegates/nnapi/nnapi_delegate_c_api.h"
+#define GN_NNAPI_HEADER 1
+#else
+#define GN_NNAPI_HEADER 0
+#endif
+#endif
+#ifndef GN_NNAPI_HEADER
+#define GN_NNAPI_HEADER 0
 #endif
 
 #include <algorithm>
@@ -63,6 +73,8 @@ struct TfState {
     // via dlsym at load time. The delegate must outlive the interpreter.
     TfLiteDelegate* xnnpack = nullptr;
     void (*xnnpack_delete)(TfLiteDelegate*) = nullptr;
+    // Which ladder rung the interpreter actually runs on.
+    const char* delegate_name = "cpu";
     // Tap tables are cached across frames (see resample.h): camera
     // dimensions are fixed for a session, so rebuilding ~1.3k entries of
     // float math per frame is pure waste.
@@ -190,7 +202,8 @@ int32_t run_and_parse(
 
 }  // namespace
 
-bool object_detector_load(DetectorContext* ctx, const char* model_path) {
+bool object_detector_load(DetectorContext* ctx, const char* model_path,
+                          int32_t delegate_preference) {
     if (ctx == nullptr || model_path == nullptr) return false;
     object_detector_free(ctx);
     ctx->last_error[0] = '\0';
@@ -229,63 +242,98 @@ bool object_detector_load(DetectorContext* ctx, const char* model_path) {
     st->options = TfLiteInterpreterOptionsCreate();
     TfLiteInterpreterOptionsSetNumThreads(st->options, num_threads);
 
-    // XNNPACK delegate. Where the typed header is available (iOS pod >= 2.x;
-    // any vendored copy of xnnpack_delegate.h) it is used directly with
-    // explicit options. Otherwise (Android: the vendored headers ship no
-    // xnnpack_delegate.h even though libtensorflowlite_jni.so exports the
-    // symbols) the entry points are resolved at runtime with dlsym and the
-    // delegate is created with nullptr options, which the API documents as
-    // "use defaults" — TfLiteXNNPackDelegateOptionsDefault() cannot be called
-    // through dlsym because it returns a struct by value whose size varies
-    // across TFLite versions. Failure at any step degrades gracefully to the
-    // plain CPU interpreter.
+    // Delegate ladder (roadmap P2.2). Preference: 0 = auto (NNAPI ->
+    // XNNPACK -> CPU on Android; XNNPACK -> CPU elsewhere), 1 = NNAPI,
+    // 2 = XNNPACK, 3 = CPU. Each rung is tried by creating the interpreter
+    // with that delegate attached; failure falls through to the next rung,
+    // never to a load error — acceleration is an optimization, not a
+    // requirement. The chosen rung is exposed via
+    // detector_delegate_name().
+    struct Rung {
+        TfLiteDelegate* d;
+        void (*del)(TfLiteDelegate*);
+        const char* name;
+    };
+    auto make_nnapi = [&]() -> Rung {
+#if GN_NNAPI_HEADER
+        TfLiteNnapiDelegateOptions no = TfLiteNnapiDelegateOptionsDefault();
+        no.allow_fp16 = 1;
+        TfLiteDelegate* d = TfLiteNnapiDelegateCreate(&no);
+        return {d, &TfLiteNnapiDelegateDelete, "nnapi"};
+#else
+        return {nullptr, nullptr, "nnapi"};
+#endif
+    };
+    auto make_xnnpack = [&]() -> Rung {
 #if GN_XNNPACK_HEADER
-    {
         TfLiteXNNPackDelegateOptions xo = TfLiteXNNPackDelegateOptionsDefault();
         xo.num_threads = num_threads;
-        // The models on this path are uint8-quantized; make sure quantized
-        // inference is delegated even if the defaults omit it.
         xo.flags |= TFLITE_XNNPACK_DELEGATE_FLAG_QS8 |
                     TFLITE_XNNPACK_DELEGATE_FLAG_QU8;
-        st->xnnpack = TfLiteXNNPackDelegateCreate(&xo);
-        st->xnnpack_delete = &TfLiteXNNPackDelegateDelete;
-    }
+        return {TfLiteXNNPackDelegateCreate(&xo),
+                &TfLiteXNNPackDelegateDelete, "xnnpack"};
 #else
-    {
         using XnnCreateFn = TfLiteDelegate* (*)(const void*);
         using XnnDeleteFn = void (*)(TfLiteDelegate*);
         auto create_fn = reinterpret_cast<XnnCreateFn>(
             dlsym(RTLD_DEFAULT, "TfLiteXNNPackDelegateCreate"));
         auto delete_fn = reinterpret_cast<XnnDeleteFn>(
             dlsym(RTLD_DEFAULT, "TfLiteXNNPackDelegateDelete"));
-        if (create_fn != nullptr && delete_fn != nullptr) {
-            st->xnnpack = create_fn(nullptr);
-            st->xnnpack_delete = delete_fn;
+        if (create_fn == nullptr || delete_fn == nullptr) {
+            return {nullptr, nullptr, "xnnpack"};
+        }
+        return {create_fn(nullptr), delete_fn, "xnnpack"};
+#endif
+    };
+
+    const int32_t pref = delegate_preference;
+    Rung rungs[2] = {{nullptr, nullptr, nullptr}, {nullptr, nullptr, nullptr}};
+    int32_t n_rungs = 0;
+    if (pref == 0 || pref == 1) rungs[n_rungs++] = make_nnapi();
+    if (pref == 0 || pref == 2) rungs[n_rungs++] = make_xnnpack();
+
+    st->delegate_name = "cpu";
+    for (int32_t i = 0; i < n_rungs && st->interpreter == nullptr; ++i) {
+        if (rungs[i].d == nullptr) continue;
+        TfLiteInterpreterOptionsAddDelegate(st->options, rungs[i].d);
+        st->interpreter = TfLiteInterpreterCreate(st->model, st->options);
+        if (st->interpreter != nullptr &&
+            TfLiteInterpreterAllocateTensors(st->interpreter) != kTfLiteOk) {
+            TfLiteInterpreterDelete(st->interpreter);
+            st->interpreter = nullptr;
+        }
+        if (st->interpreter != nullptr) {
+            st->xnnpack = rungs[i].d;
+            st->xnnpack_delete = rungs[i].del;
+            st->delegate_name = rungs[i].name;
+        } else {
+            // Rejected: drop this rung's delegate and rebuild clean
+            // options for the next attempt.
+            if (rungs[i].del) rungs[i].del(rungs[i].d);
+            rungs[i].d = nullptr;
+            TfLiteInterpreterOptionsDelete(st->options);
+            st->options = TfLiteInterpreterOptionsCreate();
+            TfLiteInterpreterOptionsSetNumThreads(st->options, num_threads);
         }
     }
-#endif
-    if (st->xnnpack != nullptr) {
-        TfLiteInterpreterOptionsAddDelegate(st->options, st->xnnpack);
-    }
-
-    st->interpreter = TfLiteInterpreterCreate(st->model, st->options);
-    if (st->interpreter == nullptr && st->xnnpack != nullptr) {
-        // The delegate rejected the graph outright; retry on plain CPU.
-        st->xnnpack_delete(st->xnnpack);
-        st->xnnpack = nullptr;
-        st->xnnpack_delete = nullptr;
-        TfLiteInterpreterOptionsDelete(st->options);
-        st->options = TfLiteInterpreterOptionsCreate();
-        TfLiteInterpreterOptionsSetNumThreads(st->options, num_threads);
-        st->interpreter = TfLiteInterpreterCreate(st->model, st->options);
+    // Release any rung that was created but never attempted/kept.
+    for (int32_t i = 0; i < n_rungs; ++i) {
+        if (rungs[i].d != nullptr && rungs[i].d != st->xnnpack &&
+            rungs[i].del != nullptr) {
+            rungs[i].del(rungs[i].d);
+        }
     }
     if (st->interpreter == nullptr) {
-        set_error(ctx, "TfLiteInterpreterCreate failed");
-        destroy(st);
-        return false;
+        st->interpreter = TfLiteInterpreterCreate(st->model, st->options);
+        if (st->interpreter != nullptr &&
+            TfLiteInterpreterAllocateTensors(st->interpreter) != kTfLiteOk) {
+            TfLiteInterpreterDelete(st->interpreter);
+            st->interpreter = nullptr;
+        }
     }
-    if (TfLiteInterpreterAllocateTensors(st->interpreter) != kTfLiteOk) {
-        set_error(ctx, "TfLiteInterpreterAllocateTensors failed");
+    if (st->interpreter == nullptr) {
+        set_error(ctx, "TfLiteInterpreterCreate/AllocateTensors failed on "
+                       "every delegate rung");
         destroy(st);
         return false;
     }
@@ -368,6 +416,11 @@ bool object_detector_load(DetectorContext* ctx, const char* model_path) {
 
     ctx->object_detector = st;
     return true;
+}
+
+const char* object_detector_delegate_name(const DetectorContext* ctx) {
+    if (ctx == nullptr || ctx->object_detector == nullptr) return "none";
+    return static_cast<const TfState*>(ctx->object_detector)->delegate_name;
 }
 
 void object_detector_free(DetectorContext* ctx) {
