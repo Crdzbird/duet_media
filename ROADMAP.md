@@ -31,7 +31,7 @@ for every item below and for regression-guarding releases.
 | P0.1 ✅ (platform-side; C++ ATrace still open) | Native stage timers | Cheap `ATrace`/`os_signpost` sections + a rolling per-stage µs accumulator in the C++ core (resample, invoke, motion) and the platform frame paths (plane copy, JPEG encode, writer append). Zero overhead when disabled. | S |
 | P0.2 ✅ (`getPerfStats` pull API) | Perf event surface | Opt-in `DuetPerfStats` stream (or field on `DuetAnalysisResult`): analyzed-fps, dropped-frame ratio from the latest-wins gates, per-stage timings, thermal status. Lets the example (and users) see cost live; lets us A/B changes on device without a debugger. | M |
 | P0.3 ✅ (overlay + scripted flask-button runner) | On-device benchmark mode | Example-app screen that runs scripted scenarios (preview-only / analysis / streaming / recording / dual, N seconds each) and dumps a comparable report. This is how every claim below gets accepted or rejected. | M |
-| P0.4 ◐ (Pixel single-cam captured — baselines/pixel-7-pro.md; dual blocked by a re-init bug, iPhone pending) | Baseline capture | Run P0.3 on the Pixel 7 Pro (and an iPhone when available); commit the numbers. All later work quotes deltas against this file. | S |
+| P0.4 ✅ Pixel (single+dual — baselines/pixel-7-pro.md; iPhone pending) | Baseline capture | Run P0.3 on the Pixel 7 Pro (and an iPhone when available); commit the numbers. All later work quotes deltas against this file. | S |
 
 **Success gate for the whole roadmap:** no perf PR merges without a
 before/after from P0.3.
