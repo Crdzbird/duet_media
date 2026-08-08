@@ -73,3 +73,18 @@ jobs:
           channel: stable
       - run: flutter pub get
       - run: flutter build ios --debug --no-codesign
+
+  # Real-device smoke (roadmap F4.5): init -> preview -> photo ->
+  # record (+thumbnail, gallery save) -> switch -> dispose, via
+  # tools/hardware_smoke.sh. This repo's history shows JNI
+  # registration, session-config and encoder bugs that ONLY hardware
+  # catches. Requires a self-hosted runner labeled `android-device`
+  # with a USB-attached, unlocked device; flip the `if` once one is
+  # registered. (Cloud alternative: run the same integration test on
+  # Firebase Test Lab — see comments in tools/hardware_smoke.sh.)
+  hardware_smoke:
+    if: false # enable once a self-hosted device runner exists
+    runs-on: [self-hosted, android-device]
+    steps:
+      - uses: actions/checkout@v4
+      - run: ./tools/hardware_smoke.sh

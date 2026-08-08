@@ -139,9 +139,12 @@ control-refresh machinery and capability plumbing:
 - **F3.3 ✅ HEVC + bitrate/codec config** — `startRecording(codec: hevc)`
   (Android MediaRecorder HEVC on API 24+ with H.264 fallback below; iOS
   writer codec flag). Bitrate was already exposed. | S–M
-- **F3.4 Gallery/MediaStore save + EXIF** — optional save-to-gallery
-  (scoped storage / PHPhotoLibrary) and GPS/orientation EXIF enrichment;
-  today files land in app dirs only and apps re-implement this. | M
+- **F3.4 ✅ Gallery/MediaStore save + EXIF** — `saveToGallery(path,
+  album:, latitude:, longitude:)`: Android scoped MediaStore
+  (IS_PENDING pattern; EXIF GPS into JPEGs), iOS PHPhotoLibrary
+  add-only (PhotoKit location covers videos too), macOS unsupported.
+  Device-verified via the hardware smoke (content:// URI asserted on
+  the Pixel). | M
 - **F3.5 ✅ Video thumbnails** — `VideoFileReady.thumbnailPath` carries a
   JPEG poster frame (`<video>.thumb.jpg`; MediaMetadataRetriever /
   AVAssetImageGenerator, null on failure). | S
@@ -167,9 +170,11 @@ control-refresh machinery and capability plumbing:
   constraints + pubspec_overrides.yaml monorepo wiring, pana 150/160
   (94% — homepage check pends on the repo going public), dry-runs
   clean, PUBLISHING.md with order + per-release checklist. | S
-- **F4.5 Hardware CI smoke** — Firebase Test Lab (or local `flutter
-  drive` on the Pixel) running init→preview→switch→photo→record on real
-  hardware per PR — this session proved how much only hardware catches. | M
+- **F4.5 ✅ Hardware CI smoke** — integration_test lifecycle smoke
+  (init→preview→photo→record+thumbnail+gallery→switch→dispose, no
+  capture errors) + tools/hardware_smoke.sh (grant-loop survives the
+  tooling's permission-dropping reinstall) + a disabled-until-registered
+  self-hosted CI job; PASSING on the Pixel over Wi-Fi adb. | M
 
 ---
 
