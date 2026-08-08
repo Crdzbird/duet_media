@@ -260,6 +260,12 @@ class DuetCameraController extends ValueNotifier<DuetCameraValue> {
 
   void _listen() {
     if (_subscriptions.isNotEmpty) return;
+    // Seed from the platform's cached rotation: the one-shot startup
+    // event may have fired before this controller subscribed.
+    final cachedRotation = media.deviceRotation;
+    if (cachedRotation != null) {
+      _update((v) => v.copyWith(deviceRotationDegrees: cachedRotation));
+    }
     _subscriptions
       ..add(
         media.stateStream.listen(
