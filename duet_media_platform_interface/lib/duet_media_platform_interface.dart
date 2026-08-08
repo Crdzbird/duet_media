@@ -35,10 +35,6 @@ abstract class DuetMediaPlatform extends PlatformInterface {
     _instance = instance;
   }
 
-  /// Return the current platform name.
-  @Deprecated('Use queryDeviceCapabilities instead')
-  Future<String?> getPlatformName();
-
   /// Queries the device for camera capabilities including dual-camera
   /// support and available resolutions.
   Future<DuetDeviceCapabilities> queryDeviceCapabilities();

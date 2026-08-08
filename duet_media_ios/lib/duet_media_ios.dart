@@ -7,12 +7,12 @@ import 'package:duet_media_platform_interface/duet_media_platform_interface.dart
 class DuetMediaIOS extends MethodChannelDuetMedia {
   /// Creates a [DuetMediaIOS].
   DuetMediaIOS()
-      : super(
-          hostApi: DuetMediaHostApi(
-            messageChannelSuffix: 'ios',
-          ),
+    : super(
+        hostApi: DuetMediaHostApi(
           messageChannelSuffix: 'ios',
-        );
+        ),
+        messageChannelSuffix: 'ios',
+      );
 
   /// Registers this class as the default instance of [DuetMediaPlatform].
   static void registerWith() {

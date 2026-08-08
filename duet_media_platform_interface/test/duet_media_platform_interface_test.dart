@@ -4,11 +4,6 @@ import 'package:duet_media_platform_interface/duet_media_platform_interface.dart
 import 'package:flutter_test/flutter_test.dart';
 
 class DuetMediaMock extends DuetMediaPlatform {
-  static const mockPlatformName = 'Mock';
-
-  @override
-  Future<String?> getPlatformName() async => mockPlatformName;
-
   @override
   Stream<DuetCaptureEvent> get captureEventStream => const Stream.empty();
 
@@ -20,8 +15,7 @@ class DuetMediaMock extends DuetMediaPlatform {
     required DuetCameraMode mode,
     DuetResolutionConfig? primaryResolution,
     DuetResolutionConfig? secondaryResolution,
-  }) async =>
-      const DuetTextureIds(primary: 1);
+  }) async => const DuetTextureIds(primary: 1);
 
   @override
   Future<void> pauseRecording() async {}
@@ -72,8 +66,7 @@ class DuetMediaMock extends DuetMediaPlatform {
     String? cameraId,
     int? jpegQuality,
     DuetFlashMode flash = DuetFlashMode.off,
-  }) async =>
-      '/mock/photo.jpg';
+  }) async => '/mock/photo.jpg';
 
   @override
   Future<void> startFrameAnalysis([
@@ -126,20 +119,9 @@ void main() {
       DuetMediaPlatform.instance = duetMediaPlatform;
     });
 
-    group('getPlatformName', () {
-      test('returns correct name', () async {
-        expect(
-          // ignore: deprecated_member_use_from_same_package, intentionally testing deprecated API
-          await DuetMediaPlatform.instance.getPlatformName(),
-          equals(DuetMediaMock.mockPlatformName),
-        );
-      });
-    });
-
     group('queryDeviceCapabilities', () {
       test('returns capabilities', () async {
-        final caps =
-            await DuetMediaPlatform.instance.queryDeviceCapabilities();
+        final caps = await DuetMediaPlatform.instance.queryDeviceCapabilities();
         expect(caps.supportsDualCamera, isFalse);
         expect(caps.cameras, isEmpty);
       });

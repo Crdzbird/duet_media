@@ -60,8 +60,7 @@ final class DuetTextureIds extends Equatable {
   /// The display aspect ratio of the secondary camera, accounting for
   /// sensor orientation.
   double get secondaryAspectRatio {
-    final swapped =
-        secondaryOrientation == 90 || secondaryOrientation == 270;
+    final swapped = secondaryOrientation == 90 || secondaryOrientation == 270;
     final w = swapped ? secondaryHeight : secondaryWidth;
     final h = swapped ? secondaryWidth : secondaryHeight;
     return h > 0 ? w / h : 16 / 9;
@@ -69,13 +68,13 @@ final class DuetTextureIds extends Equatable {
 
   @override
   List<Object?> get props => [
-        primary,
-        secondary,
-        primaryOrientation,
-        secondaryOrientation,
-        primaryWidth,
-        primaryHeight,
-        secondaryWidth,
-        secondaryHeight,
-      ];
+    primary,
+    secondary,
+    primaryOrientation,
+    secondaryOrientation,
+    primaryWidth,
+    primaryHeight,
+    secondaryWidth,
+    secondaryHeight,
+  ];
 }

@@ -157,8 +157,7 @@ class _DetectionBoxPainter extends CustomPainter {
       );
 
       if (!showLabels) continue;
-      final label =
-          '${box.object.label} ${(box.score * 100).round()}%';
+      final label = '${box.object.label} ${(box.score * 100).round()}%';
       final text = TextPainter(
         text: TextSpan(
           text: label,
@@ -171,8 +170,10 @@ class _DetectionBoxPainter extends CustomPainter {
         textDirection: TextDirection.ltr,
       )..layout();
       const pad = 4.0;
-      final chipTop = (rect.top - text.height - 2 * pad)
-          .clamp(0.0, size.height - text.height - 2 * pad);
+      final chipTop = (rect.top - text.height - 2 * pad).clamp(
+        0.0,
+        size.height - text.height - 2 * pad,
+      );
       final chip = Rect.fromLTWH(
         rect.left.clamp(0.0, size.width - text.width - 2 * pad),
         chipTop,

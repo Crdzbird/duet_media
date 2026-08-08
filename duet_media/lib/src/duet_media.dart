@@ -26,7 +26,7 @@ class DuetMedia {
   ///
   /// Optionally inject a [platform] for testing.
   DuetMedia({DuetMediaPlatform? platform})
-      : _platform = platform ?? DuetMediaPlatform.instance;
+    : _platform = platform ?? DuetMediaPlatform.instance;
 
   final DuetMediaPlatform _platform;
 
@@ -78,12 +78,11 @@ class DuetMedia {
     required DuetCameraMode mode,
     DuetResolutionConfig? primaryResolution,
     DuetResolutionConfig? secondaryResolution,
-  }) =>
-      _platform.initialize(
-        mode: mode,
-        primaryResolution: primaryResolution,
-        secondaryResolution: secondaryResolution,
-      );
+  }) => _platform.initialize(
+    mode: mode,
+    primaryResolution: primaryResolution,
+    secondaryResolution: secondaryResolution,
+  );
 
   /// Starts the camera preview.
   Future<void> startPreview() => _platform.startPreview();
@@ -107,8 +106,7 @@ class DuetMedia {
   /// no frame analysis runs): analyzed/dropped frame counters, analyzed
   /// fps, and per-stage costs. Poll at ~1 Hz for a perf overlay or
   /// benchmarking — the counters are lock-free and always on.
-  Future<List<DuetCameraPerfStats>> getPerfStats() =>
-      _platform.getPerfStats();
+  Future<List<DuetCameraPerfStats>> getPerfStats() => _platform.getPerfStats();
 
   /// Starts recording video to file(s).
   ///
@@ -134,17 +132,16 @@ class DuetMedia {
     DuetRecordingEngine engine = DuetRecordingEngine.mediaRecorder,
     double? timelapseSpeed,
     DuetCompositeConfig? composite,
-  }) =>
-      _platform.startRecording(
-        outputDirectory: outputDirectory,
-        videoBitrate: videoBitrate,
-        maxDuration: maxDuration,
-        audioEnabled: audioEnabled,
-        codec: codec,
-        engine: engine,
-        timelapseSpeed: timelapseSpeed,
-        composite: composite,
-      );
+  }) => _platform.startRecording(
+    outputDirectory: outputDirectory,
+    videoBitrate: videoBitrate,
+    maxDuration: maxDuration,
+    audioEnabled: audioEnabled,
+    codec: codec,
+    engine: engine,
+    timelapseSpeed: timelapseSpeed,
+    composite: composite,
+  );
 
   /// Pauses the current recording.
   Future<void> pauseRecording() => _platform.pauseRecording();
@@ -170,12 +167,11 @@ class DuetMedia {
     String? cameraId,
     int? jpegQuality,
     DuetFlashMode flash = DuetFlashMode.off,
-  }) =>
-      _platform.takePicture(
-        cameraId: cameraId,
-        jpegQuality: jpegQuality,
-        flash: flash,
-      );
+  }) => _platform.takePicture(
+    cameraId: cameraId,
+    jpegQuality: jpegQuality,
+    flash: flash,
+  );
 
   /// Starts automatic photo capture with the given [config].
   ///
@@ -209,8 +205,7 @@ class DuetMedia {
   /// (null records until stopped manually).
   Future<void> startFrameAnalysis([
     DuetFrameAnalysisConfig config = const DuetFrameAnalysisConfig(),
-  ]) =>
-      _platform.startFrameAnalysis(config);
+  ]) => _platform.startFrameAnalysis(config);
 
   /// Stops native-side frame analysis.
   Future<void> stopFrameAnalysis() => _platform.stopFrameAnalysis();
@@ -233,8 +228,7 @@ class DuetMedia {
       _platform.setDetectionModel(modelPath);
 
   /// Stream of motion/human detection results from native analysis.
-  Stream<DuetAnalysisResult> get analysisStream =>
-      _platform.analysisStream;
+  Stream<DuetAnalysisResult> get analysisStream => _platform.analysisStream;
 
   /// Starts streaming JPEG frames to [streamFrameStream], independent of
   /// detection.
@@ -246,8 +240,7 @@ class DuetMedia {
   /// post-detection window instead.)
   Future<void> startStreaming([
     DuetStreamConfig config = const DuetStreamConfig(),
-  ]) =>
-      _platform.startStreaming(config);
+  ]) => _platform.startStreaming(config);
 
   /// Stops frame streaming (manual or detection-triggered).
   Future<void> stopStreaming() => _platform.stopStreaming();
@@ -306,8 +299,7 @@ class DuetMedia {
 
   /// Stream of JPEG camera frames emitted while streaming is active —
   /// ready for `Image.memory` display or upload to a backend.
-  Stream<DuetStreamFrame> get streamFrameStream =>
-      _platform.streamFrameStream;
+  Stream<DuetStreamFrame> get streamFrameStream => _platform.streamFrameStream;
 
   /// Stream of display-rotation changes in degrees (0/90/180/270), emitted
   /// on device rotation and once at startup. Combine with each camera's

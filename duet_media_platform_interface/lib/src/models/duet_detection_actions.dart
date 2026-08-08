@@ -67,15 +67,15 @@ final class DuetDetectionActions extends Equatable {
 
   @override
   List<Object?> get props => [
-        takePhoto,
-        startRecording,
-        startStreaming,
-        photoOutputDirectory,
-        videoOutputDirectory,
-        recordingDuration,
-        photoJpegQuality,
-        photoInterval,
-        maxRecordingDuration,
-        videoBitrate,
-      ];
+    takePhoto,
+    startRecording,
+    startStreaming,
+    photoOutputDirectory,
+    videoOutputDirectory,
+    recordingDuration,
+    photoJpegQuality,
+    photoInterval,
+    maxRecordingDuration,
+    videoBitrate,
+  ];
 }

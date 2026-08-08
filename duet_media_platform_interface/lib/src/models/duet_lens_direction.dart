@@ -7,5 +7,5 @@ enum DuetLensDirection {
   back,
 
   /// Lens is attached externally (e.g. USB camera).
-  external_;
+  external_,
 }

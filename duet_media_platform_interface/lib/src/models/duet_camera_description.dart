@@ -54,14 +54,14 @@ final class DuetCameraDescription extends Equatable {
 
   @override
   List<Object?> get props => [
-        id,
-        lensDirection,
-        sensorOrientation,
-        minZoom,
-        maxZoom,
-        minExposureOffset,
-        maxExposureOffset,
-        exposureOffsetStep,
-        hasFlash,
-      ];
+    id,
+    lensDirection,
+    sensorOrientation,
+    minZoom,
+    maxZoom,
+    minExposureOffset,
+    maxExposureOffset,
+    exposureOffsetStep,
+    hasFlash,
+  ];
 }

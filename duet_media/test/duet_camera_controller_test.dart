@@ -50,10 +50,10 @@ void main() {
     rotations = StreamController<int>.broadcast();
 
     when(() => platform.stateStream).thenAnswer((_) => states.stream);
-    when(() => platform.captureEventStream)
-        .thenAnswer((_) => events.stream);
-    when(() => platform.deviceRotationStream)
-        .thenAnswer((_) => rotations.stream);
+    when(() => platform.captureEventStream).thenAnswer((_) => events.stream);
+    when(
+      () => platform.deviceRotationStream,
+    ).thenAnswer((_) => rotations.stream);
     when(platform.queryDeviceCapabilities).thenAnswer((_) async => caps);
     when(() => platform.state).thenReturn(const DuetInitialized());
     when(
@@ -75,12 +75,11 @@ void main() {
   });
 
   Future<void> init() => controller.initialize(
-        mode: const SingleCameraMode(cameraId: 'back0'),
-      );
+    mode: const SingleCameraMode(cameraId: 'back0'),
+  );
 
   group('initialize', () {
-    test('populates capabilities, texture ids and the active camera',
-        () async {
+    test('populates capabilities, texture ids and the active camera', () async {
       await init();
       final value = controller.value;
       expect(value.isInitialized, isTrue);
@@ -107,27 +106,29 @@ void main() {
   });
 
   group('native state mirroring', () {
-    test('recording flags derive from the state stream, not commands',
-        () async {
-      await init();
+    test(
+      'recording flags derive from the state stream, not commands',
+      () async {
+        await init();
 
-      states.add(const DuetRecording());
-      await pumpEventQueue();
-      expect(controller.value.isRecording, isTrue);
-      expect(controller.value.isPaused, isFalse);
-      expect(controller.value.isPreviewing, isTrue);
+        states.add(const DuetRecording());
+        await pumpEventQueue();
+        expect(controller.value.isRecording, isTrue);
+        expect(controller.value.isPaused, isFalse);
+        expect(controller.value.isPreviewing, isTrue);
 
-      states.add(const DuetPaused());
-      await pumpEventQueue();
-      expect(controller.value.isPaused, isTrue);
-      expect(controller.value.isRecording, isTrue);
+        states.add(const DuetPaused());
+        await pumpEventQueue();
+        expect(controller.value.isPaused, isTrue);
+        expect(controller.value.isRecording, isTrue);
 
-      // An auto-stop the app never commanded still lands.
-      states.add(const DuetPreviewing());
-      await pumpEventQueue();
-      expect(controller.value.isRecording, isFalse);
-      expect(controller.value.isPreviewing, isTrue);
-    });
+        // An auto-stop the app never commanded still lands.
+        states.add(const DuetPreviewing());
+        await pumpEventQueue();
+        expect(controller.value.isRecording, isFalse);
+        expect(controller.value.isPreviewing, isTrue);
+      },
+    );
 
     test('capture events populate error/info/photo/video fields', () async {
       await init();
@@ -219,8 +220,7 @@ void main() {
     });
 
     test('analysis and streaming flags follow their commands', () async {
-      when(() => platform.startFrameAnalysis(any()))
-          .thenAnswer((_) async {});
+      when(() => platform.startFrameAnalysis(any())).thenAnswer((_) async {});
       when(platform.stopFrameAnalysis).thenAnswer((_) async {});
       when(() => platform.startStreaming(any())).thenAnswer((_) async {});
       when(platform.stopStreaming).thenAnswer((_) async {});
@@ -239,8 +239,7 @@ void main() {
 
     test('switchCamera retargets and drops lens-specific flags', () async {
       when(() => platform.switchCamera(any())).thenAnswer((_) async {});
-      when(() => platform.startFrameAnalysis(any()))
-          .thenAnswer((_) async {});
+      when(() => platform.startFrameAnalysis(any())).thenAnswer((_) async {});
 
       await init();
       await controller.startFrameAnalysis();

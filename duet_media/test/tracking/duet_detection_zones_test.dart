@@ -11,21 +11,19 @@ DuetDetectionBox box(
   double y, {
   double size = 0.2,
   DuetDetectedObject object = DuetDetectedObject.person,
-}) =>
-    DuetDetectionBox(
-      object: object,
-      score: 0.9,
-      xmin: x,
-      ymin: y,
-      xmax: x + size,
-      ymax: y + size,
-    );
+}) => DuetDetectionBox(
+  object: object,
+  score: 0.9,
+  xmin: x,
+  ymin: y,
+  xmax: x + size,
+  ymax: y + size,
+);
 
 DuetTrackedFrame frame(
   List<DuetTrackedDetection> tracked, {
   List<DuetTrackEvent> events = const [],
-}) =>
-    DuetTrackedFrame(tracked: tracked, events: events);
+}) => DuetTrackedFrame(tracked: tracked, events: events);
 
 DuetTrackedDetection td(int id, DuetDetectionBox b) =>
     DuetTrackedDetection(box: b, trackId: id);
@@ -157,8 +155,7 @@ void main() {
         ),
       ]);
 
-      final frames =
-          await monitor.bind(tracker.bind(source)).toList();
+      final frames = await monitor.bind(tracker.bind(source)).toList();
       expect(frames.first.events, isEmpty);
       expect(
         frames.last.events.whereType<DuetZoneEntered>().single.trackId,

@@ -58,13 +58,13 @@ final class DuetCameraPerfStats extends Equatable {
 
   @override
   List<Object?> get props => [
-        cameraId,
-        analyzedFrames,
-        droppedFrames,
-        analyzedFps,
-        stagingCopyUs,
-        nativeAnalysisUs,
-        activeDelegate,
-        effectiveSkipFrames,
-      ];
+    cameraId,
+    analyzedFrames,
+    droppedFrames,
+    analyzedFps,
+    stagingCopyUs,
+    nativeAnalysisUs,
+    activeDelegate,
+    effectiveSkipFrames,
+  ];
 }

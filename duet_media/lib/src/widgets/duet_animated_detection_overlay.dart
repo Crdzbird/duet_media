@@ -155,19 +155,20 @@ class DuetAnimatedDetectionOverlayState
       iouThreshold: widget.iouThreshold,
       maxMisses: widget.maxMisses,
     );
-    _controller = AnimationController(
-      vsync: this,
-      duration: widget.animationDuration,
-    )
-      ..addListener(() => setState(() {}))
-      ..addStatusListener((status) {
-        if (status == AnimationStatus.completed) {
-          // Exited tracks have fully faded: drop them.
-          setState(
-            () => _anims.removeWhere((_, a) => a.exiting),
-          );
-        }
-      });
+    _controller =
+        AnimationController(
+            vsync: this,
+            duration: widget.animationDuration,
+          )
+          ..addListener(() => setState(() {}))
+          ..addStatusListener((status) {
+            if (status == AnimationStatus.completed) {
+              // Exited tracks have fully faded: drop them.
+              setState(
+                () => _anims.removeWhere((_, a) => a.exiting),
+              );
+            }
+          });
     _subscription = widget.results
         .where((r) => r.detections != null)
         .listen((r) => _applyFrame(_tracker.update(r.detections!)));
@@ -223,8 +224,9 @@ class DuetAnimatedDetectionOverlayState
     // this run when only exits changed; movement dominates otherwise.
     final onlyExits =
         frame.tracked.isEmpty && _anims.values.any((a) => a.exiting);
-    _controller.duration =
-        onlyExits ? widget.exitFadeDuration : widget.animationDuration;
+    _controller.duration = onlyExits
+        ? widget.exitFadeDuration
+        : widget.animationDuration;
     unawaited(_controller.forward(from: 0));
     // Coasting tracks (not seen, not exited) simply hold their state.
     assert(
@@ -244,8 +246,11 @@ class DuetAnimatedDetectionOverlayState
     for (final entry in _anims.entries) {
       final a = entry.value;
       if (a.score < widget.minScore) continue;
-      final opacity =
-          lerpDouble(a.opacityFrom, a.opacityTo, t)!.clamp(0.0, 1.0);
+      final opacity = lerpDouble(
+        a.opacityFrom,
+        a.opacityTo,
+        t,
+      )!.clamp(0.0, 1.0);
       if (opacity <= 0.01) continue;
       // Score fade: low-confidence boxes render translucent.
       final scoreOpacity = (0.35 + 0.65 * a.score).clamp(0.0, 1.0);
@@ -328,8 +333,10 @@ class _AnimatedBoxPainter extends CustomPainter {
         textDirection: TextDirection.ltr,
       )..layout();
       const pad = 4.0;
-      final chipTop = (rect.top - text.height - 2 * pad)
-          .clamp(0.0, size.height - text.height - 2 * pad);
+      final chipTop = (rect.top - text.height - 2 * pad).clamp(
+        0.0,
+        size.height - text.height - 2 * pad,
+      );
       final chip = Rect.fromLTWH(
         rect.left.clamp(0.0, size.width - text.width - 2 * pad),
         chipTop,

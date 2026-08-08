@@ -1,16 +1,13 @@
 name: duet_media_ios
 description: >-
-  iOS (AVFoundation) implementation of the duet_media plugin:
-  AVCaptureMultiCamSession front+back capture, TFLite frame analysis, and
-  CVPixelBuffer-to-JPEG frame streaming.
-version: 0.1.0+1
+  iOS (AVFoundation) implementation of duet_media: multi-cam front+back capture, TFLite frame analysis, and JPEG frame streaming.
+version: 0.1.0
 homepage: https://github.com/Crdzbird/duet_media
 repository: https://github.com/Crdzbird/duet_media
-# TODO(publish): remove `publish_to: none` when ready to publish to pub.dev.
-publish_to: none
 
 environment:
   sdk: ^3.11.0
+  flutter: '>=3.35.0'
 
 flutter:
   plugin:
@@ -21,8 +18,7 @@ flutter:
         dartPluginClass: DuetMediaIOS
 
 dependencies:
-  duet_media_platform_interface:
-    path: ../duet_media_platform_interface
+  duet_media_platform_interface: ^0.1.0
   flutter:
     sdk: flutter
 

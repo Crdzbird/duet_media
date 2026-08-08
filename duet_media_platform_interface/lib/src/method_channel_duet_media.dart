@@ -7,77 +7,77 @@ import 'package:flutter/services.dart';
 /// Maps between public model types and Pigeon-generated API types.
 extension on DuetCameraMode {
   ApiCameraMode toApi() => switch (this) {
-        SingleCameraMode(:final cameraId) => ApiCameraMode(
-            type: ApiCameraModeType.single,
-            cameraId: cameraId,
-          ),
-        DualCameraMode(:final frontCameraId, :final backCameraId) =>
-          ApiCameraMode(
-            type: ApiCameraModeType.dual,
-            frontCameraId: frontCameraId,
-            backCameraId: backCameraId,
-          ),
-      };
+    SingleCameraMode(:final cameraId) => ApiCameraMode(
+      type: ApiCameraModeType.single,
+      cameraId: cameraId,
+    ),
+    DualCameraMode(:final frontCameraId, :final backCameraId) => ApiCameraMode(
+      type: ApiCameraModeType.dual,
+      frontCameraId: frontCameraId,
+      backCameraId: backCameraId,
+    ),
+  };
 }
 
 extension on DuetResolutionConfig {
   ApiResolutionConfig toApi() => ApiResolutionConfig(
-        preset: ApiResolutionPreset.values.byName(preset.name),
-        fps: fps,
-        stabilization: stabilization.name,
-      );
+    preset: ApiResolutionPreset.values.byName(preset.name),
+    fps: fps,
+    stabilization: stabilization.name,
+  );
 }
 
 extension on DuetPhotoCaptureConfig {
   ApiAutoCaptureConfig toApi() => switch (this) {
-        TimedPhotoCapture(:final interval) => ApiAutoCaptureConfig(
-            type: ApiAutoCaptureType.timed,
-            intervalMs: interval.inMilliseconds,
-          ),
-        FrameIntervalPhotoCapture(:final frameCount) => ApiAutoCaptureConfig(
-            type: ApiAutoCaptureType.frameInterval,
-            frameCount: frameCount,
-          ),
-      };
+    TimedPhotoCapture(:final interval) => ApiAutoCaptureConfig(
+      type: ApiAutoCaptureType.timed,
+      intervalMs: interval.inMilliseconds,
+    ),
+    FrameIntervalPhotoCapture(:final frameCount) => ApiAutoCaptureConfig(
+      type: ApiAutoCaptureType.frameInterval,
+      frameCount: frameCount,
+    ),
+  };
 }
 
 extension on ApiDeviceCapabilities {
   DuetDeviceCapabilities toModel() => DuetDeviceCapabilities(
-        supportsDualCamera: supportsDualCamera,
-        maxSingleResolution:
-            DuetResolutionPreset.values.byName(maxSingleResolution.name),
-        maxDualResolution: maxDualResolution != null
-            ? DuetResolutionPreset.values.byName(maxDualResolution!.name)
-            : null,
-        cameras: cameras.map((c) => c.toModel()).toList(),
-      );
+    supportsDualCamera: supportsDualCamera,
+    maxSingleResolution: DuetResolutionPreset.values.byName(
+      maxSingleResolution.name,
+    ),
+    maxDualResolution: maxDualResolution != null
+        ? DuetResolutionPreset.values.byName(maxDualResolution!.name)
+        : null,
+    cameras: cameras.map((c) => c.toModel()).toList(),
+  );
 }
 
 extension on ApiCameraDescription {
   DuetCameraDescription toModel() => DuetCameraDescription(
-        id: id,
-        lensDirection: DuetLensDirection.values.byName(lensDirection.name),
-        sensorOrientation: sensorOrientation,
-        minZoom: minZoom,
-        maxZoom: maxZoom,
-        minExposureOffset: minExposureOffset,
-        maxExposureOffset: maxExposureOffset,
-        exposureOffsetStep: exposureOffsetStep,
-        hasFlash: hasFlash,
-      );
+    id: id,
+    lensDirection: DuetLensDirection.values.byName(lensDirection.name),
+    sensorOrientation: sensorOrientation,
+    minZoom: minZoom,
+    maxZoom: maxZoom,
+    minExposureOffset: minExposureOffset,
+    maxExposureOffset: maxExposureOffset,
+    exposureOffsetStep: exposureOffsetStep,
+    hasFlash: hasFlash,
+  );
 }
 
 extension on ApiTextureIds {
   DuetTextureIds toModel() => DuetTextureIds(
-        primary: primary,
-        secondary: secondary,
-        primaryOrientation: primaryOrientation ?? 0,
-        secondaryOrientation: secondaryOrientation ?? 0,
-        primaryWidth: primaryWidth ?? 1920,
-        primaryHeight: primaryHeight ?? 1080,
-        secondaryWidth: secondaryWidth ?? 1920,
-        secondaryHeight: secondaryHeight ?? 1080,
-      );
+    primary: primary,
+    secondary: secondary,
+    primaryOrientation: primaryOrientation ?? 0,
+    secondaryOrientation: secondaryOrientation ?? 0,
+    primaryWidth: primaryWidth ?? 1920,
+    primaryHeight: primaryHeight ?? 1080,
+    secondaryWidth: secondaryWidth ?? 1920,
+    secondaryHeight: secondaryHeight ?? 1080,
+  );
 }
 
 extension on ApiCaptureEvent {
@@ -89,12 +89,13 @@ extension on ApiCaptureEvent {
   /// instead of throwing inside the platform-channel handler.
   DuetCaptureEvent? toModel() {
     CaptureError malformed() => CaptureError(
-          message: 'Malformed $type event from native '
-              '(filePath: $filePath, cameraId: $cameraId, '
-              'stateName: $stateName)',
-          code: DuetErrorCode.malformedEvent,
-          cameraId: cameraId,
-        );
+      message:
+          'Malformed $type event from native '
+          '(filePath: $filePath, cameraId: $cameraId, '
+          'stateName: $stateName)',
+      code: DuetErrorCode.malformedEvent,
+      cameraId: cameraId,
+    );
     switch (type) {
       case 'videoFileReady':
         final filePath = this.filePath;
@@ -144,12 +145,13 @@ class MethodChannelDuetMedia extends DuetMediaPlatform {
     DuetMediaHostApi? hostApi,
     BinaryMessenger? binaryMessenger,
     String messageChannelSuffix = '',
-  })  : _hostApi = hostApi ??
-            DuetMediaHostApi(
-              binaryMessenger: binaryMessenger,
-              messageChannelSuffix: messageChannelSuffix,
-            ),
-        _messageChannelSuffix = messageChannelSuffix;
+  }) : _hostApi =
+           hostApi ??
+           DuetMediaHostApi(
+             binaryMessenger: binaryMessenger,
+             messageChannelSuffix: messageChannelSuffix,
+           ),
+       _messageChannelSuffix = messageChannelSuffix;
 
   final DuetMediaHostApi _hostApi;
   final String _messageChannelSuffix;
@@ -178,8 +180,8 @@ class MethodChannelDuetMedia extends DuetMediaPlatform {
   StreamController<int> get _rotation =>
       _rotationController ??= StreamController<int>.broadcast();
 
-  StreamController<DuetRecordingState> get _states => _stateController ??=
-      StreamController<DuetRecordingState>.broadcast();
+  StreamController<DuetRecordingState> get _states =>
+      _stateController ??= StreamController<DuetRecordingState>.broadcast();
 
   /// Updates [_state] and notifies [stateStream] listeners — but only on
   /// an actual change, so command successes that confirm the current
@@ -207,13 +209,13 @@ class MethodChannelDuetMedia extends DuetMediaPlatform {
   /// vocabularies. Returns null for names that do not map to a lifecycle
   /// state (e.g. `autoCapturing`), leaving the cached state unchanged.
   static DuetRecordingState? _stateFromName(String name) => switch (name) {
-        'uninitialized' => const DuetUninitialized(),
-        'idle' || 'initialized' => const DuetInitialized(),
-        'preview' || 'previewing' => const DuetPreviewing(),
-        'recording' => const DuetRecording(),
-        'paused' => const DuetPaused(),
-        _ => null,
-      };
+    'uninitialized' => const DuetUninitialized(),
+    'idle' || 'initialized' => const DuetInitialized(),
+    'preview' || 'previewing' => const DuetPreviewing(),
+    'recording' => const DuetRecording(),
+    'paused' => const DuetPaused(),
+    _ => null,
+  };
 
   /// Error codes that describe an informational notice or a failed
   /// side-operation while the session itself keeps running exactly as
@@ -319,10 +321,6 @@ class MethodChannelDuetMedia extends DuetMediaPlatform {
   }
 
   @override
-  @Deprecated('Use queryDeviceCapabilities instead')
-  Future<String?> getPlatformName() => _hostApi.getPlatformName();
-
-  @override
   Future<DuetDeviceCapabilities> queryDeviceCapabilities() async {
     final result = await _hostApi.queryDeviceCapabilities();
     return result.toModel();
@@ -390,27 +388,26 @@ class MethodChannelDuetMedia extends DuetMediaPlatform {
     DuetRecordingEngine engine = DuetRecordingEngine.mediaRecorder,
     double? timelapseSpeed,
     DuetCompositeConfig? composite,
-  }) =>
-      _runCommand(
-        () => _hostApi.startRecording(
-          outputDirectory,
-          videoBitrate,
-          maxDuration?.inMilliseconds,
-          audioEnabled,
-          codec.name,
-          engine.name,
-          timelapseSpeed,
-          composite == null
-              ? null
-              : ApiCompositeConfig(
-                  layout: composite.layout.name,
-                  pipPosition: composite.pipPosition.name,
-                  pipFraction: composite.pipFraction,
-                  frontIsMain: composite.frontIsMain,
-                ),
-        ),
-        onSuccess: const DuetRecording(),
-      );
+  }) => _runCommand(
+    () => _hostApi.startRecording(
+      outputDirectory,
+      videoBitrate,
+      maxDuration?.inMilliseconds,
+      audioEnabled,
+      codec.name,
+      engine.name,
+      timelapseSpeed,
+      composite == null
+          ? null
+          : ApiCompositeConfig(
+              layout: composite.layout.name,
+              pipPosition: composite.pipPosition.name,
+              pipFraction: composite.pipFraction,
+              frontIsMain: composite.frontIsMain,
+            ),
+    ),
+    onSuccess: const DuetRecording(),
+  );
 
   @override
   Future<void> pauseRecording() =>
@@ -463,8 +460,7 @@ class MethodChannelDuetMedia extends DuetMediaPlatform {
     String? cameraId,
     int? jpegQuality,
     DuetFlashMode flash = DuetFlashMode.off,
-  }) =>
-      _hostApi.takePicture(cameraId, jpegQuality, flash.name);
+  }) => _hostApi.takePicture(cameraId, jpegQuality, flash.name);
 
   @override
   Future<void> startAutoCapture(DuetPhotoCaptureConfig config) =>
@@ -555,99 +551,99 @@ extension on DuetFrameAnalysisConfig {
   /// classId (-1) matches no real detection — so `{unknown}` becomes
   /// `[-1]` (accept nothing) rather than `[]` (accept everything).
   ApiFrameAnalysisConfig toApi() => ApiFrameAnalysisConfig(
-        skipFrames: skipFrames,
-        enableHumanDetection: enableHumanDetection,
-        motionThreshold: motionThreshold,
-        motionDeadZone: motionDeadZone,
-        modelPath: modelPath,
-        detectionThreshold: detectionThreshold,
-        actions: actions.toApi(),
-        classActions: perClassActions.entries
-            .map(
-              (e) => ApiClassActionOverride(
-                classId: e.key.classId,
-                actions: e.value.toApi(),
-              ),
-            )
-            .toList(),
-        debounceMs: debounce.inMilliseconds,
-        stream: stream.toApi(),
-        camera: ApiDetectionCamera.values.byName(camera.name),
-        allowedClassIds: allowedObjects.map((o) => o.classId).toList(),
-        consecutiveHits: consecutiveHits,
-        preferredDelegate: preferredDelegate,
-        analysisLoadTarget: analysisLoadTarget,
-        lowLightThreshold: lowLightThreshold,
-        maxDetections: maxDetections,
-      );
+    skipFrames: skipFrames,
+    enableHumanDetection: enableHumanDetection,
+    motionThreshold: motionThreshold,
+    motionDeadZone: motionDeadZone,
+    modelPath: modelPath,
+    detectionThreshold: detectionThreshold,
+    actions: actions.toApi(),
+    classActions: perClassActions.entries
+        .map(
+          (e) => ApiClassActionOverride(
+            classId: e.key.classId,
+            actions: e.value.toApi(),
+          ),
+        )
+        .toList(),
+    debounceMs: debounce.inMilliseconds,
+    stream: stream.toApi(),
+    camera: ApiDetectionCamera.values.byName(camera.name),
+    allowedClassIds: allowedObjects.map((o) => o.classId).toList(),
+    consecutiveHits: consecutiveHits,
+    preferredDelegate: preferredDelegate,
+    analysisLoadTarget: analysisLoadTarget,
+    lowLightThreshold: lowLightThreshold,
+    maxDetections: maxDetections,
+  );
 }
 
 extension on DuetStreamConfig {
   ApiStreamConfig toApi() => ApiStreamConfig(
-        fps: fps,
-        jpegQuality: jpegQuality,
-        maxWidth: maxWidth,
-        durationMs: duration?.inMilliseconds,
-        camera: ApiDetectionCamera.values.byName(camera.name),
-      );
+    fps: fps,
+    jpegQuality: jpegQuality,
+    maxWidth: maxWidth,
+    durationMs: duration?.inMilliseconds,
+    camera: ApiDetectionCamera.values.byName(camera.name),
+  );
 }
 
 extension on DuetDetectionActions {
   ApiDetectionActionConfig toApi() => ApiDetectionActionConfig(
-        takePhoto: takePhoto,
-        startRecording: startRecording,
-        startStreaming: startStreaming,
-        photoOutputDirectory: photoOutputDirectory,
-        videoOutputDirectory: videoOutputDirectory,
-        recordingDurationMs: recordingDuration?.inMilliseconds,
-        photoJpegQuality: photoJpegQuality,
-        photoIntervalMs: photoInterval?.inMilliseconds,
-        maxRecordingDurationMs: maxRecordingDuration?.inMilliseconds,
-        videoBitrate: videoBitrate,
-      );
+    takePhoto: takePhoto,
+    startRecording: startRecording,
+    startStreaming: startStreaming,
+    photoOutputDirectory: photoOutputDirectory,
+    videoOutputDirectory: videoOutputDirectory,
+    recordingDurationMs: recordingDuration?.inMilliseconds,
+    photoJpegQuality: photoJpegQuality,
+    photoIntervalMs: photoInterval?.inMilliseconds,
+    maxRecordingDurationMs: maxRecordingDuration?.inMilliseconds,
+    videoBitrate: videoBitrate,
+  );
 }
 
 extension on ApiAnalysisResult {
   DuetAnalysisResult toModel() => DuetAnalysisResult(
-        motionDetected: motionDetected,
-        changePercentage: changePercentage,
-        humanDetected: humanDetected,
-        humanConfidence: humanConfidence,
-        objectDetected: objectDetected,
-        objectType: DuetDetectedObject.fromClassId(objectClassId),
-        objectScore: objectScore,
-        lensDirection: lensDirection != null
-            ? DuetLensDirection.values.byName(lensDirection!.name)
-            : null,
-        cameraId: cameraId,
-        luminance: luminance,
-        isLowLight: lowLight ?? false,
-        detections: detections
-            ?.map(
-              (d) => DuetDetectionBox(
-                object: DuetDetectedObject.fromClassId(d.classId),
-                score: d.score,
-                ymin: d.ymin,
-                xmin: d.xmin,
-                ymax: d.ymax,
-                xmax: d.xmax,
-              ),
-            )
-            .toList(),
-      );
+    motionDetected: motionDetected,
+    changePercentage: changePercentage,
+    humanDetected: humanDetected,
+    humanConfidence: humanConfidence,
+    objectDetected: objectDetected,
+    objectType: DuetDetectedObject.fromClassId(objectClassId),
+    objectScore: objectScore,
+    lensDirection: lensDirection != null
+        ? DuetLensDirection.values.byName(lensDirection!.name)
+        : null,
+    cameraId: cameraId,
+    luminance: luminance,
+    isLowLight: lowLight ?? false,
+    detections: detections
+        ?.map(
+          (d) => DuetDetectionBox(
+            object: DuetDetectedObject.fromClassId(d.classId),
+            score: d.score,
+            ymin: d.ymin,
+            xmin: d.xmin,
+            ymax: d.ymax,
+            xmax: d.xmax,
+          ),
+        )
+        .toList(),
+  );
 }
 
 extension on ApiStreamFrame {
   DuetStreamFrame toModel() => DuetStreamFrame(
-        jpegBytes: jpegBytes,
-        width: width,
-        height: height,
-        rotationDegrees: rotationDegrees ?? 0,
-        cameraId: cameraId,
-        timestamp: timestampMs != null
-            ? DateTime.fromMillisecondsSinceEpoch(timestampMs!)
-            : null,
-      );
+    jpegBytes: jpegBytes,
+    width: width,
+    height: height,
+    rotationDegrees: rotationDegrees ?? 0,
+    cameraId: cameraId,
+    timestamp: timestampMs != null
+        ? DateTime.fromMillisecondsSinceEpoch(timestampMs!)
+        : null,
+  );
 }
 
 /// Receives events from the native side via Pigeon FlutterApi and forwards

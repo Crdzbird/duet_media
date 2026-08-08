@@ -27,6 +27,10 @@ final class DuetDeviceCapabilities extends Equatable {
   final List<DuetCameraDescription> cameras;
 
   @override
-  List<Object?> get props =>
-      [supportsDualCamera, maxSingleResolution, maxDualResolution, cameras];
+  List<Object?> get props => [
+    supportsDualCamera,
+    maxSingleResolution,
+    maxDualResolution,
+    cameras,
+  ];
 }
