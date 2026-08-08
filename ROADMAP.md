@@ -111,7 +111,7 @@ control-refresh machinery and capability plumbing:
   overlay can animate boxes smoothly instead of popping. | M
 - **F2.2 ✅ Enter/exit events** — `DuetDetectionEvent(appeared/left, track)`
   derived from F2.1; apps get "person entered frame" without polling. | S
-- **F2.3 Detection zones** — normalized ROI polygon(s) in the config;
+- **F2.3 ✅ (Dart layer; native action-gating still open) Detection zones** — normalized ROI polygon(s) in the config;
   native filters box-center-in-zone before actions fire (doorbell/corner
   use cases). | M
 - **F2.4 Per-class actions** — today one action set for the allowlist;
