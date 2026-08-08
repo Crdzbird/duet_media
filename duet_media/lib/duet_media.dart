@@ -45,6 +45,7 @@ export 'package:duet_media_platform_interface/duet_media_platform_interface.dart
         TimedPhotoCapture,
         VideoFileReady;
 
+export 'src/duet_camera_controller.dart';
 export 'src/duet_media.dart';
 export 'src/tracking/duet_detection_tracker.dart';
 export 'src/tracking/duet_detection_zones.dart';

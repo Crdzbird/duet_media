@@ -63,6 +63,46 @@ Add usage descriptions to your `Info.plist`:
 
 ## Quick start
 
+### With DuetCameraController (recommended)
+
+`DuetCameraController` is a `ValueListenable<DuetCameraValue>` that
+mirrors the native session into one listenable — recording/preview flags
+come from the native state stream (so auto-stops, thermal stops and
+detection-triggered recordings are reflected without app bookkeeping),
+capture events land as `lastError`/`lastInfo`/`lastPhotoPath`/
+`lastVideoPath`, and control calls (zoom, torch, EV, locks) track their
+last value:
+
+```dart
+final controller = DuetCameraController();
+await controller.initialize(mode: SingleCameraMode(cameraId: back.id));
+await controller.startPreview();
+
+ValueListenableBuilder<DuetCameraValue>(
+  valueListenable: controller,
+  builder: (context, value, _) => Column(children: [
+    if (value.textureIds != null)
+      DuetCameraPreview(
+        media: controller.media,
+        textureIds: value.textureIds!,
+      ),
+    value.isRecording
+        ? IconButton(
+            icon: const Icon(Icons.stop),
+            onPressed: controller.stopRecording,
+          )
+        : IconButton(
+            icon: const Icon(Icons.fiber_manual_record),
+            onPressed: controller.startRecording,
+          ),
+  ]),
+);
+```
+
+The raw `DuetMedia` facade below stays fully supported (and available
+as `controller.media`) for anything the controller does not surface.
+
+
 ```dart
 import 'package:duet_media/duet_media.dart';
 

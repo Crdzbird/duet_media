@@ -142,7 +142,7 @@ control-refresh machinery and capability plumbing:
 
 ### F4. API ergonomics & adoption (usability)
 
-- **F4.1 `DuetCameraController`** — a `ValueListenable<DuetCameraValue>`
+- **F4.1 ✅ `DuetCameraController`** — a `ValueListenable<DuetCameraValue>`
   controller wrapping the streams/state (zoom, torch, recording,
   activeCamera, lastError), mirroring the official plugin's ergonomics so
   UIs rebuild off one listenable. The raw streams stay for power users.
