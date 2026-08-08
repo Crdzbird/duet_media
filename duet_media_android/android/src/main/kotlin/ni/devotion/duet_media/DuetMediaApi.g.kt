@@ -1143,6 +1143,17 @@ interface DuetMediaHostApi {
    */
   fun setExposureOffset(offset: Double, cameraId: String?, callback: (Result<Unit>) -> Unit)
   /**
+   * Locks ('locked') or releases ('auto') the focus at its current lens
+   * position. Locking holds focus through scene changes until released
+   * or a new focus point is set.
+   */
+  fun setFocusMode(mode: String, cameraId: String?, callback: (Result<Unit>) -> Unit)
+  /**
+   * Locks ('locked') or releases ('auto') the auto-exposure at its
+   * current values.
+   */
+  fun setExposureMode(mode: String, cameraId: String?, callback: (Result<Unit>) -> Unit)
+  /**
    * Sets the auto-focus/metering point in normalized preview coordinates
    * (0.0–1.0, x right, y down, relative to the upright preview). Null
    * coordinates reset to continuous auto-focus. [cameraId] selects the
@@ -1575,6 +1586,46 @@ interface DuetMediaHostApi {
             val offsetArg = args[0] as Double
             val cameraIdArg = args[1] as String?
             api.setExposureOffset(offsetArg, cameraIdArg) { result: Result<Unit> ->
+              val error = result.exceptionOrNull()
+              if (error != null) {
+                reply.reply(wrapError(error))
+              } else {
+                reply.reply(wrapResult(null))
+              }
+            }
+          }
+        } else {
+          channel.setMessageHandler(null)
+        }
+      }
+      run {
+        val channel = BasicMessageChannel<Any?>(binaryMessenger, "dev.flutter.pigeon.duet_media_platform_interface.DuetMediaHostApi.setFocusMode$separatedMessageChannelSuffix", codec)
+        if (api != null) {
+          channel.setMessageHandler { message, reply ->
+            val args = message as List<Any?>
+            val modeArg = args[0] as String
+            val cameraIdArg = args[1] as String?
+            api.setFocusMode(modeArg, cameraIdArg) { result: Result<Unit> ->
+              val error = result.exceptionOrNull()
+              if (error != null) {
+                reply.reply(wrapError(error))
+              } else {
+                reply.reply(wrapResult(null))
+              }
+            }
+          }
+        } else {
+          channel.setMessageHandler(null)
+        }
+      }
+      run {
+        val channel = BasicMessageChannel<Any?>(binaryMessenger, "dev.flutter.pigeon.duet_media_platform_interface.DuetMediaHostApi.setExposureMode$separatedMessageChannelSuffix", codec)
+        if (api != null) {
+          channel.setMessageHandler { message, reply ->
+            val args = message as List<Any?>
+            val modeArg = args[0] as String
+            val cameraIdArg = args[1] as String?
+            api.setExposureMode(modeArg, cameraIdArg) { result: Result<Unit> ->
               val error = result.exceptionOrNull()
               if (error != null) {
                 reply.reply(wrapError(error))

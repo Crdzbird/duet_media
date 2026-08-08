@@ -650,6 +650,17 @@ abstract class DuetMediaHostApi {
   @async
   void setExposureOffset(double offset, String? cameraId);
 
+  /// Locks ('locked') or releases ('auto') the focus at its current lens
+  /// position. Locking holds focus through scene changes until released
+  /// or a new focus point is set.
+  @async
+  void setFocusMode(String mode, String? cameraId);
+
+  /// Locks ('locked') or releases ('auto') the auto-exposure at its
+  /// current values.
+  @async
+  void setExposureMode(String mode, String? cameraId);
+
   /// Sets the auto-focus/metering point in normalized preview coordinates
   /// (0.0–1.0, x right, y down, relative to the upright preview). Null
   /// coordinates reset to continuous auto-focus. [cameraId] selects the

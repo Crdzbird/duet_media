@@ -193,6 +193,32 @@ final class CameraSessionCoordinator {
         )
     }
 
+    func setFocusMode(
+        mode: String, cameraId: String?,
+        completion: @escaping (Result<Void, Error>) -> Void
+    ) {
+        guard let session = activeSession else {
+            completion(.failure(Self.noActiveSessionError()))
+            return
+        }
+        session.setFocusMode(
+            mode: mode, cameraId: cameraId, completion: completion
+        )
+    }
+
+    func setExposureMode(
+        mode: String, cameraId: String?,
+        completion: @escaping (Result<Void, Error>) -> Void
+    ) {
+        guard let session = activeSession else {
+            completion(.failure(Self.noActiveSessionError()))
+            return
+        }
+        session.setExposureMode(
+            mode: mode, cameraId: cameraId, completion: completion
+        )
+    }
+
     func setFocusPoint(
         x: Double?, y: Double?, cameraId: String?,
         completion: @escaping (Result<Void, Error>) -> Void

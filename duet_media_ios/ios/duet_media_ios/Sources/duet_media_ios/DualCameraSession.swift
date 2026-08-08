@@ -769,6 +769,28 @@ final class DualCameraSession: NSObject, CameraSessionProtocol {
             })
         }
     }
+    func setFocusMode(
+        mode: String, cameraId: String?,
+        completion: @escaping (Result<Void, Error>) -> Void
+    ) {
+        sessionQueue.async {
+            completion(self.controlDeviceOnSessionQueue(cameraId).flatMap { device in
+                applyFocusLock(mode == "locked", to: device)
+            })
+        }
+    }
+
+    func setExposureMode(
+        mode: String, cameraId: String?,
+        completion: @escaping (Result<Void, Error>) -> Void
+    ) {
+        sessionQueue.async {
+            completion(self.controlDeviceOnSessionQueue(cameraId).flatMap { device in
+                applyExposureLock(mode == "locked", to: device)
+            })
+        }
+    }
+
 
     func setFocusPoint(
         x: Double?, y: Double?, cameraId: String?,

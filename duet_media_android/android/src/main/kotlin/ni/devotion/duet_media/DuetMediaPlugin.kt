@@ -410,6 +410,26 @@ class DuetMediaPlugin : FlutterPlugin, DuetMediaHostApi {
         }
     }
 
+    override fun setFocusMode(
+        mode: String,
+        cameraId: String?,
+        callback: (Result<Unit>) -> Unit,
+    ) {
+        dispatchWithResult(callback) { manager, onResult ->
+            manager.setFocusMode(mode, cameraId, onResult)
+        }
+    }
+
+    override fun setExposureMode(
+        mode: String,
+        cameraId: String?,
+        callback: (Result<Unit>) -> Unit,
+    ) {
+        dispatchWithResult(callback) { manager, onResult ->
+            manager.setExposureMode(mode, cameraId, onResult)
+        }
+    }
+
     override fun setFocusPoint(
         x: Double?,
         y: Double?,

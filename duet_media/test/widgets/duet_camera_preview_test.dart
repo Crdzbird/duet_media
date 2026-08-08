@@ -41,6 +41,23 @@ void main() {
         cameraId: any(named: 'cameraId'),
       ),
     ).thenAnswer((_) async {});
+    when(
+      () => mockPlatform.setFocusMode(
+        any(),
+        cameraId: any(named: 'cameraId'),
+      ),
+    ).thenAnswer((_) async {});
+    when(
+      () => mockPlatform.setExposureMode(
+        any(),
+        cameraId: any(named: 'cameraId'),
+      ),
+    ).thenAnswer((_) async {});
+  });
+
+  setUpAll(() {
+    registerFallbackValue(DuetFocusMode.auto);
+    registerFallbackValue(DuetExposureMode.auto);
   });
 
   Widget host(Widget child) => MaterialApp(
@@ -50,6 +67,133 @@ void main() {
           ),
         ),
       );
+
+  group('long-press AE/AF lock', () {
+    testWidgets('long-press focuses, exposes, then locks both',
+        (tester) async {
+      var locked = false;
+      await tester.pumpWidget(
+        host(
+          DuetCameraPreview(
+            media: media,
+            textureIds: dualIds,
+            // Double-tap holds single taps for its detection window, which
+            // test timers never advance past — same as the tap tests.
+            doubleTapResetsZoom: false,
+            onLockChanged: (l) => locked = l,
+          ),
+        ),
+      );
+      final center = tester.getCenter(find.byType(DuetCameraPreview));
+      final gesture = await tester.startGesture(center);
+      // Hold past the long-press timeout without moving.
+      await tester.pump(const Duration(milliseconds: 600));
+      await gesture.up();
+      await tester.pumpAndSettle();
+
+      verify(
+        () => mockPlatform.setFocusPoint(
+          any(),
+          cameraId: any(named: 'cameraId'),
+        ),
+      ).called(1);
+      verify(
+        () => mockPlatform.setFocusMode(
+          DuetFocusMode.locked,
+          cameraId: any(named: 'cameraId'),
+        ),
+      ).called(1);
+      verify(
+        () => mockPlatform.setExposureMode(
+          DuetExposureMode.locked,
+          cameraId: any(named: 'cameraId'),
+        ),
+      ).called(1);
+      expect(locked, isTrue);
+      // The tap-up ending the press must NOT immediately release the lock.
+      verifyNever(
+        () => mockPlatform.setFocusMode(
+          DuetFocusMode.auto,
+          cameraId: any(named: 'cameraId'),
+        ),
+      );
+    });
+
+    testWidgets('the next tap releases the lock and refocuses',
+        (tester) async {
+      var locked = false;
+      await tester.pumpWidget(
+        host(
+          DuetCameraPreview(
+            media: media,
+            textureIds: dualIds,
+            // Double-tap holds single taps for its detection window, which
+            // test timers never advance past — same as the tap tests.
+            doubleTapResetsZoom: false,
+            onLockChanged: (l) => locked = l,
+          ),
+        ),
+      );
+      final center = tester.getCenter(find.byType(DuetCameraPreview));
+      final gesture = await tester.startGesture(center);
+      await tester.pump(const Duration(milliseconds: 600));
+      await gesture.up();
+      await tester.pumpAndSettle();
+      expect(locked, isTrue);
+
+      await tester.tapAt(center + const Offset(30, 0));
+      await tester.pumpAndSettle();
+
+      verify(
+        () => mockPlatform.setFocusMode(
+          DuetFocusMode.auto,
+          cameraId: any(named: 'cameraId'),
+        ),
+      ).called(1);
+      verify(
+        () => mockPlatform.setExposureMode(
+          DuetExposureMode.auto,
+          cameraId: any(named: 'cameraId'),
+        ),
+      ).called(1);
+      expect(locked, isFalse);
+      // Focus point sent twice: once by the long-press, once by the tap.
+      verify(
+        () => mockPlatform.setFocusPoint(
+          any(),
+          cameraId: any(named: 'cameraId'),
+        ),
+      ).called(2);
+    });
+
+    testWidgets('a moving press never locks', (tester) async {
+      var lockChanges = 0;
+      await tester.pumpWidget(
+        host(
+          DuetCameraPreview(
+            media: media,
+            textureIds: dualIds,
+            enableTapToFocus: false,
+            onLockChanged: (_) => lockChanges++,
+          ),
+        ),
+      );
+      final center = tester.getCenter(find.byType(DuetCameraPreview));
+      final gesture = await tester.startGesture(center);
+      await gesture.moveBy(const Offset(40, 0));
+      await tester.pump(const Duration(milliseconds: 600));
+      await gesture.up();
+      await tester.pumpAndSettle();
+
+      expect(lockChanges, 0);
+      verifyNever(
+        () => mockPlatform.setFocusMode(
+          any(),
+          cameraId: any(named: 'cameraId'),
+        ),
+      );
+    });
+  });
 
   group('DuetCameraPreview rendering', () {
     testWidgets('renders the primary texture', (tester) async {

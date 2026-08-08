@@ -1199,6 +1199,30 @@ class DualCameraSession(
         }
     }
 
+    override fun setFocusMode(
+        mode: String,
+        cameraId: String?,
+        onResult: (Result<Unit>) -> Unit,
+    ) {
+        dispatchControl(cameraId, onResult) { isPrimary ->
+            (if (isPrimary) primaryControlState else secondaryControlState)
+                .afLocked = mode == "locked"
+            onResult(refreshRepeatingRequest(isPrimary))
+        }
+    }
+
+    override fun setExposureMode(
+        mode: String,
+        cameraId: String?,
+        onResult: (Result<Unit>) -> Unit,
+    ) {
+        dispatchControl(cameraId, onResult) { isPrimary ->
+            (if (isPrimary) primaryControlState else secondaryControlState)
+                .aeLocked = mode == "locked"
+            onResult(refreshRepeatingRequest(isPrimary))
+        }
+    }
+
     override fun setFocusPoint(
         x: Double?,
         y: Double?,

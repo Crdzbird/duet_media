@@ -198,6 +198,16 @@ abstract class DuetMediaPlatform extends PlatformInterface {
     );
   }
 
+  /// Locks or releases the focus at its current lens position.
+  Future<void> setFocusMode(DuetFocusMode mode, {String? cameraId}) {
+    throw UnimplementedError('setFocusMode() has not been implemented.');
+  }
+
+  /// Locks or releases the auto-exposure at its current values.
+  Future<void> setExposureMode(DuetExposureMode mode, {String? cameraId}) {
+    throw UnimplementedError('setExposureMode() has not been implemented.');
+  }
+
   /// Stream of capture events from the native session.
   Stream<DuetCaptureEvent> get captureEventStream;
 

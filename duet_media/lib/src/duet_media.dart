@@ -274,6 +274,18 @@ class DuetMedia {
   Future<void> setExposureOffset(double offset, {String? cameraId}) =>
       _platform.setExposureOffset(offset, cameraId: cameraId);
 
+  /// Locks ([DuetFocusMode.locked]) or releases ([DuetFocusMode.auto])
+  /// the focus at its current lens position — e.g. after focusing on a
+  /// subject via [setFocusPoint], lock to keep it sharp through scene
+  /// changes. `DuetCameraPreview` wires this to long-press by default.
+  Future<void> setFocusMode(DuetFocusMode mode, {String? cameraId}) =>
+      _platform.setFocusMode(mode, cameraId: cameraId);
+
+  /// Locks ([DuetExposureMode.locked]) or releases
+  /// ([DuetExposureMode.auto]) the auto-exposure at its current values.
+  Future<void> setExposureMode(DuetExposureMode mode, {String? cameraId}) =>
+      _platform.setExposureMode(mode, cameraId: cameraId);
+
   /// Stream of JPEG camera frames emitted while streaming is active —
   /// ready for `Image.memory` display or upload to a backend.
   Stream<DuetStreamFrame> get streamFrameStream =>

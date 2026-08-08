@@ -321,6 +321,14 @@ class CameraSessionManager(
         withSession(onResult) { it.setExposureOffset(offset, cameraId, onResult) }
     }
 
+    fun setFocusMode(mode: String, cameraId: String?, onResult: (Result<Unit>) -> Unit) {
+        withSession(onResult) { it.setFocusMode(mode, cameraId, onResult) }
+    }
+
+    fun setExposureMode(mode: String, cameraId: String?, onResult: (Result<Unit>) -> Unit) {
+        withSession(onResult) { it.setExposureMode(mode, cameraId, onResult) }
+    }
+
     fun setZoom(zoom: Double, cameraId: String?, onResult: (Result<Unit>) -> Unit) {
         withSession(onResult) { it.setZoom(zoom, cameraId, onResult) }
     }

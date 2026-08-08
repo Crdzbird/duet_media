@@ -342,6 +342,30 @@ public class DuetMediaPlugin: NSObject, FlutterPlugin, DuetMediaHostApi {
         )))
     }
 
+    func setFocusMode(
+        mode: String,
+        cameraId: String?,
+        completion: @escaping (Result<Void, Error>) -> Void
+    ) {
+        completion(.failure(PigeonError(
+            code: "unsupported",
+            message: "Focus lock is not supported on macOS",
+            details: nil
+        )))
+    }
+
+    func setExposureMode(
+        mode: String,
+        cameraId: String?,
+        completion: @escaping (Result<Void, Error>) -> Void
+    ) {
+        completion(.failure(PigeonError(
+            code: "unsupported",
+            message: "Exposure lock is not supported on macOS",
+            details: nil
+        )))
+    }
+
     func setZoom(
         zoom: Double, cameraId: String?,
         completion: @escaping (Result<Void, Error>) -> Void

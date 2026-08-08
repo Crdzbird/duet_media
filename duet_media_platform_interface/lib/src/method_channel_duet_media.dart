@@ -503,6 +503,14 @@ class MethodChannelDuetMedia extends DuetMediaPlatform {
       _hostApi.setExposureOffset(offset, cameraId);
 
   @override
+  Future<void> setFocusMode(DuetFocusMode mode, {String? cameraId}) =>
+      _hostApi.setFocusMode(mode.name, cameraId);
+
+  @override
+  Future<void> setExposureMode(DuetExposureMode mode, {String? cameraId}) =>
+      _hostApi.setExposureMode(mode.name, cameraId);
+
+  @override
   Stream<DuetStreamFrame> get streamFrameStream {
     _ensureFlutterApiSetUp();
     return _streamFrames.stream;
