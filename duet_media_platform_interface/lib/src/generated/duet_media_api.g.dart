@@ -144,6 +144,40 @@ class ApiDetectionActionConfig {
   }
 }
 
+/// Binds one raw model class id to its own action set (F2.4). Carried in
+/// [ApiFrameAnalysisConfig.classActions]; when the winning detection's
+/// class has an entry, that entry's [actions] replace the config-level
+/// default for the event.
+class ApiClassActionOverride {
+  ApiClassActionOverride({
+    required this.classId,
+    required this.actions,
+  });
+
+  /// Raw model class id (COCO 90-slot index) this override applies to.
+  int classId;
+
+  /// Actions to run when this class wins a detection event. An all-false
+  /// set silences the class (no event fires for it) even when the default
+  /// actions would have triggered.
+  ApiDetectionActionConfig actions;
+
+  Object encode() {
+    return <Object?>[
+      classId,
+      actions,
+    ];
+  }
+
+  static ApiClassActionOverride decode(Object result) {
+    result as List<Object?>;
+    return ApiClassActionOverride(
+      classId: result[0]! as int,
+      actions: result[1]! as ApiDetectionActionConfig,
+    );
+  }
+}
+
 class ApiCameraDescription {
   ApiCameraDescription({
     required this.id,
@@ -493,6 +527,7 @@ class ApiFrameAnalysisConfig {
     this.modelPath,
     this.detectionThreshold,
     this.actions,
+    this.classActions,
     this.debounceMs,
     this.stream,
     this.camera,
@@ -523,8 +558,15 @@ class ApiFrameAnalysisConfig {
   double? detectionThreshold;
 
   /// Actions to auto-trigger when an object is detected. Null or all-false
-  /// triggers nothing (analysis results still stream to Dart).
+  /// triggers nothing (analysis results still stream to Dart). Classes
+  /// listed in [classActions] use their override instead of this set.
   ApiDetectionActionConfig? actions;
+
+  /// Per-class action overrides (F2.4): the winning detection's class id
+  /// picks its entry here, falling back to [actions] when absent — e.g.
+  /// "person records, dog takes a photo". The event debounce stays global
+  /// across classes. Null or empty applies [actions] to every class.
+  List<ApiClassActionOverride>? classActions;
 
   /// Minimum interval between auto-triggered action events (default 3000ms).
   int? debounceMs;
@@ -573,6 +615,7 @@ class ApiFrameAnalysisConfig {
       modelPath,
       detectionThreshold,
       actions,
+      classActions,
       debounceMs,
       stream,
       camera,
@@ -594,14 +637,15 @@ class ApiFrameAnalysisConfig {
       modelPath: result[4] as String?,
       detectionThreshold: result[5] as double?,
       actions: result[6] as ApiDetectionActionConfig?,
-      debounceMs: result[7] as int?,
-      stream: result[8] as ApiStreamConfig?,
-      camera: result[9] as ApiDetectionCamera?,
-      allowedClassIds: (result[10] as List<Object?>?)?.cast<int>(),
-      consecutiveHits: result[11] as int?,
-      preferredDelegate: result[12] as String?,
-      analysisLoadTarget: result[13] as double?,
-      lowLightThreshold: result[14] as double?,
+      classActions: (result[7] as List<Object?>?)?.cast<ApiClassActionOverride>(),
+      debounceMs: result[8] as int?,
+      stream: result[9] as ApiStreamConfig?,
+      camera: result[10] as ApiDetectionCamera?,
+      allowedClassIds: (result[11] as List<Object?>?)?.cast<int>(),
+      consecutiveHits: result[12] as int?,
+      preferredDelegate: result[13] as String?,
+      analysisLoadTarget: result[14] as double?,
+      lowLightThreshold: result[15] as double?,
     );
   }
 }
@@ -890,44 +934,47 @@ class _PigeonCodec extends StandardMessageCodec {
     }    else if (value is ApiDetectionActionConfig) {
       buffer.putUint8(134);
       writeValue(buffer, value.encode());
-    }    else if (value is ApiCameraDescription) {
+    }    else if (value is ApiClassActionOverride) {
       buffer.putUint8(135);
       writeValue(buffer, value.encode());
-    }    else if (value is ApiCameraMode) {
+    }    else if (value is ApiCameraDescription) {
       buffer.putUint8(136);
       writeValue(buffer, value.encode());
-    }    else if (value is ApiResolutionConfig) {
+    }    else if (value is ApiCameraMode) {
       buffer.putUint8(137);
       writeValue(buffer, value.encode());
-    }    else if (value is ApiDeviceCapabilities) {
+    }    else if (value is ApiResolutionConfig) {
       buffer.putUint8(138);
       writeValue(buffer, value.encode());
-    }    else if (value is ApiTextureIds) {
+    }    else if (value is ApiDeviceCapabilities) {
       buffer.putUint8(139);
       writeValue(buffer, value.encode());
-    }    else if (value is ApiAutoCaptureConfig) {
+    }    else if (value is ApiTextureIds) {
       buffer.putUint8(140);
       writeValue(buffer, value.encode());
-    }    else if (value is ApiStreamConfig) {
+    }    else if (value is ApiAutoCaptureConfig) {
       buffer.putUint8(141);
       writeValue(buffer, value.encode());
-    }    else if (value is ApiStreamFrame) {
+    }    else if (value is ApiStreamConfig) {
       buffer.putUint8(142);
       writeValue(buffer, value.encode());
-    }    else if (value is ApiFrameAnalysisConfig) {
+    }    else if (value is ApiStreamFrame) {
       buffer.putUint8(143);
       writeValue(buffer, value.encode());
-    }    else if (value is ApiDetectionBox) {
+    }    else if (value is ApiFrameAnalysisConfig) {
       buffer.putUint8(144);
       writeValue(buffer, value.encode());
-    }    else if (value is ApiAnalysisResult) {
+    }    else if (value is ApiDetectionBox) {
       buffer.putUint8(145);
       writeValue(buffer, value.encode());
-    }    else if (value is ApiCameraPerfStats) {
+    }    else if (value is ApiAnalysisResult) {
       buffer.putUint8(146);
       writeValue(buffer, value.encode());
-    }    else if (value is ApiCaptureEvent) {
+    }    else if (value is ApiCameraPerfStats) {
       buffer.putUint8(147);
+      writeValue(buffer, value.encode());
+    }    else if (value is ApiCaptureEvent) {
+      buffer.putUint8(148);
       writeValue(buffer, value.encode());
     } else {
       super.writeValue(buffer, value);
@@ -955,30 +1002,32 @@ class _PigeonCodec extends StandardMessageCodec {
       case 134: 
         return ApiDetectionActionConfig.decode(readValue(buffer)!);
       case 135: 
-        return ApiCameraDescription.decode(readValue(buffer)!);
+        return ApiClassActionOverride.decode(readValue(buffer)!);
       case 136: 
-        return ApiCameraMode.decode(readValue(buffer)!);
+        return ApiCameraDescription.decode(readValue(buffer)!);
       case 137: 
-        return ApiResolutionConfig.decode(readValue(buffer)!);
+        return ApiCameraMode.decode(readValue(buffer)!);
       case 138: 
-        return ApiDeviceCapabilities.decode(readValue(buffer)!);
+        return ApiResolutionConfig.decode(readValue(buffer)!);
       case 139: 
-        return ApiTextureIds.decode(readValue(buffer)!);
+        return ApiDeviceCapabilities.decode(readValue(buffer)!);
       case 140: 
-        return ApiAutoCaptureConfig.decode(readValue(buffer)!);
+        return ApiTextureIds.decode(readValue(buffer)!);
       case 141: 
-        return ApiStreamConfig.decode(readValue(buffer)!);
+        return ApiAutoCaptureConfig.decode(readValue(buffer)!);
       case 142: 
-        return ApiStreamFrame.decode(readValue(buffer)!);
+        return ApiStreamConfig.decode(readValue(buffer)!);
       case 143: 
-        return ApiFrameAnalysisConfig.decode(readValue(buffer)!);
+        return ApiStreamFrame.decode(readValue(buffer)!);
       case 144: 
-        return ApiDetectionBox.decode(readValue(buffer)!);
+        return ApiFrameAnalysisConfig.decode(readValue(buffer)!);
       case 145: 
-        return ApiAnalysisResult.decode(readValue(buffer)!);
+        return ApiDetectionBox.decode(readValue(buffer)!);
       case 146: 
-        return ApiCameraPerfStats.decode(readValue(buffer)!);
+        return ApiAnalysisResult.decode(readValue(buffer)!);
       case 147: 
+        return ApiCameraPerfStats.decode(readValue(buffer)!);
+      case 148: 
         return ApiCaptureEvent.decode(readValue(buffer)!);
       default:
         return super.readValueOfType(type, buffer);

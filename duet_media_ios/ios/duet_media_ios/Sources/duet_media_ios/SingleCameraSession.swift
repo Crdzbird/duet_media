@@ -582,17 +582,27 @@ final class SingleCameraSession: NSObject, CameraSessionProtocol {
         }
         // Fresh analysis, fresh photo cadence gate.
         lastAutoPhotoNs = 0
-        // Captured by the analyzer's event closure so the action set and
+        // Captured by the analyzer's event closure so the action sets and
         // stream parameters live exactly as long as the analysis they belong
-        // to. The analyzer only fires when at least one action is enabled.
+        // to. The analyzer only fires when the winning class's resolved
+        // action set enables at least one action; the same resolution
+        // (per-class override first, config default otherwise — F2.4)
+        // happens again here to pick what actually runs.
         let actions = config.actions
+        let classActions = Dictionary(
+            uniqueKeysWithValues: (config.classActions ?? []).map {
+                ($0.classId, $0.actions)
+            }
+        )
         let stream = config.stream
         let analyzer = FrameAnalyzer(
             flutterApi: flutterApi,
             lensDirection: lensDirection,
             cameraId: cameraId
-        ) { [weak self] in
-            guard let self = self, let actions = actions else { return }
+        ) { [weak self] classId in
+            guard let self = self,
+                let actions = classActions[classId] ?? actions
+            else { return }
             self.handleDetectionEvent(actions: actions, stream: stream)
         }
         // Surface analyzer load-time errors (e.g. a failed model load) to

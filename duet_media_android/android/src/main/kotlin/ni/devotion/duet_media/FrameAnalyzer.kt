@@ -35,10 +35,12 @@ data class AnalyzerPerfStats(
  * Runs motion detection on every analyzed frame and, when a TFLite model is
  * configured, object detection too. When an object is detected above the
  * threshold it emits the result (with bounding boxes) to Dart and (when the
- * config enables any detection action) fires [onDetectionEvent], debounced so
- * it fires once per event rather than every frame. The analyzer is
- * action-agnostic: the owning session holds the [ApiDetectionActionConfig]
- * and decides what each event triggers.
+ * winning class's action set enables any detection action) fires
+ * [onDetectionEvent] with the winning class id, debounced so it fires once
+ * per event rather than every frame. The analyzer is action-agnostic beyond
+ * that gate: the owning session holds the [ApiDetectionActionConfig]s
+ * (default + per-class overrides, F2.4) and decides what each event
+ * triggers.
  *
  * Threading: analysis runs on the analyzer's OWN worker thread, never the
  * camera callback thread — model inference takes tens of milliseconds, and
@@ -58,7 +60,7 @@ class FrameAnalyzer(
     private val flutterApi: DuetMediaFlutterApi,
     private val cameraId: String,
     private val lensDirection: ApiLensDirection,
-    private val onDetectionEvent: () -> Unit = {},
+    private val onDetectionEvent: (Long) -> Unit = {},
     private val onModelLoadError: (String) -> Unit = {},
 ) {
     private val mainHandler = Handler(Looper.getMainLooper())
@@ -93,9 +95,12 @@ class FrameAnalyzer(
     @Volatile
     private var modelLoaded = false
     private var detectionThreshold = 0.5f
-    // Whether the config enabled at least one detection action — gates the
-    // debounced event so sessions are only poked when there is work to do.
+    // Whether the config's DEFAULT action set enables at least one action,
+    // plus the per-class enablement overrides (F2.4) — together they gate
+    // the debounced event so sessions are only poked when the winning
+    // class has work to do.
     private var actionsEnabled = false
+    private var classActionsEnabled: Map<Long, Boolean> = emptyMap()
     private var debounceMs = DEFAULT_DEBOUNCE_MS
     private var lastActionMs = 0L
 
@@ -163,9 +168,10 @@ class FrameAnalyzer(
         lowLightThreshold =
             (config.lowLightThreshold ?: DEFAULT_LOW_LIGHT_THRESHOLD).coerceIn(0.0, 1.0)
         detectionThreshold = (config.detectionThreshold ?: 0.5).toFloat()
-        actionsEnabled = config.actions?.let {
-            it.takePhoto == true || it.startRecording == true || it.startStreaming == true
-        } ?: false
+        actionsEnabled = config.actions?.enablesAnything() ?: false
+        classActionsEnabled = config.classActions
+            ?.associate { it.classId to it.actions.enablesAnything() }
+            ?: emptyMap()
         debounceMs = config.debounceMs ?: DEFAULT_DEBOUNCE_MS
         val newAllowed = config.allowedClassIds?.toHashSet() ?: emptySet<Long>()
         val newHits = (config.consecutiveHits ?: 1L).toInt().coerceAtLeast(1)
@@ -434,7 +440,7 @@ class FrameAnalyzer(
                     objectDetected = true
                     objectClassId = winnerClassId
                     objectScore = winnerScore
-                    maybeTriggerEvent()
+                    maybeTriggerEvent(winnerClassId)
                 }
             } else {
                 lastWinnerClassId = null
@@ -464,16 +470,26 @@ class FrameAnalyzer(
         }
     }
 
-    /** Fires the detection event at most once per [debounceMs]. */
-    private fun maybeTriggerEvent() {
-        if (!actionsEnabled) return
+    /**
+     * Fires the detection event for [classId] at most once per [debounceMs].
+     * A class with a per-class override uses that override's enablement;
+     * others use the default action set's. The debounce window is global
+     * across classes — an event for one class holds the window for all.
+     */
+    private fun maybeTriggerEvent(classId: Long) {
+        if (!(classActionsEnabled[classId] ?: actionsEnabled)) return
         val now = SystemClock.elapsedRealtime()
         if (now - lastActionMs < debounceMs) return
         lastActionMs = now
-        onDetectionEvent()
+        onDetectionEvent(classId)
     }
 
     companion object {
+        /** True when this action set triggers at least one action. */
+        private fun ApiDetectionActionConfig.enablesAnything(): Boolean =
+            takePhoto == true || startRecording == true ||
+                startStreaming == true
+
         private const val DEFAULT_DEBOUNCE_MS = 3000L
         private const val DEFAULT_LOW_LIGHT_THRESHOLD = 0.15
 

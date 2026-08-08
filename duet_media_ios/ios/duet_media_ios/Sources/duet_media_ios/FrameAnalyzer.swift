@@ -8,9 +8,11 @@ import duet_media_native
 /// configured, object detection too — feeding the full-color BGRA frame
 /// directly (`detect_objects_bgra`), which scores far better than grayscale.
 /// When an object is detected above the threshold it emits the result to Dart
-/// and (when the config enables any detection action) fires the debounced
-/// `onDetectionEvent` callback once per event rather than every frame; the
-/// owning session executes every enabled action.
+/// and (when the winning class's action set enables any detection action)
+/// fires the debounced `onDetectionEvent` callback — carrying the winning
+/// class id — once per event rather than every frame; the owning session
+/// resolves that class's action set (per-class overrides first, F2.4) and
+/// executes every enabled action.
 ///
 /// Detections can be narrowed with a class allowlist and stabilized with a
 /// consecutive-hit requirement (the same class must win N analyzed frames in
@@ -32,7 +34,7 @@ import duet_media_native
 final class FrameAnalyzer {
 
     private let flutterApi: DuetMediaFlutterApi
-    private let onDetectionEvent: () -> Void
+    private let onDetectionEvent: (Int64) -> Void
 
     /// Serial worker that owns every native detector call.
     private let analysisQueue: DispatchQueue
@@ -118,9 +120,12 @@ final class FrameAnalyzer {
     // Object detection (TFLite)
     private var modelLoaded = false
     private var detectionThreshold: Float = 0.5
-    /// Whether the config enables at least one detection action; gates the
-    /// `onDetectionEvent` callback (all-false or nil actions fire nothing).
+    /// Whether the config's DEFAULT action set enables at least one action,
+    /// plus the per-class enablement overrides (F2.4); together they gate
+    /// the `onDetectionEvent` callback (a winning class whose resolved set
+    /// is all-false fires nothing).
     private var actionsEnabled: Bool = false
+    private var classActionsEnabled: [Int64: Bool] = [:]
     private var lastActionUptime: TimeInterval = 0
     private var actionDebounceSeconds: TimeInterval = 3.0
     private static let maxDetections = 16
@@ -141,7 +146,7 @@ final class FrameAnalyzer {
         flutterApi: DuetMediaFlutterApi,
         lensDirection: ApiLensDirection,
         cameraId: String,
-        onDetectionEvent: @escaping () -> Void = {}
+        onDetectionEvent: @escaping (Int64) -> Void = { _ in }
     ) {
         self.flutterApi = flutterApi
         self.lensDirection = lensDirection
@@ -176,9 +181,12 @@ final class FrameAnalyzer {
         lowLightThreshold = min(max(config.lowLightThreshold ?? 0.15, 0.0), 1.0)
         detectionThreshold = config.detectionThreshold.map { Float($0) } ?? 0.5
         let actions = config.actions
-        actionsEnabled = (actions?.takePhoto ?? false)
-            || (actions?.startRecording ?? false)
-            || (actions?.startStreaming ?? false)
+        actionsEnabled = Self.enablesAnything(actions)
+        classActionsEnabled = Dictionary(
+            uniqueKeysWithValues: (config.classActions ?? []).map {
+                ($0.classId, Self.enablesAnything($0.actions))
+            }
+        )
         actionDebounceSeconds = Double(config.debounceMs ?? 3000) / 1000.0
         let newAllowed = Set((config.allowedClassIds ?? []).map { Int32($0) })
         let newHits = max(1, config.consecutiveHits.map { Int($0) } ?? 1)
@@ -410,7 +418,7 @@ final class FrameAnalyzer {
                     objectDetected = true
                     objectClassId = Int64(winner.class_id)
                     objectScore = Double(winner.score)
-                    maybeTriggerEvent()
+                    maybeTriggerEvent(classId: Int64(winner.class_id))
                 }
             } else {
                 // A frame without an allowed winner breaks the run.
@@ -487,13 +495,26 @@ final class FrameAnalyzer {
         return (hits.first { allowedClassIds.contains($0.class_id) }, boxes)
     }
 
-    /// Fires the detection-event callback at most once per debounce window.
-    private func maybeTriggerEvent() {
-        guard actionsEnabled else { return }
+    /// Fires the detection-event callback for `classId` at most once per
+    /// debounce window. A class with a per-class override uses that
+    /// override's enablement; others use the default action set's. The
+    /// debounce window is global across classes — an event for one class
+    /// holds the window for all.
+    private func maybeTriggerEvent(classId: Int64) {
+        guard classActionsEnabled[classId] ?? actionsEnabled else { return }
         let now = ProcessInfo.processInfo.systemUptime
         guard now - lastActionUptime >= actionDebounceSeconds else { return }
         lastActionUptime = now
-        onDetectionEvent()
+        onDetectionEvent(classId)
+    }
+
+    /// True when this action set triggers at least one action.
+    private static func enablesAnything(
+        _ actions: ApiDetectionActionConfig?
+    ) -> Bool {
+        (actions?.takePhoto ?? false)
+            || (actions?.startRecording ?? false)
+            || (actions?.startStreaming ?? false)
     }
 
     /// Extracts tightly packed grayscale bytes from a locked BGRA base

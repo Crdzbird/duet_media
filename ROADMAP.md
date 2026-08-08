@@ -114,7 +114,7 @@ control-refresh machinery and capability plumbing:
 - **F2.3 ✅ (Dart layer; native action-gating still open) Detection zones** — normalized ROI polygon(s) in the config;
   native filters box-center-in-zone before actions fire (doorbell/corner
   use cases). | M
-- **F2.4 Per-class actions** — today one action set for the allowlist;
+- **F2.4 ✅ (`perClassActions` map; winner class resolves override→default on all four sessions) Per-class actions** — today one action set for the allowlist;
   allow `{person: record, dog: photo}` maps. | M
 - **F2.5 Model hot-swap** — `setDetectionModel(path)` without restarting
   analysis (the load already lives on the worker thread). | S

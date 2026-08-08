@@ -179,6 +179,12 @@ class DualCameraSession(
     // Its photoJpegQuality applies only to detection-triggered auto-photos;
     // manual takePicture passes its own quality (null = platform default).
     private var detectionActions: ApiDetectionActionConfig? = null
+
+    // Per-class action overrides (F2.4): winning class id -> its action
+    // set; classes without an entry use [detectionActions]. Lifecycle
+    // mirrors [detectionActions] exactly.
+    private var detectionClassActions: Map<Long, ApiDetectionActionConfig> =
+        emptyMap()
     private var detectionStreamConfig: ApiStreamConfig? = null
 
     // True while a (dual) recording started BY DETECTION is in flight. Set
@@ -888,6 +894,8 @@ class DualCameraSession(
             config.actions?.photoIntervalMs ?: config.debounceMs ?: 3000L
         lastAutoPhotoMs = 0L
         detectionActions = config.actions
+        detectionClassActions = config.classActions
+            ?.associate { it.classId to it.actions } ?: emptyMap()
         detectionStreamConfig = config.stream
 
         // Models load asynchronously on each analyzer's worker thread (a
@@ -899,7 +907,9 @@ class DualCameraSession(
         if (target == ApiDetectionCamera.BACK || target == ApiDetectionCamera.BOTH) {
             val analyzer = FrameAnalyzer(
                 flutterApi, primaryCameraId, ApiLensDirection.BACK,
-                onDetectionEvent = { handleDetectionEvent(ApiLensDirection.BACK) },
+                onDetectionEvent = { classId ->
+                    handleDetectionEvent(ApiLensDirection.BACK, classId)
+                },
                 onModelLoadError = { message ->
                     sessionManager.sendError("model_load_failed", message, primaryCameraId)
                 },
@@ -915,7 +925,9 @@ class DualCameraSession(
         if (target == ApiDetectionCamera.FRONT || target == ApiDetectionCamera.BOTH) {
             val analyzer = FrameAnalyzer(
                 flutterApi, secondaryCameraId, ApiLensDirection.FRONT,
-                onDetectionEvent = { handleDetectionEvent(ApiLensDirection.FRONT) },
+                onDetectionEvent = { classId ->
+                    handleDetectionEvent(ApiLensDirection.FRONT, classId)
+                },
                 onModelLoadError = { message ->
                     sessionManager.sendError("model_load_failed", message, secondaryCameraId)
                 },
@@ -950,6 +962,7 @@ class DualCameraSession(
                 stopRecording()
             }
             detectionActions = null
+            detectionClassActions = emptyMap()
             detectionStreamConfig = null
 
             // Keep each camera's YUV reader alive if its streamer still consumes it.
@@ -1270,6 +1283,7 @@ class DualCameraSession(
         cancelRecordingAutoStop()
         isDetectionRecording = false
         detectionActions = null
+        detectionClassActions = emptyMap()
         detectionStreamConfig = null
         stopAnalyzer(frameAnalyzer, primaryHandler)
         frameAnalyzer = null
@@ -1440,6 +1454,7 @@ class DualCameraSession(
         cancelRecordingAutoStop()
         isDetectionRecording = false
         detectionActions = null
+        detectionClassActions = emptyMap()
         detectionStreamConfig = null
 
         primaryPhotoReader?.close()
@@ -1477,12 +1492,23 @@ class DualCameraSession(
      * single in-flight photo, detection-recording marker, streamer
      * extend-instead-of-restart) absorb the overlap.
      */
-    private fun handleDetectionEvent(sourceLens: ApiLensDirection) {
-        runOnPrimaryThread { handleDetectionEventOnPrimaryThread(sourceLens) }
+    private fun handleDetectionEvent(
+        sourceLens: ApiLensDirection,
+        classId: Long,
+    ) {
+        runOnPrimaryThread {
+            handleDetectionEventOnPrimaryThread(sourceLens, classId)
+        }
     }
 
-    private fun handleDetectionEventOnPrimaryThread(sourceLens: ApiLensDirection) {
-        val actions = detectionActions ?: return
+    private fun handleDetectionEventOnPrimaryThread(
+        sourceLens: ApiLensDirection,
+        classId: Long,
+    ) {
+        // The winning class picks its per-class override (F2.4); classes
+        // without one use the config-level default set.
+        val actions =
+            detectionClassActions[classId] ?: detectionActions ?: return
         val sourceCameraId =
             if (sourceLens == ApiLensDirection.FRONT) secondaryCameraId else primaryCameraId
 
