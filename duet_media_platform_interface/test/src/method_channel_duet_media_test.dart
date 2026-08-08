@@ -56,8 +56,15 @@ class _RecordingHostApi extends DuetMediaHostApi {
     double? timelapseSpeed,
     ApiCompositeConfig? composite,
   ) async {
-    recordingArgs = [outputDirectory, videoBitrate, maxDurationMs,
-        audioEnabled, videoCodec, engine, timelapseSpeed];
+    recordingArgs = [
+      outputDirectory,
+      videoBitrate,
+      maxDurationMs,
+      audioEnabled,
+      videoCodec,
+      engine,
+      timelapseSpeed,
+    ];
     compositeArg = composite;
     _record('startRecording');
   }
@@ -154,11 +161,12 @@ void main() {
   Future<void> sendFlutterApiMessage(String method, Object event) async {
     await TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
         .handlePlatformMessage(
-      '$flutterApiPrefix.$method',
-      DuetMediaFlutterApi.pigeonChannelCodec
-          .encodeMessage(<Object?>[event]),
-      (_) {},
-    );
+          '$flutterApiPrefix.$method',
+          DuetMediaFlutterApi.pigeonChannelCodec.encodeMessage(<Object?>[
+            event,
+          ]),
+          (_) {},
+        );
   }
 
   Future<void> sendCaptureEvent(ApiCaptureEvent event) =>
@@ -179,8 +187,7 @@ void main() {
   });
 
   group('startFrameAnalysis mapping', () {
-    test('maps every DuetFrameAnalysisConfig field to the api type',
-        () async {
+    test('maps every DuetFrameAnalysisConfig field to the api type', () async {
       await platform.startFrameAnalysis(
         const DuetFrameAnalysisConfig(
           skipFrames: 5,
@@ -217,8 +224,9 @@ void main() {
           analysisLoadTarget: 0.5,
           maxDetections: 32,
           perClassActions: {
-            DuetDetectedObject.person:
-                DuetDetectionActions(startRecording: true),
+            DuetDetectedObject.person: DuetDetectionActions(
+              startRecording: true,
+            ),
             DuetDetectedObject.dog: DuetDetectionActions(
               takePhoto: true,
               photoJpegQuality: 70,
@@ -300,8 +308,7 @@ void main() {
       expect(api.stream!.durationMs, isNull);
     });
 
-    test('an unknown-only allowlist maps to [-1], not "accept all"',
-        () async {
+    test('an unknown-only allowlist maps to [-1], not "accept all"', () async {
       await platform.startFrameAnalysis(
         const DuetFrameAnalysisConfig(
           allowedObjects: {DuetDetectedObject.unknown},
@@ -311,8 +318,7 @@ void main() {
       expect(hostApi.frameAnalysisConfig!.allowedClassIds, [-1]);
     });
 
-    test('unknown mixed into an allowlist keeps the real class ids',
-        () async {
+    test('unknown mixed into an allowlist keeps the real class ids', () async {
       await platform.startFrameAnalysis(
         const DuetFrameAnalysisConfig(
           allowedObjects: {
@@ -387,8 +393,7 @@ void main() {
     });
 
     test('setFocusPoint maps Offset to x/y', () async {
-      await platform.setFocusPoint(const Offset(0.25, 0.75),
-          cameraId: 'cam0');
+      await platform.setFocusPoint(const Offset(0.25, 0.75), cameraId: 'cam0');
       expect(hostApi.focusArgs, [0.25, 0.75, 'cam0']);
     });
 
@@ -407,8 +412,7 @@ void main() {
   });
 
   group('startRecording', () {
-    test('passes audioEnabled true, h264, mediaRecorder by default',
-        () async {
+    test('passes audioEnabled true, h264, mediaRecorder by default', () async {
       await platform.startRecording();
       expect(
         hostApi.recordingArgs,
@@ -604,18 +608,20 @@ void main() {
       }
     });
 
-    test('non-lifecycle state names leave the cached state unchanged',
-        () async {
-      platform.captureEventStream.listen((_) {});
-      await sendCaptureEvent(
-        ApiCaptureEvent(type: 'stateChanged', stateName: 'recording'),
-      );
-      await sendCaptureEvent(
-        ApiCaptureEvent(type: 'stateChanged', stateName: 'autoCapturing'),
-      );
+    test(
+      'non-lifecycle state names leave the cached state unchanged',
+      () async {
+        platform.captureEventStream.listen((_) {});
+        await sendCaptureEvent(
+          ApiCaptureEvent(type: 'stateChanged', stateName: 'recording'),
+        );
+        await sendCaptureEvent(
+          ApiCaptureEvent(type: 'stateChanged', stateName: 'autoCapturing'),
+        );
 
-      expect(platform.state, const DuetRecording());
-    });
+        expect(platform.state, const DuetRecording());
+      },
+    );
 
     test('commands transition state on success', () async {
       await platform.startPreview();
@@ -637,20 +643,24 @@ void main() {
       expect(platform.state, const DuetInitialized());
     });
 
-    test('a failed command rethrows but leaves the lifecycle state alone',
-        () async {
-      hostApi.error =
-          PlatformException(code: 'no_camera', message: 'Camera not opened');
+    test(
+      'a failed command rethrows but leaves the lifecycle state alone',
+      () async {
+        hostApi.error = PlatformException(
+          code: 'no_camera',
+          message: 'Camera not opened',
+        );
 
-      final before = platform.state;
-      await expectLater(
-        platform.startPreview(),
-        throwsA(isA<PlatformException>()),
-      );
-      // A rejected command means the session was left exactly as it was;
-      // only native CaptureError/StateChanged events move the lifecycle.
-      expect(platform.state, before);
-    });
+        final before = platform.state;
+        await expectLater(
+          platform.startPreview(),
+          throwsA(isA<PlatformException>()),
+        );
+        // A rejected command means the session was left exactly as it was;
+        // only native CaptureError/StateChanged events move the lifecycle.
+        expect(platform.state, before);
+      },
+    );
 
     test('an error event transitions to DuetError', () async {
       platform.captureEventStream.listen((_) {});
@@ -696,15 +706,17 @@ void main() {
       expect(platform.state, before);
     });
 
-    test(
-        'informational error events reach listeners without clobbering '
+    test('informational error events reach listeners without clobbering '
         'the lifecycle state', () async {
       final events = <DuetCaptureEvent>[];
       final sub = platform.captureEventStream.listen(events.add);
       addTearDown(sub.cancel);
-      await sendCaptureEvent(ApiCaptureEvent(
-        type: 'stateChanged', stateName: 'recording',
-      ));
+      await sendCaptureEvent(
+        ApiCaptureEvent(
+          type: 'stateChanged',
+          stateName: 'recording',
+        ),
+      );
       expect(platform.state, const DuetRecording());
 
       // A healthy recording plus errors documented as non-fatal: torch
@@ -768,55 +780,61 @@ void main() {
   });
 
   group('malformed and unknown events', () {
-    test('videoFileReady without filePath emits a malformed_event error',
-        () async {
-      final events = <DuetCaptureEvent>[];
-      final sub = platform.captureEventStream.listen(events.add);
-      addTearDown(sub.cancel);
+    test(
+      'videoFileReady without filePath emits a malformed_event error',
+      () async {
+        final events = <DuetCaptureEvent>[];
+        final sub = platform.captureEventStream.listen(events.add);
+        addTearDown(sub.cancel);
 
-      await sendCaptureEvent(
-        ApiCaptureEvent(type: 'videoFileReady', cameraId: 'cam0'),
-      );
-      await pumpEventQueue();
+        await sendCaptureEvent(
+          ApiCaptureEvent(type: 'videoFileReady', cameraId: 'cam0'),
+        );
+        await pumpEventQueue();
 
-      expect(events, hasLength(1));
-      final error = events.single as CaptureError;
-      expect(error.code, DuetErrorCode.malformedEvent);
-      expect(error.cameraId, 'cam0');
-    });
+        expect(events, hasLength(1));
+        final error = events.single as CaptureError;
+        expect(error.code, DuetErrorCode.malformedEvent);
+        expect(error.cameraId, 'cam0');
+      },
+    );
 
-    test('photoCaptured without cameraId emits a malformed_event error',
-        () async {
-      final events = <DuetCaptureEvent>[];
-      final sub = platform.captureEventStream.listen(events.add);
-      addTearDown(sub.cancel);
+    test(
+      'photoCaptured without cameraId emits a malformed_event error',
+      () async {
+        final events = <DuetCaptureEvent>[];
+        final sub = platform.captureEventStream.listen(events.add);
+        addTearDown(sub.cancel);
 
-      await sendCaptureEvent(
-        ApiCaptureEvent(type: 'photoCaptured', filePath: '/p.jpg'),
-      );
-      await pumpEventQueue();
+        await sendCaptureEvent(
+          ApiCaptureEvent(type: 'photoCaptured', filePath: '/p.jpg'),
+        );
+        await pumpEventQueue();
 
-      expect(events.single, isA<CaptureError>());
-      expect(
-        (events.single as CaptureError).code,
-        DuetErrorCode.malformedEvent,
-      );
-    });
+        expect(events.single, isA<CaptureError>());
+        expect(
+          (events.single as CaptureError).code,
+          DuetErrorCode.malformedEvent,
+        );
+      },
+    );
 
-    test('stateChanged without stateName emits a malformed_event error',
-        () async {
-      final events = <DuetCaptureEvent>[];
-      final sub = platform.captureEventStream.listen(events.add);
-      addTearDown(sub.cancel);
+    test(
+      'stateChanged without stateName emits a malformed_event error',
+      () async {
+        final events = <DuetCaptureEvent>[];
+        final sub = platform.captureEventStream.listen(events.add);
+        addTearDown(sub.cancel);
 
-      await sendCaptureEvent(ApiCaptureEvent(type: 'stateChanged'));
-      await pumpEventQueue();
+        await sendCaptureEvent(ApiCaptureEvent(type: 'stateChanged'));
+        await pumpEventQueue();
 
-      expect(
-        (events.single as CaptureError).code,
-        DuetErrorCode.malformedEvent,
-      );
-    });
+        expect(
+          (events.single as CaptureError).code,
+          DuetErrorCode.malformedEvent,
+        );
+      },
+    );
 
     test('well-formed file events still map to their models', () async {
       final events = <DuetCaptureEvent>[];
@@ -863,8 +881,7 @@ void main() {
       );
     });
 
-    test('info events map to CaptureInfo (thermal notices etc.)',
-        () async {
+    test('info events map to CaptureInfo (thermal notices etc.)', () async {
       final events = <DuetCaptureEvent>[];
       final sub = platform.captureEventStream.listen(events.add);
       addTearDown(sub.cancel);
@@ -890,8 +907,7 @@ void main() {
       );
     });
 
-    test('unknown event types are dropped, not surfaced as errors',
-        () async {
+    test('unknown event types are dropped, not surfaced as errors', () async {
       final events = <DuetCaptureEvent>[];
       final sub = platform.captureEventStream.listen(events.add);
       addTearDown(sub.cancel);

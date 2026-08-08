@@ -12,15 +12,14 @@ DuetDetectionBox box(
   double size = 0.2,
   DuetDetectedObject object = DuetDetectedObject.person,
   double score = 0.9,
-}) =>
-    DuetDetectionBox(
-      object: object,
-      score: score,
-      xmin: x,
-      ymin: y,
-      xmax: x + size,
-      ymax: y + size,
-    );
+}) => DuetDetectionBox(
+  object: object,
+  score: score,
+  xmin: x,
+  ymin: y,
+  xmax: x + size,
+  ymax: y + size,
+);
 
 DuetAnalysisResult result(List<DuetDetectionBox> detections) =>
     DuetAnalysisResult(
@@ -35,15 +34,15 @@ void main() {
   late StreamController<DuetAnalysisResult> source;
 
   Widget host({Color Function(DuetDetectedObject)? colorFor}) => MaterialApp(
-        home: SizedBox(
-          width: 400,
-          height: 300,
-          child: DuetAnimatedDetectionOverlay(
-            results: source.stream,
-            colorFor: colorFor,
-          ),
-        ),
-      );
+    home: SizedBox(
+      width: 400,
+      height: 300,
+      child: DuetAnimatedDetectionOverlay(
+        results: source.stream,
+        colorFor: colorFor,
+      ),
+    ),
+  );
 
   DuetAnimatedDetectionOverlayState state(WidgetTester tester) =>
       tester.state<DuetAnimatedDetectionOverlayState>(
@@ -117,8 +116,9 @@ void main() {
     expect(state(tester).paintedBoxes(), isEmpty);
   });
 
-  testWidgets('coasting through a flicker neither fades nor jumps',
-      (tester) async {
+  testWidgets('coasting through a flicker neither fades nor jumps', (
+    tester,
+  ) async {
     await tester.pumpWidget(host());
     source.add(result([box(0.1, 0.1)]));
     await tester.pump();
@@ -139,8 +139,7 @@ void main() {
     expect(state(tester).paintedBoxes().single.trackId, 1);
   });
 
-  testWidgets('per-class colors are stable and overridable',
-      (tester) async {
+  testWidgets('per-class colors are stable and overridable', (tester) async {
     // Defaults: distinct classes get distinct hues.
     expect(
       DuetAnimatedDetectionOverlay.defaultColorFor(
@@ -162,11 +161,11 @@ void main() {
     await tester.pumpAndSettle();
   });
 
-  testWidgets('score fade renders low-confidence boxes translucent',
-      (tester) async {
+  testWidgets('score fade renders low-confidence boxes translucent', (
+    tester,
+  ) async {
     await tester.pumpWidget(host());
-    source
-        .add(result([box(0.1, 0.1, score: 0.4), box(0.6, 0.6, score: 1)]));
+    source.add(result([box(0.1, 0.1, score: 0.4), box(0.6, 0.6, score: 1)]));
     await tester.pump();
     await tester.pumpAndSettle();
     final boxes = state(tester).paintedBoxes();

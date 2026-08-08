@@ -10,11 +10,9 @@ import 'package:pigeon/pigeon.dart';
         '../duet_media_ios/ios/duet_media_ios/Sources/duet_media_ios/DuetMediaApi.g.swift',
   ),
 )
-
 // ---------------------------------------------------------------------------
 // Enums
 // ---------------------------------------------------------------------------
-
 enum ApiLensDirection {
   front,
   back,

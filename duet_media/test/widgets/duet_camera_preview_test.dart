@@ -27,8 +27,9 @@ void main() {
   setUp(() {
     mockPlatform = MockDuetMediaPlatform();
     media = DuetMedia(platform: mockPlatform);
-    when(() => mockPlatform.setZoom(any(), cameraId: any(named: 'cameraId')))
-        .thenAnswer((_) async {});
+    when(
+      () => mockPlatform.setZoom(any(), cameraId: any(named: 'cameraId')),
+    ).thenAnswer((_) async {});
     when(
       () => mockPlatform.setFocusPoint(
         any(),
@@ -61,16 +62,15 @@ void main() {
   });
 
   Widget host(Widget child) => MaterialApp(
-        home: Scaffold(
-          body: Center(
-            child: SizedBox(width: 400, height: 300, child: child),
-          ),
-        ),
-      );
+    home: Scaffold(
+      body: Center(
+        child: SizedBox(width: 400, height: 300, child: child),
+      ),
+    ),
+  );
 
   group('long-press AE/AF lock', () {
-    testWidgets('long-press focuses, exposes, then locks both',
-        (tester) async {
+    testWidgets('long-press focuses, exposes, then locks both', (tester) async {
       var locked = false;
       await tester.pumpWidget(
         host(
@@ -119,8 +119,7 @@ void main() {
       );
     });
 
-    testWidgets('the next tap releases the lock and refocuses',
-        (tester) async {
+    testWidgets('the next tap releases the lock and refocuses', (tester) async {
       var locked = false;
       await tester.pumpWidget(
         host(
@@ -204,8 +203,7 @@ void main() {
       expect(texture.textureId, 1);
     });
 
-    testWidgets('renders the secondary texture when requested',
-        (tester) async {
+    testWidgets('renders the secondary texture when requested', (tester) async {
       await tester.pumpWidget(
         host(
           DuetCameraPreview(
@@ -219,8 +217,9 @@ void main() {
       expect(texture.textureId, 2);
     });
 
-    testWidgets('secondary on a single session renders nothing',
-        (tester) async {
+    testWidgets('secondary on a single session renders nothing', (
+      tester,
+    ) async {
       await tester.pumpWidget(
         host(
           DuetCameraPreview(
@@ -233,8 +232,7 @@ void main() {
       expect(find.byType(Texture), findsNothing);
     });
 
-    testWidgets('applies the sensor rotation as quarter turns',
-        (tester) async {
+    testWidgets('applies the sensor rotation as quarter turns', (tester) async {
       const rotatedIds = DuetTextureIds(
         primary: 1,
         primaryOrientation: 90,
@@ -264,8 +262,7 @@ void main() {
   });
 
   group('tap to focus', () {
-    testWidgets('sends normalized focus and exposure points',
-        (tester) async {
+    testWidgets('sends normalized focus and exposure points', (tester) async {
       Offset? reported;
       await tester.pumpWidget(
         host(
@@ -427,11 +424,11 @@ void main() {
       expect(lastZoom, 2.0);
     });
 
-    testWidgets('coalesces zoom sends while one is in flight',
-        (tester) async {
+    testWidgets('coalesces zoom sends while one is in flight', (tester) async {
       final completers = <Completer<void>>[];
-      when(() => mockPlatform.setZoom(any(), cameraId: any(named: 'cameraId')))
-          .thenAnswer((_) {
+      when(
+        () => mockPlatform.setZoom(any(), cameraId: any(named: 'cameraId')),
+      ).thenAnswer((_) {
         final c = Completer<void>();
         completers.add(c);
         return c.future;

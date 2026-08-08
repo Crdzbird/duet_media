@@ -32,11 +32,11 @@ class DuetDetectionZone {
     required this.name,
     required Rect rect,
   }) : polygon = [
-          rect.topLeft,
-          rect.topRight,
-          rect.bottomRight,
-          rect.bottomLeft,
-        ];
+         rect.topLeft,
+         rect.topRight,
+         rect.bottomRight,
+         rect.bottomLeft,
+       ];
 
   /// Identifies the zone in events (unique per monitor).
   final String name;
@@ -54,8 +54,7 @@ class DuetDetectionZone {
       final b = polygon[j];
       final crosses = (a.dy > point.dy) != (b.dy > point.dy);
       if (crosses) {
-        final xAtY =
-            (b.dx - a.dx) * (point.dy - a.dy) / (b.dy - a.dy) + a.dx;
+        final xAtY = (b.dx - a.dx) * (point.dy - a.dy) / (b.dy - a.dy) + a.dx;
         if (point.dx <= xAtY) inside = !inside;
       }
     }
@@ -66,15 +65,18 @@ class DuetDetectionZone {
   bool containsBox(
     DuetDetectionBox box, {
     DuetZoneAnchor anchor = DuetZoneAnchor.bottomCenter,
-  }) =>
-      contains(_anchorPoint(box, anchor));
+  }) => contains(_anchorPoint(box, anchor));
 
   static Offset _anchorPoint(DuetDetectionBox box, DuetZoneAnchor anchor) =>
       switch (anchor) {
-        DuetZoneAnchor.center =>
-          Offset((box.xmin + box.xmax) / 2, (box.ymin + box.ymax) / 2),
-        DuetZoneAnchor.bottomCenter =>
-          Offset((box.xmin + box.xmax) / 2, box.ymax),
+        DuetZoneAnchor.center => Offset(
+          (box.xmin + box.xmax) / 2,
+          (box.ymin + box.ymax) / 2,
+        ),
+        DuetZoneAnchor.bottomCenter => Offset(
+          (box.xmin + box.xmax) / 2,
+          box.ymax,
+        ),
       };
 }
 
@@ -157,9 +159,9 @@ class DuetZoneMonitor {
     required this.zones,
     this.anchor = DuetZoneAnchor.bottomCenter,
   }) : assert(
-          zones.map((z) => z.name).toSet().length == zones.length,
-          'zone names must be unique',
-        );
+         zones.map((z) => z.name).toSet().length == zones.length,
+         'zone names must be unique',
+       );
 
   /// The monitored zones.
   final List<DuetDetectionZone> zones;
@@ -196,9 +198,9 @@ class DuetZoneMonitor {
       // is the hysteresis that stops brief model misses double-firing.
       for (final id in Set<int>.from(inside)) {
         final stillTracked = liveIds.contains(id);
-        final gone = frame.events
-            .whereType<DuetObjectExited>()
-            .any((e) => e.trackId == id);
+        final gone = frame.events.whereType<DuetObjectExited>().any(
+          (e) => e.trackId == id,
+        );
         if ((stillTracked && !nowInside.contains(id)) || gone) {
           inside.remove(id);
           events.add(DuetZoneExited(zone: zone, trackId: id));

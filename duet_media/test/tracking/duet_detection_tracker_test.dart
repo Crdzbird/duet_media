@@ -10,15 +10,14 @@ DuetDetectionBox box(
   double size = 0.2,
   DuetDetectedObject object = DuetDetectedObject.person,
   double score = 0.9,
-}) =>
-    DuetDetectionBox(
-      object: object,
-      score: score,
-      xmin: x,
-      ymin: y,
-      xmax: x + size,
-      ymax: y + size,
-    );
+}) => DuetDetectionBox(
+  object: object,
+  score: score,
+  xmin: x,
+  ymin: y,
+  xmax: x + size,
+  ymax: y + size,
+);
 
 void main() {
   group('DuetDetectionTracker', () {
@@ -104,8 +103,7 @@ void main() {
       expect(f.events.single, isA<DuetObjectEntered>());
     });
 
-    test('bind skips detector-inactive results and tracks the rest',
-        () async {
+    test('bind skips detector-inactive results and tracks the rest', () async {
       final tracker = DuetDetectionTracker();
       final source = Stream<DuetAnalysisResult>.fromIterable([
         // Detector inactive: no detections field -> skipped entirely.

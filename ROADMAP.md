@@ -161,9 +161,10 @@ control-refresh machinery and capability plumbing:
 - **F4.3 Docs & cookbook** — task-oriented guides (selfie recorder,
   security cam, dual vlog, detection doorbell) + dartdoc pass; the README
   is good but single-page. | M
-- **F4.4 Publishing readiness** — drop `publish_to: none`, pana score to
-  ≥90%, platform notes, semver discipline; 7.x groundwork is already
-  done. | S
+- **F4.4 ✅ Publishing readiness** — publish_to removed, hosted
+  constraints + pubspec_overrides.yaml monorepo wiring, pana 150/160
+  (94% — homepage check pends on the repo going public), dry-runs
+  clean, PUBLISHING.md with order + per-release checklist. | S
 - **F4.5 Hardware CI smoke** — Firebase Test Lab (or local `flutter
   drive` on the Pixel) running init→preview→switch→photo→record on real
   hardware per PR — this session proved how much only hardware catches. | M

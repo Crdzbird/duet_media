@@ -105,8 +105,8 @@ class DuetDetectionTracker {
   DuetDetectionTracker({
     this.iouThreshold = 0.3,
     this.maxMisses = 3,
-  })  : assert(iouThreshold > 0 && iouThreshold < 1, 'iou in (0,1)'),
-        assert(maxMisses >= 0, 'maxMisses >= 0');
+  }) : assert(iouThreshold > 0 && iouThreshold < 1, 'iou in (0,1)'),
+       assert(maxMisses >= 0, 'maxMisses >= 0');
 
   /// Minimum intersection-over-union for a detection to continue a track.
   final double iouThreshold;
@@ -124,8 +124,7 @@ class DuetDetectionTracker {
     final inter = ra.intersect(rb);
     if (inter.width <= 0 || inter.height <= 0) return 0;
     final interArea = inter.width * inter.height;
-    final unionArea =
-        ra.width * ra.height + rb.width * rb.height - interArea;
+    final unionArea = ra.width * ra.height + rb.width * rb.height - interArea;
     return unionArea <= 0 ? 0 : interArea / unionArea;
   }
 
@@ -210,8 +209,7 @@ class DuetDetectionTracker {
   /// Transforms an analysis stream into tracked frames. Results without
   /// detections (detector inactive) are skipped; empty detection lists
   /// still advance aging so exits fire.
-  Stream<DuetTrackedFrame> bind(Stream<DuetAnalysisResult> results) =>
-      results
-          .where((r) => r.detections != null)
-          .map((r) => update(r.detections!));
+  Stream<DuetTrackedFrame> bind(Stream<DuetAnalysisResult> results) => results
+      .where((r) => r.detections != null)
+      .map((r) => update(r.detections!));
 }

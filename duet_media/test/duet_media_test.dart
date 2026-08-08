@@ -23,8 +23,7 @@ void main() {
 
   group('DuetMedia', () {
     test('state delegates to platform', () {
-      when(() => mockPlatform.state)
-          .thenReturn(const DuetUninitialized());
+      when(() => mockPlatform.state).thenReturn(const DuetUninitialized());
       expect(media.state, isA<DuetUninitialized>());
     });
 
@@ -34,8 +33,9 @@ void main() {
         maxSingleResolution: DuetResolutionPreset.fhd1080,
         cameras: [],
       );
-      when(() => mockPlatform.queryDeviceCapabilities())
-          .thenAnswer((_) async => caps);
+      when(
+        () => mockPlatform.queryDeviceCapabilities(),
+      ).thenAnswer((_) async => caps);
 
       final result = await media.queryDeviceCapabilities();
 
@@ -44,8 +44,7 @@ void main() {
     });
 
     test('startPreview delegates to platform', () async {
-      when(() => mockPlatform.startPreview())
-          .thenAnswer((_) async {});
+      when(() => mockPlatform.startPreview()).thenAnswer((_) async {});
 
       await media.startPreview();
 
@@ -63,15 +62,13 @@ void main() {
           nativeAnalysisUs: 30000,
         ),
       ];
-      when(() => mockPlatform.getPerfStats())
-          .thenAnswer((_) async => stats);
+      when(() => mockPlatform.getPerfStats()).thenAnswer((_) async => stats);
 
       expect(await media.getPerfStats(), stats);
     });
 
     test('switchCamera delegates to platform', () async {
-      when(() => mockPlatform.switchCamera(any()))
-          .thenAnswer((_) async {});
+      when(() => mockPlatform.switchCamera(any())).thenAnswer((_) async {});
 
       await media.switchCamera('front_camera');
 
@@ -79,8 +76,7 @@ void main() {
     });
 
     test('stopRecording delegates to platform', () async {
-      when(() => mockPlatform.stopRecording())
-          .thenAnswer((_) async {});
+      when(() => mockPlatform.stopRecording()).thenAnswer((_) async {});
 
       await media.stopRecording();
 
@@ -88,8 +84,9 @@ void main() {
     });
 
     test('takePicture delegates to platform', () async {
-      when(() => mockPlatform.takePicture(cameraId: any(named: 'cameraId')))
-          .thenAnswer((_) async => '/path/to/photo.jpg');
+      when(
+        () => mockPlatform.takePicture(cameraId: any(named: 'cameraId')),
+      ).thenAnswer((_) async => '/path/to/photo.jpg');
 
       final path = await media.takePicture();
 
@@ -97,8 +94,7 @@ void main() {
     });
 
     test('dispose delegates to platform', () async {
-      when(() => mockPlatform.dispose())
-          .thenAnswer((_) async {});
+      when(() => mockPlatform.dispose()).thenAnswer((_) async {});
 
       await media.dispose();
 
@@ -106,8 +102,9 @@ void main() {
     });
 
     test('stateStream delegates to platform', () {
-      when(() => mockPlatform.stateStream)
-          .thenAnswer((_) => const Stream.empty());
+      when(
+        () => mockPlatform.stateStream,
+      ).thenAnswer((_) => const Stream.empty());
 
       expect(media.stateStream, emitsDone);
       verify(() => mockPlatform.stateStream).called(1);
@@ -131,8 +128,9 @@ void main() {
     });
 
     test('startFrameAnalysis forwards the config', () async {
-      when(() => mockPlatform.startFrameAnalysis(any()))
-          .thenAnswer((_) async {});
+      when(
+        () => mockPlatform.startFrameAnalysis(any()),
+      ).thenAnswer((_) async {});
 
       const config = DuetFrameAnalysisConfig(modelPath: '/m.tflite');
       await media.startFrameAnalysis(config);
@@ -141,8 +139,9 @@ void main() {
     });
 
     test('startFrameAnalysis defaults to the default config', () async {
-      when(() => mockPlatform.startFrameAnalysis(any()))
-          .thenAnswer((_) async {});
+      when(
+        () => mockPlatform.startFrameAnalysis(any()),
+      ).thenAnswer((_) async {});
 
       await media.startFrameAnalysis();
 
@@ -155,10 +154,8 @@ void main() {
       ).called(1);
     });
 
-    test('startStreaming defaults to a never-ending stream config',
-        () async {
-      when(() => mockPlatform.startStreaming(any()))
-          .thenAnswer((_) async {});
+    test('startStreaming defaults to a never-ending stream config', () async {
+      when(() => mockPlatform.startStreaming(any())).thenAnswer((_) async {});
 
       await media.startStreaming();
 

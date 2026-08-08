@@ -76,17 +76,17 @@ final class DuetAnalysisResult extends Equatable {
 
   @override
   List<Object?> get props => [
-        motionDetected,
-        changePercentage,
-        humanDetected,
-        humanConfidence,
-        objectDetected,
-        objectType,
-        objectScore,
-        lensDirection,
-        cameraId,
-        luminance,
-        isLowLight,
-        detections,
-      ];
+    motionDetected,
+    changePercentage,
+    humanDetected,
+    humanConfidence,
+    objectDetected,
+    objectType,
+    objectScore,
+    lensDirection,
+    cameraId,
+    luminance,
+    isLowLight,
+    detections,
+  ];
 }

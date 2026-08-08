@@ -131,38 +131,37 @@ class DuetCameraValue {
     Object? lastInfo = _unset,
     Object? lastPhotoPath = _unset,
     Object? lastVideoPath = _unset,
-  }) =>
-      DuetCameraValue(
-        isInitialized: isInitialized ?? this.isInitialized,
-        textureIds: textureIds == _unset
-            ? this.textureIds
-            : textureIds as DuetTextureIds?,
-        capabilities: capabilities == _unset
-            ? this.capabilities
-            : capabilities as DuetDeviceCapabilities?,
-        activeCameraId: activeCameraId == _unset
-            ? this.activeCameraId
-            : activeCameraId as String?,
-        state: state ?? this.state,
-        isAnalyzing: isAnalyzing ?? this.isAnalyzing,
-        isStreaming: isStreaming ?? this.isStreaming,
-        zoom: zoom ?? this.zoom,
-        torchEnabled: torchEnabled ?? this.torchEnabled,
-        exposureOffset: exposureOffset ?? this.exposureOffset,
-        focusLocked: focusLocked ?? this.focusLocked,
-        exposureLocked: exposureLocked ?? this.exposureLocked,
-        deviceRotationDegrees:
-            deviceRotationDegrees ?? this.deviceRotationDegrees,
-        lastError:
-            lastError == _unset ? this.lastError : lastError as CaptureError?,
-        lastInfo: lastInfo == _unset ? this.lastInfo : lastInfo as CaptureInfo?,
-        lastPhotoPath: lastPhotoPath == _unset
-            ? this.lastPhotoPath
-            : lastPhotoPath as String?,
-        lastVideoPath: lastVideoPath == _unset
-            ? this.lastVideoPath
-            : lastVideoPath as String?,
-      );
+  }) => DuetCameraValue(
+    isInitialized: isInitialized ?? this.isInitialized,
+    textureIds: textureIds == _unset
+        ? this.textureIds
+        : textureIds as DuetTextureIds?,
+    capabilities: capabilities == _unset
+        ? this.capabilities
+        : capabilities as DuetDeviceCapabilities?,
+    activeCameraId: activeCameraId == _unset
+        ? this.activeCameraId
+        : activeCameraId as String?,
+    state: state ?? this.state,
+    isAnalyzing: isAnalyzing ?? this.isAnalyzing,
+    isStreaming: isStreaming ?? this.isStreaming,
+    zoom: zoom ?? this.zoom,
+    torchEnabled: torchEnabled ?? this.torchEnabled,
+    exposureOffset: exposureOffset ?? this.exposureOffset,
+    focusLocked: focusLocked ?? this.focusLocked,
+    exposureLocked: exposureLocked ?? this.exposureLocked,
+    deviceRotationDegrees: deviceRotationDegrees ?? this.deviceRotationDegrees,
+    lastError: lastError == _unset
+        ? this.lastError
+        : lastError as CaptureError?,
+    lastInfo: lastInfo == _unset ? this.lastInfo : lastInfo as CaptureInfo?,
+    lastPhotoPath: lastPhotoPath == _unset
+        ? this.lastPhotoPath
+        : lastPhotoPath as String?,
+    lastVideoPath: lastVideoPath == _unset
+        ? this.lastVideoPath
+        : lastVideoPath as String?,
+  );
 
   /// The active camera's description from [capabilities], when known.
   DuetCameraDescription? get activeCamera {
@@ -206,8 +205,8 @@ class DuetCameraController extends ValueNotifier<DuetCameraValue> {
   /// Creates a controller. Optionally wraps an existing [media] facade
   /// (a fresh one is created otherwise).
   DuetCameraController({DuetMedia? media})
-      : media = media ?? DuetMedia(),
-        super(const DuetCameraValue.uninitialized());
+    : media = media ?? DuetMedia(),
+      super(const DuetCameraValue.uninitialized());
 
   /// The wrapped facade — the raw streams
   /// ([DuetMedia.analysisStream], [DuetMedia.streamFrameStream], …)
@@ -360,17 +359,16 @@ class DuetCameraController extends ValueNotifier<DuetCameraValue> {
     DuetRecordingEngine engine = DuetRecordingEngine.mediaRecorder,
     double? timelapseSpeed,
     DuetCompositeConfig? composite,
-  }) =>
-      media.startRecording(
-        outputDirectory: outputDirectory,
-        videoBitrate: videoBitrate,
-        maxDuration: maxDuration,
-        audioEnabled: audioEnabled,
-        codec: codec,
-        engine: engine,
-        timelapseSpeed: timelapseSpeed,
-        composite: composite,
-      );
+  }) => media.startRecording(
+    outputDirectory: outputDirectory,
+    videoBitrate: videoBitrate,
+    maxDuration: maxDuration,
+    audioEnabled: audioEnabled,
+    codec: codec,
+    engine: engine,
+    timelapseSpeed: timelapseSpeed,
+    composite: composite,
+  );
 
   /// Pauses the active recording.
   Future<void> pauseRecording() => media.pauseRecording();

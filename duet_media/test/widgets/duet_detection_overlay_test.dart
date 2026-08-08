@@ -24,20 +24,19 @@ void main() {
       );
 
   Widget host(Stream<DuetAnalysisResult> results) => MaterialApp(
-        home: SizedBox(
-          width: 400,
-          height: 300,
-          child: DuetDetectionOverlay(results: results),
-        ),
-      );
+    home: SizedBox(
+      width: 400,
+      height: 300,
+      child: DuetDetectionOverlay(results: results),
+    ),
+  );
 
-  CustomPaint overlayPaint(WidgetTester tester) =>
-      tester.widget<CustomPaint>(
-        find.descendant(
-          of: find.byType(DuetDetectionOverlay),
-          matching: find.byType(CustomPaint),
-        ),
-      );
+  CustomPaint overlayPaint(WidgetTester tester) => tester.widget<CustomPaint>(
+    find.descendant(
+      of: find.byType(DuetDetectionOverlay),
+      matching: find.byType(CustomPaint),
+    ),
+  );
 
   testWidgets('renders boxes from the stream', (tester) async {
     final controller = StreamController<DuetAnalysisResult>.broadcast();
@@ -70,8 +69,9 @@ void main() {
     await tester.pump(const Duration(seconds: 2));
   });
 
-  testWidgets('null detections (detector inactive) keep current boxes',
-      (tester) async {
+  testWidgets('null detections (detector inactive) keep current boxes', (
+    tester,
+  ) async {
     final controller = StreamController<DuetAnalysisResult>.broadcast();
     addTearDown(controller.close);
     await tester.pumpWidget(host(controller.stream));

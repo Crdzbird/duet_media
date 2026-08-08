@@ -37,8 +37,9 @@ void main() {
     states = StreamController<DuetRecordingState>.broadcast();
     when(() => platform.captureEventStream).thenAnswer((_) => events.stream);
     when(() => platform.stateStream).thenAnswer((_) => states.stream);
-    when(() => platform.deviceRotationStream)
-        .thenAnswer((_) => const Stream.empty());
+    when(
+      () => platform.deviceRotationStream,
+    ).thenAnswer((_) => const Stream.empty());
     when(() => platform.deviceRotation).thenReturn(0);
     when(platform.queryDeviceCapabilities).thenAnswer((_) async => caps);
     when(() => platform.state).thenReturn(const DuetInitialized());
@@ -60,8 +61,8 @@ void main() {
   });
 
   Future<void> init() => controller.initialize(
-        mode: const SingleCameraMode(cameraId: 'back0'),
-      );
+    mode: const SingleCameraMode(cameraId: 'back0'),
+  );
 
   test('soft recovery: a disconnect re-arms the preview', () async {
     await init();
@@ -88,8 +89,7 @@ void main() {
     r.dispose();
   });
 
-  test('hard recovery: preview failure escalates to reinitialize',
-      () async {
+  test('hard recovery: preview failure escalates to reinitialize', () async {
     await init();
     var recovered = 0;
     var previewCalls = 0;
