@@ -170,18 +170,19 @@ void main() {
     await init();
     clearInteractions(platform);
 
-    events.add(
-      const CaptureError(
-        message: 'not fatal',
-        code: DuetErrorCode.modelLoadFailed,
-      ),
-    );
-    events.add(
-      const CaptureError(
-        message: 'ios handles this',
-        code: DuetErrorCode.cameraInterrupted,
-      ),
-    );
+    events
+      ..add(
+        const CaptureError(
+          message: 'not fatal',
+          code: DuetErrorCode.modelLoadFailed,
+        ),
+      )
+      ..add(
+        const CaptureError(
+          message: 'ios handles this',
+          code: DuetErrorCode.cameraInterrupted,
+        ),
+      );
     await Future<void>.delayed(const Duration(milliseconds: 30));
 
     verifyNever(platform.startPreview);
