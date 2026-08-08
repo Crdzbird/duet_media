@@ -42,5 +42,7 @@ export 'package:duet_media_platform_interface/duet_media_platform_interface.dart
 export 'src/duet_media.dart';
 export 'src/tracking/duet_detection_tracker.dart';
 export 'src/tracking/duet_detection_zones.dart';
+export 'src/widgets/duet_animated_detection_overlay.dart'
+    hide DuetAnimatedDetectionOverlayState;
 export 'src/widgets/duet_camera_preview.dart';
 export 'src/widgets/duet_detection_overlay.dart';
