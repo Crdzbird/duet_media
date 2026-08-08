@@ -157,7 +157,7 @@ abstract class DuetMediaPlatform extends PlatformInterface {
   /// detection. Replaces any active stream configuration.
   ///
   /// With the default config ([DuetStreamConfig.duration] null) the
-  /// stream runs until [stopStreaming]; set a duration to auto-stop.
+  /// stream runs until `stopStreaming`; set a duration to auto-stop.
   Future<void> startStreaming([DuetStreamConfig config]);
 
   /// Stops frame streaming (manual or detection-triggered).

@@ -289,6 +289,21 @@ call, with doubling backoff up to `maxAttempts`. iOS
 `camera_interrupted`/`camera_runtime_error` are excluded by default —
 the platform resumes those itself.
 
+## Cookbook
+
+Task-oriented guides with complete, working snippets:
+
+- [Selfie recorder](doc/cookbook/selfie_recorder.md) — mirrored front
+  camera, AE/AF lock, flash photos, HEVC and timelapse clips.
+- [Security camera](doc/cookbook/security_cam.md) — person-triggered
+  recording, detection zones, adaptive cadence, thermal awareness and
+  auto-recovery.
+- [Dual vlog](doc/cookbook/dual_vlog.md) — both cameras live, two
+  synchronized files or one composited picture-in-picture clip.
+- [Detection doorbell](doc/cookbook/detection_doorbell.md) — on-device
+  person detection with snapshots, event-driven JPEG streaming, per-class
+  actions and model hot-swap.
+
 ## Model asset setup
 
 The TFLite model is loaded from a **file path**, not a Flutter asset. Either

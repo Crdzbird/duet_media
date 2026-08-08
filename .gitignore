@@ -48,3 +48,4 @@ build/
 .settings
 # SwiftPM build caches (duet_media_ios) — never commit
 duet_media_ios/ios/duet_media_ios/.build/
+doc/api
