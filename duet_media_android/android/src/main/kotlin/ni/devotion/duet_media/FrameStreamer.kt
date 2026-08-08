@@ -111,6 +111,15 @@ class FrameStreamer(
      * [config] was supplied at all — an explicit config with a null duration
      * means "stream until [stop]". No-op on a stopped (single-use) streamer.
      */
+    /**
+     * Thermal degradation (P3.2): multiplies the pacing interval so a hot
+     * device streams fewer frames (2 = half the configured fps). 1 = no
+     * degradation. Set by the owning session from the thermal ladder; read
+     * on the camera thread in [shouldStream].
+     */
+    @Volatile
+    var thermalIntervalMultiplier = 1L
+
     fun start(config: ApiStreamConfig?, defaultDurationMs: Long?) {
         synchronized(frameLock) { if (released) return }
         val fps = (config?.fps ?: DEFAULT_FPS).coerceAtLeast(1L)
@@ -169,7 +178,9 @@ class FrameStreamer(
     fun shouldStream(): Boolean {
         if (!isStreaming) return false
         val now = SystemClock.elapsedRealtime()
-        if (now - lastFrameMs < frameIntervalMs) return false
+        if (now - lastFrameMs < frameIntervalMs * thermalIntervalMultiplier) {
+            return false
+        }
         lastFrameMs = now
         return true
     }

@@ -1,6 +1,55 @@
 package ni.devotion.duet_media
 
 /**
+ * Thermal degradation ladder (roadmap P3.2), shared by both sessions.
+ * Policy: shave analysis cadence first (cheapest quality loss), stream fps
+ * second, and only at emergency finalize recordings and stop analysis —
+ * the OS is about to kill the camera at that point anyway.
+ *
+ * The values are PowerManager.THERMAL_STATUS_* (compile-time int
+ * constants, so referencing the ladder is safe below API 29 — only the
+ * listener registration in [CameraSessionManager] is version-gated).
+ */
+object ThermalLadder {
+    const val STATUS_MODERATE = 2
+    const val STATUS_SEVERE = 3
+    const val STATUS_CRITICAL = 4
+    const val STATUS_EMERGENCY = 5
+
+    /** Analysis-skip multiplier for [status] (1 = full cadence). */
+    fun analysisSkipMultiplier(status: Int): Int = when {
+        status >= STATUS_CRITICAL -> 8
+        status >= STATUS_SEVERE -> 4
+        status >= STATUS_MODERATE -> 2
+        else -> 1
+    }
+
+    /** Stream pacing-interval multiplier for [status] (1 = configured fps). */
+    fun streamIntervalMultiplier(status: Int): Long = when {
+        status >= STATUS_CRITICAL -> 4L
+        status >= STATUS_SEVERE -> 2L
+        else -> 1L
+    }
+
+    /** Whether [status] requires the emergency stop (finalize + halt). */
+    fun isEmergency(status: Int): Boolean = status >= STATUS_EMERGENCY
+
+    /**
+     * Human-readable rung description for the Dart info event. Two
+     * statuses on the same rung describe identically, so transitions
+     * within a rung (e.g. none -> light) emit nothing.
+     */
+    fun describe(status: Int): String = when {
+        status >= STATUS_EMERGENCY ->
+            "emergency — recording finalized, analysis and streaming stopped"
+        status >= STATUS_CRITICAL -> "critical — analysis skip x8, stream fps /4"
+        status >= STATUS_SEVERE -> "severe — analysis skip x4, stream fps /2"
+        status >= STATUS_MODERATE -> "moderate — analysis skip x2"
+        else -> "nominal — full quality"
+    }
+}
+
+/**
  * Contract for a camera session — either single-camera or dual-camera.
  *
  * Completion callbacks ([onResult]/[onReady]) may be invoked from the
@@ -147,6 +196,16 @@ sealed interface CameraSession {
      * [setFocusPoint]); null coordinates reset to default metering.
      */
     fun setExposurePoint(x: Double?, y: Double?, cameraId: String?, onResult: (Result<Unit>) -> Unit)
+
+    /**
+     * Applies the thermal degradation ladder for the given PowerManager
+     * thermal status (P3.2). Levels below MODERATE run at full quality;
+     * MODERATE/SEVERE/CRITICAL progressively shave analysis cadence and
+     * stream fps; EMERGENCY and above finalize an in-flight recording
+     * (videoFileReady still fires) and stop analysis/streaming before the
+     * OS kills the camera. Safe from any thread; hops internally.
+     */
+    fun onThermalStatusChanged(status: Int)
 
     /**
      * Tears the session down asynchronously (P3.1): the work is posted to

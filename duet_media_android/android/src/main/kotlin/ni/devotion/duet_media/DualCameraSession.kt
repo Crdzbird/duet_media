@@ -915,6 +915,8 @@ class DualCameraSession(
                 },
             )
             analyzer.configure(config)
+            analyzer.thermalSkipMultiplier =
+                ThermalLadder.analysisSkipMultiplier(thermalStatus)
             frameAnalyzer = analyzer
             ensureYuvPipeline()
         } else {
@@ -933,6 +935,8 @@ class DualCameraSession(
                 },
             )
             analyzer.configure(config)
+            analyzer.thermalSkipMultiplier =
+                ThermalLadder.analysisSkipMultiplier(thermalStatus)
             secondaryFrameAnalyzer = analyzer
             ensureSecondaryYuvPipeline()
         } else {
@@ -940,6 +944,37 @@ class DualCameraSession(
         }
 
         return Result.success(Unit)
+    }
+
+    // Thermal degradation (P3.2): the last applied PowerManager thermal
+    // status. Primary-thread confined; late-created analyzers/streamers
+    // inherit it at creation.
+    private var thermalStatus = 0
+
+    override fun onThermalStatusChanged(status: Int) {
+        runOnPrimaryThread { applyThermalStatusOnPrimaryThread(status) }
+    }
+
+    /** Applies the [ThermalLadder] for [status]. Primary thread only. */
+    private fun applyThermalStatusOnPrimaryThread(status: Int) {
+        if (status == thermalStatus) return
+        thermalStatus = status
+        val skipMultiplier = ThermalLadder.analysisSkipMultiplier(status)
+        val streamMultiplier = ThermalLadder.streamIntervalMultiplier(status)
+        frameAnalyzer?.thermalSkipMultiplier = skipMultiplier
+        secondaryFrameAnalyzer?.thermalSkipMultiplier = skipMultiplier
+        frameStreamer?.thermalIntervalMultiplier = streamMultiplier
+        secondaryFrameStreamer?.thermalIntervalMultiplier = streamMultiplier
+        if (ThermalLadder.isEmergency(status)) {
+            // Finalize an in-flight recording FIRST (mirrors the iOS
+            // system-pressure handler): stopping the session around open
+            // recorders would strand the files without a videoFileReady —
+            // and the already-written footage is exactly what the user
+            // wants from a thermal kill.
+            if (isRecording) stopRecording()
+            stopFrameAnalysis()
+            stopStreaming()
+        }
     }
 
     override fun setDetectionModel(
@@ -1686,6 +1721,8 @@ class DualCameraSession(
                 releaseYuvPipelineIfIdle()
             },
         )
+        streamer.thermalIntervalMultiplier =
+            ThermalLadder.streamIntervalMultiplier(thermalStatus)
         streamer.start(config, defaultDurationMs)
         frameStreamer = streamer
         ensureYuvPipeline()
@@ -1719,6 +1756,8 @@ class DualCameraSession(
                 releaseSecondaryYuvPipelineIfIdle()
             },
         )
+        streamer.thermalIntervalMultiplier =
+            ThermalLadder.streamIntervalMultiplier(thermalStatus)
         streamer.start(config, defaultDurationMs)
         secondaryFrameStreamer = streamer
         ensureSecondaryYuvPipeline()

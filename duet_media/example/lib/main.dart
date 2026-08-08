@@ -445,6 +445,8 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
           _setStatus('State: $stateName');
         case CaptureError(:final message, :final code):
           _setStatus('Error [$code]: $message');
+        case CaptureInfo(:final message):
+          _setStatus('Info: $message');
       }
     });
   }

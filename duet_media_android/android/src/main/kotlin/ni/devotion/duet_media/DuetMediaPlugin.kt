@@ -97,7 +97,7 @@ class DuetMediaPlugin : FlutterPlugin, DuetMediaHostApi {
         displayManager?.unregisterDisplayListener(displayListener)
         displayManager = null
         lastRotationDegrees = -1
-        sessionManager?.dispose()
+        sessionManager?.close()
         sessionManager = null
         flutterApi = null
         textureRegistry = null

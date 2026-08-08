@@ -6,6 +6,7 @@ import android.hardware.camera2.CameraManager
 import android.os.Build
 import android.os.Handler
 import android.os.Looper
+import android.os.PowerManager
 import android.util.Size
 import io.flutter.view.TextureRegistry
 
@@ -25,6 +26,73 @@ class CameraSessionManager(
     private var activeSession: CameraSession? = null
     private var primarySurfaceProducer: TextureRegistry.SurfaceProducer? = null
     private var secondarySurfaceProducer: TextureRegistry.SurfaceProducer? = null
+
+    // Thermal governor (P3.2): one process-wide PowerManager listener
+    // drives the active session's degradation ladder and mirrors rung
+    // transitions to Dart as info events. API 29+; older devices (and OEM
+    // builds whose thermal service throws) simply run without degradation.
+    private var powerManager: PowerManager? = null
+    private var thermalListener: PowerManager.OnThermalStatusChangedListener? =
+        null
+
+    @Volatile
+    private var thermalStatus = 0
+
+    init {
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+            val pm = applicationContext
+                .getSystemService(Context.POWER_SERVICE) as? PowerManager
+            if (pm != null) {
+                val listener =
+                    PowerManager.OnThermalStatusChangedListener { status ->
+                        onThermalStatusChanged(status)
+                    }
+                try {
+                    // Fires immediately with the current status, seeding
+                    // [thermalStatus] for sessions created later.
+                    pm.addThermalStatusListener(listener)
+                    powerManager = pm
+                    thermalListener = listener
+                } catch (_: Exception) {
+                    // Thermal degradation is an optimization, never a
+                    // reason to fail plugin attach.
+                }
+            }
+        }
+    }
+
+    /** Listener callback (main executor). */
+    private fun onThermalStatusChanged(status: Int) {
+        val previous = thermalStatus
+        thermalStatus = status
+        activeSession?.onThermalStatusChanged(status)
+        // Mirror LADDER-RUNG transitions to Dart, not every raw status
+        // change — none<->light is not actionable for apps.
+        val description = ThermalLadder.describe(status)
+        if (description != ThermalLadder.describe(previous)) {
+            sendCaptureEvent(
+                ApiCaptureEvent(
+                    type = "info",
+                    message = "Thermal $description",
+                ),
+            )
+        }
+    }
+
+    /**
+     * Engine-detach teardown: unregisters the thermal listener, then
+     * disposes any active session. [dispose] alone runs on every
+     * disposeCamera and must keep the listener alive for the next
+     * session.
+     */
+    fun close() {
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+            thermalListener?.let { powerManager?.removeThermalStatusListener(it) }
+        }
+        thermalListener = null
+        powerManager = null
+        dispose()
+    }
 
     // Current display rotation in degrees (0/90/180/270). Written by the
     // plugin's display listener on the main thread and read by sessions on
@@ -400,6 +468,9 @@ class CameraSessionManager(
             resolution = resolution,
             sessionManager = this,
         )
+        // Sessions start at status 0; a device already hot at init applies
+        // its ladder rung before any analyzer or streamer exists.
+        activeSession?.onThermalStatusChanged(thermalStatus)
 
         return ApiTextureIds(
             primary = producer.id(),
@@ -460,6 +531,9 @@ class CameraSessionManager(
             secondaryResolution = secondarySize,
             sessionManager = this,
         )
+        // Sessions start at status 0; a device already hot at init applies
+        // its ladder rung before any analyzer or streamer exists.
+        activeSession?.onThermalStatusChanged(thermalStatus)
 
         val backOrientation = getSensorOrientation(cameraManager, backId)
         val frontOrientation = getSensorOrientation(cameraManager, frontId)
