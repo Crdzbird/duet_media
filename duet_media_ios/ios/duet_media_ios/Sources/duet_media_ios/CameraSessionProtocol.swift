@@ -222,6 +222,42 @@ func applyFlashMode(
     }
 }
 
+/// Locks or releases [device]'s focus at the current lens position
+/// (F1.3). Best-effort: devices without the mode keep their behavior.
+func applyFocusLock(
+    _ locked: Bool, to device: AVCaptureDevice
+) -> Result<Void, Error> {
+    let mode: AVCaptureDevice.FocusMode =
+        locked ? .locked : .continuousAutoFocus
+    guard device.isFocusModeSupported(mode) else { return .success(()) }
+    do {
+        try device.lockForConfiguration()
+        device.focusMode = mode
+        device.unlockForConfiguration()
+        return .success(())
+    } catch {
+        return .failure(error)
+    }
+}
+
+/// Locks or releases [device]'s auto-exposure at its current values
+/// (F1.3). Best-effort: devices without the mode keep their behavior.
+func applyExposureLock(
+    _ locked: Bool, to device: AVCaptureDevice
+) -> Result<Void, Error> {
+    let mode: AVCaptureDevice.ExposureMode =
+        locked ? .locked : .continuousAutoExposure
+    guard device.isExposureModeSupported(mode) else { return .success(()) }
+    do {
+        try device.lockForConfiguration()
+        device.exposureMode = mode
+        device.unlockForConfiguration()
+        return .success(())
+    } catch {
+        return .failure(error)
+    }
+}
+
 /// Sets (or, with a nil [point], resets) [device]'s focus point of interest.
 /// [point] must already be in AVFoundation's landscape sensor space — see
 /// `sensorPointOfInterest`. The point is set before the mode change because
@@ -416,6 +452,22 @@ protocol CameraSessionProtocol: AnyObject {
     /// device's bias range); 0.0 resets.
     func setExposureOffset(
         offset: Double,
+        cameraId: String?,
+        completion: @escaping (Result<Void, Error>) -> Void
+    )
+
+    /// Locks ("locked") or releases ("auto") focus at the current lens
+    /// position.
+    func setFocusMode(
+        mode: String,
+        cameraId: String?,
+        completion: @escaping (Result<Void, Error>) -> Void
+    )
+
+    /// Locks ("locked") or releases ("auto") auto-exposure at its
+    /// current values.
+    func setExposureMode(
+        mode: String,
         cameraId: String?,
         completion: @escaping (Result<Void, Error>) -> Void
     )

@@ -2,7 +2,8 @@ import 'dart:async';
 
 import 'package:duet_media/src/duet_media.dart';
 import 'package:duet_media_platform_interface/duet_media_platform_interface.dart'
-    show DuetTextureIds;
+    show DuetExposureMode, DuetFocusMode, DuetTextureIds;
+import 'package:flutter/gestures.dart' show kLongPressTimeout, kTouchSlop;
 import 'package:flutter/material.dart';
 
 /// Which camera of a [DuetTextureIds] pair a [DuetCameraPreview] renders.
@@ -44,10 +45,12 @@ class DuetCameraPreview extends StatefulWidget {
     this.enableTapToFocus = true,
     this.tapAlsoSetsExposure = true,
     this.doubleTapResetsZoom = true,
+    this.enableLongPressLock = true,
     this.maxZoom = 8.0,
     this.overlay,
     this.onZoomChanged,
     this.onFocusPointSet,
+    this.onLockChanged,
     super.key,
   });
 
@@ -87,6 +90,11 @@ class DuetCameraPreview extends StatefulWidget {
   /// Enables double-tap to reset zoom to 1.0.
   final bool doubleTapResetsZoom;
 
+  /// Enables long-press to lock focus and exposure at the pressed point
+  /// (the classic viewfinder AE/AF lock). While locked, the next tap
+  /// releases the lock and resumes continuous auto modes.
+  final bool enableLongPressLock;
+
   /// Upper bound for the pinch zoom level (the platform additionally
   /// clamps to the camera's real range).
   final double maxZoom;
@@ -102,6 +110,10 @@ class DuetCameraPreview extends StatefulWidget {
   /// Called with the normalized upright-preview coordinates sent to the
   /// platform after a focus tap.
   final ValueChanged<Offset>? onFocusPointSet;
+
+  /// Called when the long-press AE/AF lock engages (true) or releases
+  /// (false) — e.g. to show an "AE/AF LOCK" badge.
+  final ValueChanged<bool>? onLockChanged;
 
   @override
   State<DuetCameraPreview> createState() => _DuetCameraPreviewState();
@@ -121,6 +133,23 @@ class _DuetCameraPreviewState extends State<DuetCameraPreview>
   double _lastSentZoom = 1;
 
   Offset? _focusRingPosition;
+  // Long-press AE/AF lock (F1.3): engaged by the manual long-press below,
+  // released by the next tap (which then re-runs normal tap-to-focus).
+  //
+  // The long-press is detected with a raw [Listener] instead of a
+  // GestureDetector long-press callback: a long-press recognizer competes
+  // in the gesture arena and steals the first pointer from a starting
+  // pinch, halving the scale gesture. The Listener sees every pointer
+  // event without entering the arena, so pinch/tap behavior is untouched.
+  bool _aeAfLocked = false;
+  int _downPointers = 0;
+  Timer? _longPressTimer;
+  Offset? _pressOrigin;
+  Size _lastLayoutSize = Size.zero;
+  // A long-press that fired swallows the tap-up that ends the same press
+  // (a tap recognizer has no maximum duration, and that tap would
+  // immediately release the lock the press just engaged).
+  bool _suppressNextTap = false;
   // Created in initState — a `late final` initialized on first use would be
   // *created* inside dispose() when no tap ever happened, which crashes the
   // ticker provider's TickerMode lookup during unmount.
@@ -153,6 +182,7 @@ class _DuetCameraPreviewState extends State<DuetCameraPreview>
 
   @override
   void dispose() {
+    _longPressTimer?.cancel();
     _focusRingFadeOut?.cancel();
     _focusRing.dispose();
     super.dispose();
@@ -200,24 +230,101 @@ class _DuetCameraPreviewState extends State<DuetCameraPreview>
     await _sendZoom(1);
   }
 
-  Future<void> _onTapUp(TapUpDetails details, Size size) async {
-    if (size.width <= 0 || size.height <= 0) return;
-    final local = details.localPosition;
+  /// Converts a local gesture position to the platform's normalized
+  /// un-mirrored upright-preview coordinates.
+  Offset _normalizedPoint(Offset local, Size size) {
     var x = (local.dx / size.width).clamp(0.0, 1.0);
     final y = (local.dy / size.height).clamp(0.0, 1.0);
     // The gesture surface shows the mirrored image; the platform expects
     // un-mirrored upright-preview coordinates.
     if (widget.mirror) x = 1.0 - x;
-    final point = Offset(x, y);
+    return Offset(x, y);
+  }
 
+  void _showFocusRing(Offset local) {
     _focusRingFadeOut?.cancel();
     setState(() => _focusRingPosition = local);
     unawaited(_focusRing.forward(from: 0));
     _focusRingFadeOut = Timer(const Duration(milliseconds: 900), () {
       if (mounted) setState(() => _focusRingPosition = null);
     });
+  }
+
+  Future<void> _setLocked(bool locked) async {
+    _aeAfLocked = locked;
+    widget.onLockChanged?.call(locked);
+    final focus = locked ? DuetFocusMode.locked : DuetFocusMode.auto;
+    final exposure = locked ? DuetExposureMode.locked : DuetExposureMode.auto;
+    await widget.media.setFocusMode(focus, cameraId: widget.cameraId);
+    await widget.media.setExposureMode(exposure, cameraId: widget.cameraId);
+  }
+
+  void _onPointerDown(PointerDownEvent event) {
+    _downPointers++;
+    // A stale suppress flag (the long-press's own tap-up never fired,
+    // e.g. absorbed by the double-tap deadline) must not eat this new
+    // press's tap.
+    if (_downPointers == 1) _suppressNextTap = false;
+    if (!widget.enableLongPressLock || _downPointers != 1) {
+      // A second finger means a pinch - never a long-press.
+      _longPressTimer?.cancel();
+      return;
+    }
+    _pressOrigin = event.localPosition;
+    _longPressTimer?.cancel();
+    _longPressTimer = Timer(kLongPressTimeout, () {
+      final origin = _pressOrigin;
+      if (!mounted || origin == null || _downPointers != 1) return;
+      _suppressNextTap = true;
+      unawaited(_onLongPress(origin, _lastLayoutSize));
+    });
+  }
+
+  void _onPointerMove(PointerMoveEvent event) {
+    // Movement past touch slop is a drag/pinch, not a long-press.
+    final origin = _pressOrigin;
+    if (origin != null &&
+        (event.localPosition - origin).distance > kTouchSlop) {
+      _longPressTimer?.cancel();
+    }
+  }
+
+  void _onPointerEnd(PointerEvent event) {
+    _downPointers = (_downPointers - 1).clamp(0, 8);
+    _longPressTimer?.cancel();
+    _pressOrigin = null;
+  }
+
+  /// Long-press: focus + expose on the pressed point, then lock both
+  /// there (the classic viewfinder AE/AF lock).
+  Future<void> _onLongPress(Offset local, Size size) async {
+    if (size.width <= 0 || size.height <= 0) return;
+    final point = _normalizedPoint(local, size);
+    _showFocusRing(local);
+    try {
+      await widget.media.setFocusPoint(point, cameraId: widget.cameraId);
+      await widget.media.setExposurePoint(point, cameraId: widget.cameraId);
+      await _setLocked(true);
+      widget.onFocusPointSet?.call(point);
+    } on Exception {
+      // Best-effort, like tap-to-focus.
+    }
+  }
+
+  Future<void> _onTapUp(TapUpDetails details, Size size) async {
+    if (_suppressNextTap) {
+      _suppressNextTap = false;
+      return;
+    }
+    if (size.width <= 0 || size.height <= 0) return;
+    final local = details.localPosition;
+    final point = _normalizedPoint(local, size);
+    _showFocusRing(local);
 
     try {
+      // A tap while AE/AF-locked releases the lock first, then focuses
+      // normally — one gesture to get back to continuous auto.
+      if (_aeAfLocked) await _setLocked(false);
       await widget.media.setFocusPoint(point, cameraId: widget.cameraId);
       if (widget.tapAlsoSetsExposure) {
         await widget.media.setExposurePoint(point, cameraId: widget.cameraId);
@@ -260,24 +367,31 @@ class _DuetCameraPreviewState extends State<DuetCameraPreview>
       child: LayoutBuilder(
         builder: (context, constraints) {
           final size = constraints.biggest;
-          return GestureDetector(
-            behavior: HitTestBehavior.opaque,
-            onScaleStart: widget.enablePinchZoom ? _onScaleStart : null,
-            onScaleUpdate: widget.enablePinchZoom ? _onScaleUpdate : null,
-            onDoubleTap: widget.doubleTapResetsZoom ? _onDoubleTap : null,
-            onTapUp: widget.enableTapToFocus
-                ? (details) => _onTapUp(details, size)
-                : null,
-            child: Stack(
-              fit: StackFit.expand,
-              children: [
-                preview,
-                if (_focusRingPosition != null)
-                  _FocusRing(
-                    position: _focusRingPosition!,
-                    animation: _focusRing,
-                  ),
-              ],
+          _lastLayoutSize = size;
+          return Listener(
+            onPointerDown: _onPointerDown,
+            onPointerMove: _onPointerMove,
+            onPointerUp: _onPointerEnd,
+            onPointerCancel: _onPointerEnd,
+            child: GestureDetector(
+              behavior: HitTestBehavior.opaque,
+              onScaleStart: widget.enablePinchZoom ? _onScaleStart : null,
+              onScaleUpdate: widget.enablePinchZoom ? _onScaleUpdate : null,
+              onDoubleTap: widget.doubleTapResetsZoom ? _onDoubleTap : null,
+              onTapUp: widget.enableTapToFocus
+                  ? (details) => _onTapUp(details, size)
+                  : null,
+              child: Stack(
+                fit: StackFit.expand,
+                children: [
+                  preview,
+                  if (_focusRingPosition != null)
+                    _FocusRing(
+                      position: _focusRingPosition!,
+                      animation: _focusRing,
+                    ),
+                ],
+              ),
             ),
           );
         },

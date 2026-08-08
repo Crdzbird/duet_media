@@ -391,6 +391,38 @@ public class DuetMediaPlugin: NSObject, FlutterPlugin, DuetMediaHostApi {
         }
     }
 
+    func setFocusMode(
+        mode: String,
+        cameraId: String?,
+        completion: @escaping (Result<Void, Error>) -> Void
+    ) {
+        guard let coordinator = coordinator else {
+            completion(.failure(pigeonNotInitialized()))
+            return
+        }
+        cameraQueue.async {
+            coordinator.setFocusMode(mode: mode, cameraId: cameraId) { result in
+                DispatchQueue.main.async { completion(result) }
+            }
+        }
+    }
+
+    func setExposureMode(
+        mode: String,
+        cameraId: String?,
+        completion: @escaping (Result<Void, Error>) -> Void
+    ) {
+        guard let coordinator = coordinator else {
+            completion(.failure(pigeonNotInitialized()))
+            return
+        }
+        cameraQueue.async {
+            coordinator.setExposureMode(mode: mode, cameraId: cameraId) { result in
+                DispatchQueue.main.async { completion(result) }
+            }
+        }
+    }
+
     func setZoom(
         zoom: Double, cameraId: String?,
         completion: @escaping (Result<Void, Error>) -> Void

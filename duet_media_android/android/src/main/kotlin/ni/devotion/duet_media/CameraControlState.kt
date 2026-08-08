@@ -74,6 +74,17 @@ internal class CameraControlState(
     private var aeCompensationSteps: Int = 0
 
     /**
+     * Focus lock (F1.3): switching the repeating request from the
+     * continuous AF mode to AF_MODE_AUTO without firing a trigger freezes
+     * the lens at its current position; releasing restores the normal
+     * region/continuous logic.
+     */
+    var afLocked: Boolean = false
+
+    /** AE lock (F1.3): freezes exposure at its current values. */
+    var aeLocked: Boolean = false
+
+    /**
      * Clamps [zoom] to the camera's supported range and stores it. On API
      * 30+ the range is CONTROL_ZOOM_RATIO_RANGE; below that (or when the
      * device does not report a ratio range) it is
@@ -157,7 +168,11 @@ internal class CameraControlState(
         // it doubles as the "reset to continuous" state).
         val maxAf = characteristics.get(CameraCharacteristics.CONTROL_MAX_REGIONS_AF) ?: 0
         val af = afRegions
-        if (af != null && maxAf > 0) {
+        if (afLocked) {
+            // Locked: AUTO with no trigger holds the lens where it is,
+            // whatever regions were active when the lock landed.
+            builder.set(CaptureRequest.CONTROL_AF_MODE, CaptureRequest.CONTROL_AF_MODE_AUTO)
+        } else if (af != null && maxAf > 0) {
             builder.set(CaptureRequest.CONTROL_AF_MODE, CaptureRequest.CONTROL_AF_MODE_AUTO)
             builder.set(CaptureRequest.CONTROL_AF_REGIONS, af)
         } else {
@@ -179,6 +194,9 @@ internal class CameraControlState(
             CaptureRequest.CONTROL_AE_EXPOSURE_COMPENSATION,
             aeCompensationSteps,
         )
+
+        // AE lock (F1.3); false is the neutral default.
+        builder.set(CaptureRequest.CONTROL_AE_LOCK, aeLocked)
     }
 
     /**

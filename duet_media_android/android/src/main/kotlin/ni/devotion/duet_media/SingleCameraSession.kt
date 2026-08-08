@@ -1053,6 +1053,28 @@ class SingleCameraSession(
         }
     }
 
+    override fun setFocusMode(
+        mode: String,
+        cameraId: String?,
+        onResult: (Result<Unit>) -> Unit,
+    ) {
+        dispatchControl(cameraId, onResult) {
+            controlState.afLocked = mode == "locked"
+            onResult(refreshRepeatingRequest())
+        }
+    }
+
+    override fun setExposureMode(
+        mode: String,
+        cameraId: String?,
+        onResult: (Result<Unit>) -> Unit,
+    ) {
+        dispatchControl(cameraId, onResult) {
+            controlState.aeLocked = mode == "locked"
+            onResult(refreshRepeatingRequest())
+        }
+    }
+
     override fun setFocusPoint(
         x: Double?,
         y: Double?,

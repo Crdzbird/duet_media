@@ -3,6 +3,7 @@ library;
 
 export 'package:duet_media_platform_interface/duet_media_platform_interface.dart'
     show
+        
         CaptureError,
         CaptureInfo,
         DualCameraMode,
@@ -15,10 +16,12 @@ export 'package:duet_media_platform_interface/duet_media_platform_interface.dart
         DuetDetectionActions,
         DuetDetectionBox,
         DuetDetectionCamera,
-        DuetFlashMode,
         DuetDeviceCapabilities,
         DuetError,
         DuetErrorCode,
+        DuetExposureMode,
+        DuetFlashMode,
+        DuetFocusMode,
         DuetFrameAnalysisConfig,
         DuetInitialized,
         DuetLensDirection,

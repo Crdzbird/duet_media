@@ -194,6 +194,10 @@ sealed interface CameraSession {
      * quantized to the camera's compensation step); 0.0 resets.
      */
     fun setExposureOffset(offset: Double, cameraId: String?, onResult: (Result<Unit>) -> Unit)
+    /** Locks ("locked") or releases ("auto") focus at the current lens position. */
+    fun setFocusMode(mode: String, cameraId: String?, onResult: (Result<Unit>) -> Unit)
+    /** Locks ("locked") or releases ("auto") auto-exposure at its current values. */
+    fun setExposureMode(mode: String, cameraId: String?, onResult: (Result<Unit>) -> Unit)
     /**
      * Sets the tap-to-focus point in normalized upright-preview coordinates
      * (0.0–1.0, x right, y down): AF regions + AF_MODE_AUTO + a one-shot

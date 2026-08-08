@@ -10,6 +10,7 @@ export 'duet_detection_camera.dart';
 export 'duet_device_capabilities.dart';
 export 'duet_error_code.dart';
 export 'duet_flash_mode.dart';
+export 'duet_focus_mode.dart';
 export 'duet_frame_analysis_config.dart';
 export 'duet_lens_direction.dart';
 export 'duet_photo_capture_config.dart';

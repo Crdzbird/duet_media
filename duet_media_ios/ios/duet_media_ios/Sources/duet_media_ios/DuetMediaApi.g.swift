@@ -1113,6 +1113,13 @@ protocol DuetMediaHostApi {
   /// supported range — see ApiCameraDescription.min/maxExposureOffset.
   /// 0.0 resets to default exposure.
   func setExposureOffset(offset: Double, cameraId: String?, completion: @escaping (Result<Void, Error>) -> Void)
+  /// Locks ('locked') or releases ('auto') the focus at its current lens
+  /// position. Locking holds focus through scene changes until released
+  /// or a new focus point is set.
+  func setFocusMode(mode: String, cameraId: String?, completion: @escaping (Result<Void, Error>) -> Void)
+  /// Locks ('locked') or releases ('auto') the auto-exposure at its
+  /// current values.
+  func setExposureMode(mode: String, cameraId: String?, completion: @escaping (Result<Void, Error>) -> Void)
   /// Sets the auto-focus/metering point in normalized preview coordinates
   /// (0.0–1.0, x right, y down, relative to the upright preview). Null
   /// coordinates reset to continuous auto-focus. [cameraId] selects the
@@ -1543,6 +1550,47 @@ class DuetMediaHostApiSetup {
       }
     } else {
       setExposureOffsetChannel.setMessageHandler(nil)
+    }
+    /// Locks ('locked') or releases ('auto') the focus at its current lens
+    /// position. Locking holds focus through scene changes until released
+    /// or a new focus point is set.
+    let setFocusModeChannel = FlutterBasicMessageChannel(name: "dev.flutter.pigeon.duet_media_platform_interface.DuetMediaHostApi.setFocusMode\(channelSuffix)", binaryMessenger: binaryMessenger, codec: codec)
+    if let api = api {
+      setFocusModeChannel.setMessageHandler { message, reply in
+        let args = message as! [Any?]
+        let modeArg = args[0] as! String
+        let cameraIdArg: String? = nilOrValue(args[1])
+        api.setFocusMode(mode: modeArg, cameraId: cameraIdArg) { result in
+          switch result {
+          case .success:
+            reply(wrapResult(nil))
+          case .failure(let error):
+            reply(wrapError(error))
+          }
+        }
+      }
+    } else {
+      setFocusModeChannel.setMessageHandler(nil)
+    }
+    /// Locks ('locked') or releases ('auto') the auto-exposure at its
+    /// current values.
+    let setExposureModeChannel = FlutterBasicMessageChannel(name: "dev.flutter.pigeon.duet_media_platform_interface.DuetMediaHostApi.setExposureMode\(channelSuffix)", binaryMessenger: binaryMessenger, codec: codec)
+    if let api = api {
+      setExposureModeChannel.setMessageHandler { message, reply in
+        let args = message as! [Any?]
+        let modeArg = args[0] as! String
+        let cameraIdArg: String? = nilOrValue(args[1])
+        api.setExposureMode(mode: modeArg, cameraId: cameraIdArg) { result in
+          switch result {
+          case .success:
+            reply(wrapResult(nil))
+          case .failure(let error):
+            reply(wrapError(error))
+          }
+        }
+      }
+    } else {
+      setExposureModeChannel.setMessageHandler(nil)
     }
     /// Sets the auto-focus/metering point in normalized preview coordinates
     /// (0.0–1.0, x right, y down, relative to the upright preview). Null
