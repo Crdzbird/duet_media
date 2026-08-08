@@ -242,9 +242,12 @@ bool object_detector_load(DetectorContext* ctx, const char* model_path,
     st->options = TfLiteInterpreterOptionsCreate();
     TfLiteInterpreterOptionsSetNumThreads(st->options, num_threads);
 
-    // Delegate ladder (roadmap P2.2). Preference: 0 = auto (NNAPI ->
-    // XNNPACK -> CPU on Android; XNNPACK -> CPU elsewhere), 1 = NNAPI,
-    // 2 = XNNPACK, 3 = CPU. Each rung is tried by creating the interpreter
+    // Delegate ladder (roadmap P2.2). Preference: 0 = auto (XNNPACK ->
+    // CPU), 1 = NNAPI, 2 = XNNPACK, 3 = CPU. NNAPI is opt-in only, never
+    // part of auto: measured on Pixel 7 Pro (Tensor G2, 2026-08-08) its
+    // delegate compilation blocks the load >10 s and inference then runs
+    // ~905 ms/frame vs ~90 ms on XNNPACK in the same session — see
+    // baselines/pixel-7-pro.md. Each rung is tried by creating the interpreter
     // with that delegate attached; failure falls through to the next rung,
     // never to a load error — acceleration is an optimization, not a
     // requirement. The chosen rung is exposed via
@@ -289,7 +292,7 @@ bool object_detector_load(DetectorContext* ctx, const char* model_path,
     const int32_t pref = delegate_preference;
     Rung rungs[2] = {{nullptr, nullptr, nullptr}, {nullptr, nullptr, nullptr}};
     int32_t n_rungs = 0;
-    if (pref == 0 || pref == 1) rungs[n_rungs++] = make_nnapi();
+    if (pref == 1) rungs[n_rungs++] = make_nnapi();
     if (pref == 0 || pref == 2) rungs[n_rungs++] = make_xnnpack();
 
     st->delegate_name = "cpu";

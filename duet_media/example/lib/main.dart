@@ -141,6 +141,30 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
         );
         await sample('model_skip1');
         await _media.stopFrameAnalysis();
+        // Delegate A/B (P2.2): the auto ladder above vs each pinned rung,
+        // same scene, so `dg=` + `analyze=` decide the ladder order.
+        for (final delegate in ['nnapi', 'xnnpack', 'cpu']) {
+          await _media.startFrameAnalysis(
+            DuetFrameAnalysisConfig(
+              modelPath: m,
+              skipFrames: 1,
+              preferredDelegate: delegate,
+            ),
+          );
+          await sample('model_skip1_$delegate');
+          await _media.stopFrameAnalysis();
+        }
+        // Adaptive cadence (P2.4): floor 1, target 30% busy — watch `skip=`
+        // settle above 1 while fps drops accordingly.
+        await _media.startFrameAnalysis(
+          DuetFrameAnalysisConfig(
+            modelPath: m,
+            skipFrames: 1,
+            analysisLoadTarget: 0.3,
+          ),
+        );
+        await sample('model_adaptive_t30');
+        await _media.stopFrameAnalysis();
         await _media.startFrameAnalysis(
           DuetFrameAnalysisConfig(modelPath: m, skipFrames: 1),
         );
