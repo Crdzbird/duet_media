@@ -449,6 +449,11 @@ class MethodChannelDuetMedia extends DuetMediaPlatform {
   }
 
   @override
+  Future<void> setDetectionModel(String modelPath) async {
+    await _hostApi.setDetectionModel(modelPath);
+  }
+
+  @override
   Future<void> stopFrameAnalysis() async {
     await _hostApi.stopFrameAnalysis();
   }

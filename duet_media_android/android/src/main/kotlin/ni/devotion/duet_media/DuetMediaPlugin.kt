@@ -333,6 +333,17 @@ class DuetMediaPlugin : FlutterPlugin, DuetMediaHostApi {
     // once that hop is queued (runInBackground), and any in-hop failure
     // surfaces through the capture-event channel as before.
 
+    override fun setDetectionModel(
+        modelPath: String,
+        callback: (Result<Unit>) -> Unit,
+    ) {
+        // Resolves only once the swap has landed on the analyzer worker(s),
+        // so callers can await the new model being live.
+        dispatchWithResult(callback) { manager, onResult ->
+            manager.setDetectionModel(modelPath, onResult)
+        }
+    }
+
     override fun stopFrameAnalysis(callback: (Result<Unit>) -> Unit) {
         runInBackground(callback) { manager -> manager.stopFrameAnalysis() }
     }

@@ -78,6 +78,14 @@ class _RecordingHostApi extends DuetMediaHostApi {
   @override
   Future<void> stopFrameAnalysis() async => _record('stopFrameAnalysis');
 
+  String? swappedModelPath;
+
+  @override
+  Future<void> setDetectionModel(String modelPath) async {
+    swappedModelPath = modelPath;
+    _record('setDetectionModel');
+  }
+
   @override
   Future<void> startStreaming(ApiStreamConfig config) async {
     streamConfig = config;
@@ -304,6 +312,14 @@ void main() {
         hostApi.frameAnalysisConfig!.allowedClassIds,
         unorderedEquals(<int>[-1, 0]),
       );
+    });
+  });
+
+  group('setDetectionModel', () {
+    test('passes the model path through to the host api', () async {
+      await platform.setDetectionModel('/models/swapped.tflite');
+      expect(hostApi.swappedModelPath, '/models/swapped.tflite');
+      expect(hostApi.calls, contains('setDetectionModel'));
     });
   });
 

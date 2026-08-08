@@ -1054,6 +1054,15 @@ protocol DuetMediaHostApi {
   func startFrameAnalysis(config: ApiFrameAnalysisConfig, completion: @escaping (Result<Void, Error>) -> Void)
   /// Stops native-side frame analysis.
   func stopFrameAnalysis(completion: @escaping (Result<Void, Error>) -> Void)
+  /// Hot-swaps the object-detection model on every active analyzer without
+  /// restarting analysis (F2.5). The load runs on the analyzer's worker
+  /// thread; motion detection and frame delivery continue on the old model
+  /// until the swap completes, and a failed load keeps the old model
+  /// running (the native swap is atomic) while the future rejects with
+  /// `model_load_failed`. Rejects with `no_analysis` when no analyzer is
+  /// active. The consecutive-hit filter resets — class ids change meaning
+  /// with the model.
+  func setDetectionModel(modelPath: String, completion: @escaping (Result<Void, Error>) -> Void)
   /// Starts streaming JPEG frames to [DuetMediaFlutterApi.onStreamFrame],
   /// independent of detection. Replaces any active stream config.
   func startStreaming(config: ApiStreamConfig, completion: @escaping (Result<Void, Error>) -> Void)
@@ -1371,6 +1380,31 @@ class DuetMediaHostApiSetup {
       }
     } else {
       stopFrameAnalysisChannel.setMessageHandler(nil)
+    }
+    /// Hot-swaps the object-detection model on every active analyzer without
+    /// restarting analysis (F2.5). The load runs on the analyzer's worker
+    /// thread; motion detection and frame delivery continue on the old model
+    /// until the swap completes, and a failed load keeps the old model
+    /// running (the native swap is atomic) while the future rejects with
+    /// `model_load_failed`. Rejects with `no_analysis` when no analyzer is
+    /// active. The consecutive-hit filter resets — class ids change meaning
+    /// with the model.
+    let setDetectionModelChannel = FlutterBasicMessageChannel(name: "dev.flutter.pigeon.duet_media_platform_interface.DuetMediaHostApi.setDetectionModel\(channelSuffix)", binaryMessenger: binaryMessenger, codec: codec)
+    if let api = api {
+      setDetectionModelChannel.setMessageHandler { message, reply in
+        let args = message as! [Any?]
+        let modelPathArg = args[0] as! String
+        api.setDetectionModel(modelPath: modelPathArg) { result in
+          switch result {
+          case .success:
+            reply(wrapResult(nil))
+          case .failure(let error):
+            reply(wrapError(error))
+          }
+        }
+      }
+    } else {
+      setDetectionModelChannel.setMessageHandler(nil)
     }
     /// Starts streaming JPEG frames to [DuetMediaFlutterApi.onStreamFrame],
     /// independent of detection. Replaces any active stream config.

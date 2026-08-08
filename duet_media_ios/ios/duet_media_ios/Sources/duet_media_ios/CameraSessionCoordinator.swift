@@ -223,6 +223,27 @@ final class CameraSessionCoordinator {
         activeSession?.stopFrameAnalysis()
     }
 
+    /// Hot-swaps the detection model on the active session's analyzers
+    /// (F2.5). A swap with no session is an error the caller wants to
+    /// know about, not a silent no-op.
+    func setDetectionModel(
+        modelPath: String,
+        completion: @escaping (Result<Void, Error>) -> Void
+    ) {
+        guard let session = activeSession else {
+            completion(.failure(PigeonError(
+                code: "no_analysis",
+                message: "setDetectionModel requires an initialized session "
+                    + "with active frame analysis",
+                details: nil
+            )))
+            return
+        }
+        session.setDetectionModel(
+            modelPath: modelPath, completion: completion
+        )
+    }
+
     func startStreaming(config: ApiStreamConfig) {
         activeSession?.startStreaming(config: config)
     }

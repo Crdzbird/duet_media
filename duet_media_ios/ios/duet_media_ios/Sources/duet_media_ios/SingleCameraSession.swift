@@ -561,6 +561,31 @@ final class SingleCameraSession: NSObject, CameraSessionProtocol {
         }
     }
 
+    func setDetectionModel(
+        modelPath: String,
+        completion: @escaping (Result<Void, Error>) -> Void
+    ) {
+        sessionQueue.async { [weak self] in
+            guard let analyzer = self?.frameAnalyzer else {
+                completion(.failure(PigeonError(
+                    code: "no_analysis",
+                    message: "setDetectionModel requires active frame analysis",
+                    details: nil
+                )))
+                return
+            }
+            analyzer.setModel(path: modelPath) { loaded, error in
+                completion(loaded
+                    ? .success(())
+                    : .failure(PigeonError(
+                        code: "model_load_failed",
+                        message: error,
+                        details: nil
+                    )))
+            }
+        }
+    }
+
     func startFrameAnalysis(config: ApiFrameAnalysisConfig, flutterApi: DuetMediaFlutterApi) {
         sessionQueue.async { [weak self] in
             self?.startFrameAnalysisOnSessionQueue(

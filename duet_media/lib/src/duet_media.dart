@@ -189,6 +189,23 @@ class DuetMedia {
   /// Stops native-side frame analysis.
   Future<void> stopFrameAnalysis() => _platform.stopFrameAnalysis();
 
+  /// Hot-swaps the object-detection model on every active analyzer
+  /// without restarting analysis (or the preview, or motion detection).
+  ///
+  /// The load runs on the analyzer's worker thread: analysis keeps
+  /// running on the old model until the swap lands, and the returned
+  /// future resolves once the new model is live. On a failed load the
+  /// previous model keeps running (the native swap is atomic) and the
+  /// future completes with a `model_load_failed` error; with no active
+  /// analysis it completes with `no_analysis`. In dual mode the swap
+  /// applies to both analyzers. The consecutive-hit filter resets —
+  /// class ids change meaning with the model — but tracker state in
+  /// overlays is unaffected (track ids persist through the swap).
+  ///
+  /// Not supported on macOS (no object detection there).
+  Future<void> setDetectionModel(String modelPath) =>
+      _platform.setDetectionModel(modelPath);
+
   /// Stream of motion/human detection results from native analysis.
   Stream<DuetAnalysisResult> get analysisStream =>
       _platform.analysisStream;

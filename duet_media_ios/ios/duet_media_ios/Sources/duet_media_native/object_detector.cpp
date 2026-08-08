@@ -205,7 +205,6 @@ int32_t run_and_parse(
 bool object_detector_load(DetectorContext* ctx, const char* model_path,
                           int32_t delegate_preference) {
     if (ctx == nullptr || model_path == nullptr) return false;
-    object_detector_free(ctx);
     ctx->last_error[0] = '\0';
 
     // Probe readability first so callers can tell a missing/unreadable file
@@ -417,6 +416,11 @@ bool object_detector_load(DetectorContext* ctx, const char* model_path,
     st->scores_idx = 2;
     st->count_idx = 3;
 
+    // Atomic swap (F2.5 hot-swap): any previously loaded model stays live
+    // through the whole build above, so a failed load leaves the running
+    // detector untouched. Both interpreters coexist only for this brief
+    // handover.
+    object_detector_free(ctx);
     ctx->object_detector = st;
     return true;
 }
