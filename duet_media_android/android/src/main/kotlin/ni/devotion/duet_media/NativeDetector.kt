@@ -164,6 +164,8 @@ class NativeDetector : AutoCloseable {
 
         @JvmStatic
         external fun nLastError(handle: Long): String
+
+        @JvmStatic
         external fun nDelegateName(handle: Long): String
 
         @JvmStatic

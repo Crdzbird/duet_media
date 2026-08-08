@@ -58,9 +58,9 @@ item above combined.
 | # | Item | Detail | Effort |
 |---|------|--------|--------|
 | P2.1 | Migrate vendored TFLite → LiteRT official artifacts | Replaces the hand-vendored 4KB-era `libtensorflowlite_jni.so` + header copies with maintained Maven/CocoaPods deps; unlocks GPU/NNAPI/CoreML delegates, shrinks repo, removes the two-copy C header burden for TFLite itself. Prereq for the rest of P2. | M–L |
-| P2.2 ✅ (implemented; on-device NNAPI-vs-XNNPACK A/B pending) | Delegate ladder with fallback | Try GPU delegate → (Android) NNAPI / (iOS) CoreML → XNNPACK, verified at model-load with a one-off timed smoke inference; report the chosen delegate in `detector_last_error`-style diagnostics + capabilities. Never crash on an unsupported graph — fall through. | M |
+| P2.2 ✅ (measured on Pixel: NNAPI loses badly — auto is XNNPACK→CPU, NNAPI opt-in only; baselines/pixel-7-pro.md) | Delegate ladder with fallback | Try GPU delegate → (Android) NNAPI / (iOS) CoreML → XNNPACK, verified at model-load with a one-off timed smoke inference; report the chosen delegate in `detector_last_error`-style diagnostics + capabilities. Never crash on an unsupported graph — fall through. | M |
 | P2.3 | Model flexibility | Accept float32/float16 inputs (resampler already rejects them deliberately); expose input-size/threshold/max-detections knobs; document EfficientDet-Lite0/1/2 tradeoffs with P0-measured device numbers. | M |
-| P2.4 ✅ (`analysisLoadTarget` opt-in; skip visible via `effectiveSkipFrames` + bench `skip=`) | Frame-rate-aware skipping | Auto-tune `skipFrames` from measured inference time (target: analysis ≤ X% of frame budget) instead of a fixed N — the latest-wins worker already self-paces; this makes cadence predictable and battery-friendlier. | S |
+| P2.4 ✅ (`analysisLoadTarget` opt-in; on-device: target 0.3 → skip=5, drops 52%→9%) | Frame-rate-aware skipping | Auto-tune `skipFrames` from measured inference time (target: analysis ≤ X% of frame budget) instead of a fixed N — the latest-wins worker already self-paces; this makes cadence predictable and battery-friendlier. | S |
 
 ### P3. Capture pipeline & lifecycle
 

@@ -27,6 +27,55 @@ dual_model_both_skip1 cam=0 fps=7.5 drop=51.5% copy=62us analyze=102751us n=66
 dual_model_both_skip1 cam=1 fps=8.2 drop=66.2% copy=58us analyze=100182us n=74
 ```
 
+## Delegate A/B + adaptive cadence (2026-08-08, roadmap P2.2/P2.4)
+
+Same device/build type, commit with the delegate ladder + adaptive
+skip; USB adb; device warmer than the 08-07 run (charging, in use), so
+absolute times sit above the 08-07 numbers in later scenarios — the
+within-run ordering is what this run decides. `dg=` is the delegate the
+detector actually ran on, `skip=` the effective analysis skip.
+
+```
+init_single_ms=9
+start_preview_ms=0
+motion_human_skip1  cam=0 fps=28.6 drop=0.0%  copy=120us analyze=313us    n=229 dg=none    skip=1
+model_skip1         cam=0 fps=15.7 drop=30.6% copy=51us  analyze=41833us  n=161 dg=xnnpack skip=1
+model_skip1_nnapi   cam=0 fps=0.0  drop=100%  copy=89us  analyze=0us      n=0   dg=none    skip=1
+model_skip1_xnnpack cam=0 fps=11.3 drop=52.2% copy=48us  analyze=73852us  n=111 dg=xnnpack skip=1
+model_skip1_cpu     cam=0 fps=4.8  drop=80.6% copy=56us  analyze=188644us n=45  dg=cpu     skip=1
+model_adaptive_t30  cam=0 fps=4.7  drop=9.1%  copy=55us  analyze=55141us  n=40  dg=xnnpack skip=5
+model_stream_skip1  cam=0 fps=11.6 drop=51.7% copy=26us  analyze=77284us  n=113 dg=xnnpack skip=1
+model_record_skip1  cam=0 fps=11.2 drop=66.7% copy=67us  analyze=69171us  n=94  dg=xnnpack skip=1
+switch_to_front_ms=2905
+switch_to_back_ms=353
+init_dual_ms=16
+dual_model_both_skip1 cam=0 fps=8.6  drop=58.9% copy=50us analyze=92996us n=90 dg=xnnpack skip=1
+dual_model_both_skip1 cam=1 fps=10.2 drop=59.4% copy=54us analyze=85818us n=89 dg=xnnpack skip=1
+```
+
+### Delegate verdict: NNAPI loses — auto is XNNPACK → CPU
+
+An earlier run of the same benchmark with the original auto order
+(NNAPI first) showed why: NNAPI delegate compilation blocks the model
+load for **>10 s** (every auto scenario sampled `n=0 dg=none` — the
+load hadn't finished when the 10 s window closed), and when it did
+finish (dual scenario), inference ran at **~905 ms/frame** — ~10x
+slower than XNNPACK in the same session. Pinned NNAPI above reproduces
+the >10 s load stall. XNNPACK beats CPU ~2.5x (74 vs 189 ms hot,
+41.8 vs ~190 ms at parity with the 08-07 baseline). The auto ladder is
+therefore XNNPACK → CPU; NNAPI remains available only via
+`preferredDelegate: 'nnapi'`. (That first run also caught a JNI
+registration crash — `nDelegateName` missing `@JvmStatic` — fixed in
+the same commit.)
+
+### Adaptive skip (P2.4) verdict: works as designed
+
+`analysisLoadTarget: 0.3` with floor `skipFrames: 1` settled at
+`skip=5`: drops collapsed 30-52% → **9.1%** (the gate stops staging
+frames the worker would discard), analyzed cadence ~4.7 fps at 55 ms
+inference — busy fraction ≈ 0.55 × 4.7 ≈ 26%, right at target given
+EMA lag on a warming device.
+
 ## Readings
 
 - **Inference is the budget: ~42 ms/frame** (XNNPACK CPU). Motion+human
