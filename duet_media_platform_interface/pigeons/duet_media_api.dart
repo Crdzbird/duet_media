@@ -143,6 +143,22 @@ class ApiCameraDescription {
   /// not report a range. Lets pinch-to-zoom UIs clamp and show a slider
   /// range instead of discovering the limit by silent native clamping.
   final double? maxZoom;
+
+  /// Minimum exposure-compensation offset in EV stops (typically
+  /// negative). Null when the camera does not support compensation.
+  final double? minExposureOffset;
+
+  /// Maximum exposure-compensation offset in EV stops. Null when the
+  /// camera does not support compensation.
+  final double? maxExposureOffset;
+
+  /// Smallest EV increment the camera applies (Android
+  /// CONTROL_AE_COMPENSATION_STEP). Null on platforms with continuous
+  /// bias (iOS) or when unsupported.
+  final double? exposureOffsetStep;
+
+  /// Whether the camera has a flash unit usable for stills and torch.
+  final bool? hasFlash;
 }
 
 class ApiCameraMode {
@@ -576,7 +592,9 @@ abstract class DuetMediaHostApi {
 
   /// [jpegQuality] is 1–100 (null = platform default).
   @async
-  String takePicture(String? cameraId, int? jpegQuality);
+  /// [flashMode] is 'off', 'auto' or 'always' (null keeps off) — one-shot
+  /// flash for this still only, independent of the torch state.
+  String takePicture(String? cameraId, int? jpegQuality, String? flashMode);
 
   void startAutoCapture(ApiAutoCaptureConfig config);
 
@@ -624,6 +642,13 @@ abstract class DuetMediaHostApi {
   /// range. [cameraId] selects the camera in dual mode (null = primary).
   @async
   void setZoom(double zoom, String? cameraId);
+
+  /// Sets the exposure-compensation offset in EV stops, clamped (and on
+  /// Android quantized to the compensation step) to the camera's
+  /// supported range — see ApiCameraDescription.min/maxExposureOffset.
+  /// 0.0 resets to default exposure.
+  @async
+  void setExposureOffset(double offset, String? cameraId);
 
   /// Sets the auto-focus/metering point in normalized preview coordinates
   /// (0.0–1.0, x right, y down, relative to the upright preview). Null

@@ -338,6 +338,7 @@ public class DuetMediaPlugin: NSObject, FlutterPlugin, DuetMediaHostApi {
     func takePicture(
         cameraId: String?,
         jpegQuality: Int64?,
+        flashMode: String?,
         completion: @escaping (Result<String, Error>) -> Void
     ) {
         guard let coordinator = coordinator else {
@@ -346,7 +347,8 @@ public class DuetMediaPlugin: NSObject, FlutterPlugin, DuetMediaHostApi {
         }
         cameraQueue.async {
             coordinator.takePicture(
-                cameraId: cameraId, jpegQuality: jpegQuality
+                cameraId: cameraId, jpegQuality: jpegQuality,
+                flashMode: flashMode
             ) { result in
                 DispatchQueue.main.async { completion(result) }
             }
@@ -368,6 +370,24 @@ public class DuetMediaPlugin: NSObject, FlutterPlugin, DuetMediaHostApi {
             coordinator.setTorch(
                 enabled: enabled, cameraId: cameraId, completion: done
             )
+        }
+    }
+
+    func setExposureOffset(
+        offset: Double,
+        cameraId: String?,
+        completion: @escaping (Result<Void, Error>) -> Void
+    ) {
+        guard let coordinator = coordinator else {
+            completion(.failure(pigeonNotInitialized()))
+            return
+        }
+        cameraQueue.async {
+            coordinator.setExposureOffset(
+                offset: offset, cameraId: cameraId
+            ) { result in
+                DispatchQueue.main.async { completion(result) }
+            }
         }
     }
 

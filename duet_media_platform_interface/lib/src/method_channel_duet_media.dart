@@ -59,6 +59,10 @@ extension on ApiCameraDescription {
         sensorOrientation: sensorOrientation,
         minZoom: minZoom,
         maxZoom: maxZoom,
+        minExposureOffset: minExposureOffset,
+        maxExposureOffset: maxExposureOffset,
+        exposureOffsetStep: exposureOffsetStep,
+        hasFlash: hasFlash,
       );
 }
 
@@ -435,8 +439,12 @@ class MethodChannelDuetMedia extends DuetMediaPlatform {
   }
 
   @override
-  Future<String> takePicture({String? cameraId, int? jpegQuality}) =>
-      _hostApi.takePicture(cameraId, jpegQuality);
+  Future<String> takePicture({
+    String? cameraId,
+    int? jpegQuality,
+    DuetFlashMode flash = DuetFlashMode.off,
+  }) =>
+      _hostApi.takePicture(cameraId, jpegQuality, flash.name);
 
   @override
   Future<void> startAutoCapture(DuetPhotoCaptureConfig config) =>
@@ -489,6 +497,10 @@ class MethodChannelDuetMedia extends DuetMediaPlatform {
   @override
   Future<void> setExposurePoint(Offset? point, {String? cameraId}) =>
       _hostApi.setExposurePoint(point?.dx, point?.dy, cameraId);
+
+  @override
+  Future<void> setExposureOffset(double offset, {String? cameraId}) =>
+      _hostApi.setExposureOffset(offset, cameraId);
 
   @override
   Stream<DuetStreamFrame> get streamFrameStream {

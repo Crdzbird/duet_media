@@ -650,10 +650,17 @@ class DualCameraSession(
     override fun takePicture(
         cameraId: String?,
         jpegQuality: Long?,
+        flashMode: String?,
         onResult: (Result<String>) -> Unit,
     ) {
         val posted = runOnPrimaryThread {
-            capturePhoto(cameraId, directory = null, jpegQuality = jpegQuality, onResult = onResult)
+            capturePhoto(
+                cameraId,
+                directory = null,
+                jpegQuality = jpegQuality,
+                flashMode = flashMode,
+                onResult = onResult,
+            )
         }
         // A rejected post (primary thread already quit during release) must
         // still resolve the callback — exactly once, since the block never ran.
@@ -674,6 +681,7 @@ class DualCameraSession(
         cameraId: String?,
         directory: String?,
         jpegQuality: Long? = null,
+        flashMode: String? = null,
         onResult: (Result<String>) -> Unit,
     ) {
         // Default to primary camera if not specified; anything that is
@@ -735,6 +743,11 @@ class DualCameraSession(
             // Computed at capture time so the rotation in effect now — not at
             // session build time — orients the JPEG.
             builder.set(CaptureRequest.JPEG_ORIENTATION, captureOrientationDegrees(targetId))
+            applyOneShotFlash(
+                builder,
+                flashMode,
+                if (isPrimaryTarget) primaryControlState else secondaryControlState,
+            )
             jpegQuality?.let {
                 builder.set(CaptureRequest.JPEG_QUALITY, it.coerceIn(1L, 100L).toByte())
             }
@@ -815,7 +828,7 @@ class DualCameraSession(
                 autoCaptureHandler = Handler(primaryThread.looper)
                 val runnable = object : Runnable {
                     override fun run() {
-                        takePicture(null, null) { result ->
+                        takePicture(null, null, null) { result ->
                             result.exceptionOrNull()?.let {
                                 sessionManager.sendError(
                                     "auto_capture_error",
@@ -1170,6 +1183,18 @@ class DualCameraSession(
     ) {
         dispatchControl(cameraId, onResult) { isPrimary ->
             (if (isPrimary) primaryControlState else secondaryControlState).setZoom(zoom)
+            onResult(refreshRepeatingRequest(isPrimary))
+        }
+    }
+
+    override fun setExposureOffset(
+        offset: Double,
+        cameraId: String?,
+        onResult: (Result<Unit>) -> Unit,
+    ) {
+        dispatchControl(cameraId, onResult) { isPrimary ->
+            (if (isPrimary) primaryControlState else secondaryControlState)
+                .setExposureOffset(offset)
             onResult(refreshRepeatingRequest(isPrimary))
         }
     }

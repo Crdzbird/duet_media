@@ -528,10 +528,16 @@ class SingleCameraSession(
     override fun takePicture(
         cameraId: String?,
         jpegQuality: Long?,
+        flashMode: String?,
         onResult: (Result<String>) -> Unit,
     ) {
         val posted = runOnCameraThread {
-            capturePhoto(directory = null, jpegQuality = jpegQuality, onResult = onResult)
+            capturePhoto(
+                directory = null,
+                jpegQuality = jpegQuality,
+                flashMode = flashMode,
+                onResult = onResult,
+            )
         }
         // A rejected post (camera thread already quit during release) must
         // still resolve the callback — exactly once, since the block never ran.
@@ -551,6 +557,7 @@ class SingleCameraSession(
     private fun capturePhoto(
         directory: String?,
         jpegQuality: Long? = null,
+        flashMode: String? = null,
         onResult: (Result<String>) -> Unit,
     ) {
         val device = cameraDevice
@@ -593,6 +600,7 @@ class SingleCameraSession(
             // Computed at capture time so the rotation in effect now — not at
             // session build time — orients the JPEG.
             builder.set(CaptureRequest.JPEG_ORIENTATION, captureOrientationDegrees())
+            applyOneShotFlash(builder, flashMode, controlState)
             jpegQuality?.let {
                 builder.set(CaptureRequest.JPEG_QUALITY, it.coerceIn(1L, 100L).toByte())
             }
@@ -671,7 +679,7 @@ class SingleCameraSession(
                 autoCaptureHandler = Handler(cameraThread.looper)
                 val runnable = object : Runnable {
                     override fun run() {
-                        takePicture(null, null) { result ->
+                        takePicture(null, null, null) { result ->
                             result.exceptionOrNull()?.let {
                                 sessionManager.sendError(
                                     "auto_capture_error",
@@ -1030,6 +1038,17 @@ class SingleCameraSession(
     ) {
         dispatchControl(cameraId, onResult) {
             controlState.setZoom(zoom)
+            onResult(refreshRepeatingRequest())
+        }
+    }
+
+    override fun setExposureOffset(
+        offset: Double,
+        cameraId: String?,
+        onResult: (Result<Unit>) -> Unit,
+    ) {
+        dispatchControl(cameraId, onResult) {
+            controlState.setExposureOffset(offset)
             onResult(refreshRepeatingRequest())
         }
     }

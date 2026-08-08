@@ -88,7 +88,12 @@ sealed interface CameraSession {
      * with the file path on success or the failure. [jpegQuality] (1–100)
      * overrides the platform default JPEG compression (null = default).
      */
-    fun takePicture(cameraId: String?, jpegQuality: Long?, onResult: (Result<String>) -> Unit)
+    fun takePicture(
+        cameraId: String?,
+        jpegQuality: Long?,
+        flashMode: String?,
+        onResult: (Result<String>) -> Unit,
+    )
     fun startAutoCapture(config: ApiAutoCaptureConfig)
     fun stopAutoCapture()
     /**
@@ -184,6 +189,11 @@ sealed interface CameraSession {
      * (CONTROL_ZOOM_RATIO on API 30+, SCALER_CROP_REGION math below).
      */
     fun setZoom(zoom: Double, cameraId: String?, onResult: (Result<Unit>) -> Unit)
+    /**
+     * Sets the exposure-compensation offset in EV stops (clamped and
+     * quantized to the camera's compensation step); 0.0 resets.
+     */
+    fun setExposureOffset(offset: Double, cameraId: String?, onResult: (Result<Unit>) -> Unit)
     /**
      * Sets the tap-to-focus point in normalized upright-preview coordinates
      * (0.0–1.0, x right, y down): AF regions + AF_MODE_AUTO + a one-shot

@@ -54,7 +54,12 @@ enum DeviceCapabilityInspector {
                 lensDirection: direction,
                 sensorOrientation: iosSensorOrientationDegrees,
                 minZoom: Double(device.minAvailableVideoZoomFactor),
-                maxZoom: Double(device.maxAvailableVideoZoomFactor)
+                maxZoom: Double(device.maxAvailableVideoZoomFactor),
+                // iOS exposure bias is continuous, so no step is reported.
+                minExposureOffset: Double(device.minExposureTargetBias),
+                maxExposureOffset: Double(device.maxExposureTargetBias),
+                exposureOffsetStep: nil,
+                hasFlash: device.hasFlash
             ))
         }
 

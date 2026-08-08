@@ -241,7 +241,25 @@ data class ApiCameraDescription (
    * not report a range. Lets pinch-to-zoom UIs clamp and show a slider
    * range instead of discovering the limit by silent native clamping.
    */
-  val maxZoom: Double? = null
+  val maxZoom: Double? = null,
+  /**
+   * Minimum exposure-compensation offset in EV stops (typically
+   * negative). Null when the camera does not support compensation.
+   */
+  val minExposureOffset: Double? = null,
+  /**
+   * Maximum exposure-compensation offset in EV stops. Null when the
+   * camera does not support compensation.
+   */
+  val maxExposureOffset: Double? = null,
+  /**
+   * Smallest EV increment the camera applies (Android
+   * CONTROL_AE_COMPENSATION_STEP). Null on platforms with continuous
+   * bias (iOS) or when unsupported.
+   */
+  val exposureOffsetStep: Double? = null,
+  /** Whether the camera has a flash unit usable for stills and torch. */
+  val hasFlash: Boolean? = null
 )
  {
   companion object {
@@ -251,7 +269,11 @@ data class ApiCameraDescription (
       val sensorOrientation = pigeonVar_list[2] as Long
       val minZoom = pigeonVar_list[3] as Double?
       val maxZoom = pigeonVar_list[4] as Double?
-      return ApiCameraDescription(id, lensDirection, sensorOrientation, minZoom, maxZoom)
+      val minExposureOffset = pigeonVar_list[5] as Double?
+      val maxExposureOffset = pigeonVar_list[6] as Double?
+      val exposureOffsetStep = pigeonVar_list[7] as Double?
+      val hasFlash = pigeonVar_list[8] as Boolean?
+      return ApiCameraDescription(id, lensDirection, sensorOrientation, minZoom, maxZoom, minExposureOffset, maxExposureOffset, exposureOffsetStep, hasFlash)
     }
   }
   fun toList(): List<Any?> {
@@ -261,6 +283,10 @@ data class ApiCameraDescription (
       sensorOrientation,
       minZoom,
       maxZoom,
+      minExposureOffset,
+      maxExposureOffset,
+      exposureOffsetStep,
+      hasFlash,
     )
   }
 }
@@ -1063,8 +1089,11 @@ interface DuetMediaHostApi {
   fun stopRecording(callback: (Result<Unit>) -> Unit)
   fun stopPreview(callback: (Result<Unit>) -> Unit)
   fun disposeCamera(callback: (Result<Unit>) -> Unit)
-  /** [jpegQuality] is 1–100 (null = platform default). */
-  fun takePicture(cameraId: String?, jpegQuality: Long?, callback: (Result<String>) -> Unit)
+  /**
+   * [flashMode] is 'off', 'auto' or 'always' (null keeps off) — one-shot
+   * flash for this still only, independent of the torch state.
+   */
+  fun takePicture(cameraId: String?, jpegQuality: Long?, flashMode: String?, callback: (Result<String>) -> Unit)
   fun startAutoCapture(config: ApiAutoCaptureConfig)
   fun stopAutoCapture()
   /**
@@ -1106,6 +1135,13 @@ interface DuetMediaHostApi {
    * range. [cameraId] selects the camera in dual mode (null = primary).
    */
   fun setZoom(zoom: Double, cameraId: String?, callback: (Result<Unit>) -> Unit)
+  /**
+   * Sets the exposure-compensation offset in EV stops, clamped (and on
+   * Android quantized to the compensation step) to the camera's
+   * supported range — see ApiCameraDescription.min/maxExposureOffset.
+   * 0.0 resets to default exposure.
+   */
+  fun setExposureOffset(offset: Double, cameraId: String?, callback: (Result<Unit>) -> Unit)
   /**
    * Sets the auto-focus/metering point in normalized preview coordinates
    * (0.0–1.0, x right, y down, relative to the upright preview). Null
@@ -1351,7 +1387,8 @@ interface DuetMediaHostApi {
             val args = message as List<Any?>
             val cameraIdArg = args[0] as String?
             val jpegQualityArg = args[1] as Long?
-            api.takePicture(cameraIdArg, jpegQualityArg) { result: Result<String> ->
+            val flashModeArg = args[2] as String?
+            api.takePicture(cameraIdArg, jpegQualityArg, flashModeArg) { result: Result<String> ->
               val error = result.exceptionOrNull()
               if (error != null) {
                 reply.reply(wrapError(error))
@@ -1518,6 +1555,26 @@ interface DuetMediaHostApi {
             val zoomArg = args[0] as Double
             val cameraIdArg = args[1] as String?
             api.setZoom(zoomArg, cameraIdArg) { result: Result<Unit> ->
+              val error = result.exceptionOrNull()
+              if (error != null) {
+                reply.reply(wrapError(error))
+              } else {
+                reply.reply(wrapResult(null))
+              }
+            }
+          }
+        } else {
+          channel.setMessageHandler(null)
+        }
+      }
+      run {
+        val channel = BasicMessageChannel<Any?>(binaryMessenger, "dev.flutter.pigeon.duet_media_platform_interface.DuetMediaHostApi.setExposureOffset$separatedMessageChannelSuffix", codec)
+        if (api != null) {
+          channel.setMessageHandler { message, reply ->
+            val args = message as List<Any?>
+            val offsetArg = args[0] as Double
+            val cameraIdArg = args[1] as String?
+            api.setExposureOffset(offsetArg, cameraIdArg) { result: Result<Unit> ->
               val error = result.exceptionOrNull()
               if (error != null) {
                 reply.reply(wrapError(error))

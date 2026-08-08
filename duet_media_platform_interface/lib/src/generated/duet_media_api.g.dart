@@ -185,6 +185,10 @@ class ApiCameraDescription {
     required this.sensorOrientation,
     this.minZoom,
     this.maxZoom,
+    this.minExposureOffset,
+    this.maxExposureOffset,
+    this.exposureOffsetStep,
+    this.hasFlash,
   });
 
   String id;
@@ -202,6 +206,22 @@ class ApiCameraDescription {
   /// range instead of discovering the limit by silent native clamping.
   double? maxZoom;
 
+  /// Minimum exposure-compensation offset in EV stops (typically
+  /// negative). Null when the camera does not support compensation.
+  double? minExposureOffset;
+
+  /// Maximum exposure-compensation offset in EV stops. Null when the
+  /// camera does not support compensation.
+  double? maxExposureOffset;
+
+  /// Smallest EV increment the camera applies (Android
+  /// CONTROL_AE_COMPENSATION_STEP). Null on platforms with continuous
+  /// bias (iOS) or when unsupported.
+  double? exposureOffsetStep;
+
+  /// Whether the camera has a flash unit usable for stills and torch.
+  bool? hasFlash;
+
   Object encode() {
     return <Object?>[
       id,
@@ -209,6 +229,10 @@ class ApiCameraDescription {
       sensorOrientation,
       minZoom,
       maxZoom,
+      minExposureOffset,
+      maxExposureOffset,
+      exposureOffsetStep,
+      hasFlash,
     ];
   }
 
@@ -220,6 +244,10 @@ class ApiCameraDescription {
       sensorOrientation: result[2]! as int,
       minZoom: result[3] as double?,
       maxZoom: result[4] as double?,
+      minExposureOffset: result[5] as double?,
+      maxExposureOffset: result[6] as double?,
+      exposureOffsetStep: result[7] as double?,
+      hasFlash: result[8] as bool?,
     );
   }
 }
@@ -1357,8 +1385,9 @@ class DuetMediaHostApi {
     }
   }
 
-  /// [jpegQuality] is 1–100 (null = platform default).
-  Future<String> takePicture(String? cameraId, int? jpegQuality) async {
+  /// [flashMode] is 'off', 'auto' or 'always' (null keeps off) — one-shot
+  /// flash for this still only, independent of the torch state.
+  Future<String> takePicture(String? cameraId, int? jpegQuality, String? flashMode) async {
     final String pigeonVar_channelName = 'dev.flutter.pigeon.duet_media_platform_interface.DuetMediaHostApi.takePicture$pigeonVar_messageChannelSuffix';
     final BasicMessageChannel<Object?> pigeonVar_channel = BasicMessageChannel<Object?>(
       pigeonVar_channelName,
@@ -1366,7 +1395,7 @@ class DuetMediaHostApi {
       binaryMessenger: pigeonVar_binaryMessenger,
     );
     final List<Object?>? pigeonVar_replyList =
-        await pigeonVar_channel.send(<Object?>[cameraId, jpegQuality]) as List<Object?>?;
+        await pigeonVar_channel.send(<Object?>[cameraId, jpegQuality, flashMode]) as List<Object?>?;
     if (pigeonVar_replyList == null) {
       throw _createConnectionError(pigeonVar_channelName);
     } else if (pigeonVar_replyList.length > 1) {
@@ -1592,6 +1621,32 @@ class DuetMediaHostApi {
     );
     final List<Object?>? pigeonVar_replyList =
         await pigeonVar_channel.send(<Object?>[zoom, cameraId]) as List<Object?>?;
+    if (pigeonVar_replyList == null) {
+      throw _createConnectionError(pigeonVar_channelName);
+    } else if (pigeonVar_replyList.length > 1) {
+      throw PlatformException(
+        code: pigeonVar_replyList[0]! as String,
+        message: pigeonVar_replyList[1] as String?,
+        details: pigeonVar_replyList[2],
+      );
+    } else {
+      return;
+    }
+  }
+
+  /// Sets the exposure-compensation offset in EV stops, clamped (and on
+  /// Android quantized to the compensation step) to the camera's
+  /// supported range — see ApiCameraDescription.min/maxExposureOffset.
+  /// 0.0 resets to default exposure.
+  Future<void> setExposureOffset(double offset, String? cameraId) async {
+    final String pigeonVar_channelName = 'dev.flutter.pigeon.duet_media_platform_interface.DuetMediaHostApi.setExposureOffset$pigeonVar_messageChannelSuffix';
+    final BasicMessageChannel<Object?> pigeonVar_channel = BasicMessageChannel<Object?>(
+      pigeonVar_channelName,
+      pigeonChannelCodec,
+      binaryMessenger: pigeonVar_binaryMessenger,
+    );
+    final List<Object?>? pigeonVar_replyList =
+        await pigeonVar_channel.send(<Object?>[offset, cameraId]) as List<Object?>?;
     if (pigeonVar_replyList == null) {
       throw _createConnectionError(pigeonVar_channelName);
     } else if (pigeonVar_replyList.length > 1) {

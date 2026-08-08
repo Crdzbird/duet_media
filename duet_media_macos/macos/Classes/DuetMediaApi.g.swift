@@ -223,6 +223,18 @@ struct ApiCameraDescription {
   /// not report a range. Lets pinch-to-zoom UIs clamp and show a slider
   /// range instead of discovering the limit by silent native clamping.
   var maxZoom: Double? = nil
+  /// Minimum exposure-compensation offset in EV stops (typically
+  /// negative). Null when the camera does not support compensation.
+  var minExposureOffset: Double? = nil
+  /// Maximum exposure-compensation offset in EV stops. Null when the
+  /// camera does not support compensation.
+  var maxExposureOffset: Double? = nil
+  /// Smallest EV increment the camera applies (Android
+  /// CONTROL_AE_COMPENSATION_STEP). Null on platforms with continuous
+  /// bias (iOS) or when unsupported.
+  var exposureOffsetStep: Double? = nil
+  /// Whether the camera has a flash unit usable for stills and torch.
+  var hasFlash: Bool? = nil
 
 
   // swift-format-ignore: AlwaysUseLowerCamelCase
@@ -232,13 +244,21 @@ struct ApiCameraDescription {
     let sensorOrientation = pigeonVar_list[2] as! Int64
     let minZoom: Double? = nilOrValue(pigeonVar_list[3])
     let maxZoom: Double? = nilOrValue(pigeonVar_list[4])
+    let minExposureOffset: Double? = nilOrValue(pigeonVar_list[5])
+    let maxExposureOffset: Double? = nilOrValue(pigeonVar_list[6])
+    let exposureOffsetStep: Double? = nilOrValue(pigeonVar_list[7])
+    let hasFlash: Bool? = nilOrValue(pigeonVar_list[8])
 
     return ApiCameraDescription(
       id: id,
       lensDirection: lensDirection,
       sensorOrientation: sensorOrientation,
       minZoom: minZoom,
-      maxZoom: maxZoom
+      maxZoom: maxZoom,
+      minExposureOffset: minExposureOffset,
+      maxExposureOffset: maxExposureOffset,
+      exposureOffsetStep: exposureOffsetStep,
+      hasFlash: hasFlash
     )
   }
   func toList() -> [Any?] {
@@ -248,6 +268,10 @@ struct ApiCameraDescription {
       sensorOrientation,
       minZoom,
       maxZoom,
+      minExposureOffset,
+      maxExposureOffset,
+      exposureOffsetStep,
+      hasFlash,
     ]
   }
 }
@@ -1050,8 +1074,9 @@ protocol DuetMediaHostApi {
   func stopRecording(completion: @escaping (Result<Void, Error>) -> Void)
   func stopPreview(completion: @escaping (Result<Void, Error>) -> Void)
   func disposeCamera(completion: @escaping (Result<Void, Error>) -> Void)
-  /// [jpegQuality] is 1–100 (null = platform default).
-  func takePicture(cameraId: String?, jpegQuality: Int64?, completion: @escaping (Result<String, Error>) -> Void)
+  /// [flashMode] is 'off', 'auto' or 'always' (null keeps off) — one-shot
+  /// flash for this still only, independent of the torch state.
+  func takePicture(cameraId: String?, jpegQuality: Int64?, flashMode: String?, completion: @escaping (Result<String, Error>) -> Void)
   func startAutoCapture(config: ApiAutoCaptureConfig) throws
   func stopAutoCapture() throws
   /// Starts native-side frame analysis (motion + optional human detection).
@@ -1083,6 +1108,11 @@ protocol DuetMediaHostApi {
   /// Sets the zoom level (1.0 = no zoom) clamped to the camera's supported
   /// range. [cameraId] selects the camera in dual mode (null = primary).
   func setZoom(zoom: Double, cameraId: String?, completion: @escaping (Result<Void, Error>) -> Void)
+  /// Sets the exposure-compensation offset in EV stops, clamped (and on
+  /// Android quantized to the compensation step) to the camera's
+  /// supported range — see ApiCameraDescription.min/maxExposureOffset.
+  /// 0.0 resets to default exposure.
+  func setExposureOffset(offset: Double, cameraId: String?, completion: @escaping (Result<Void, Error>) -> Void)
   /// Sets the auto-focus/metering point in normalized preview coordinates
   /// (0.0–1.0, x right, y down, relative to the upright preview). Null
   /// coordinates reset to continuous auto-focus. [cameraId] selects the
@@ -1304,14 +1334,16 @@ class DuetMediaHostApiSetup {
     } else {
       disposeCameraChannel.setMessageHandler(nil)
     }
-    /// [jpegQuality] is 1–100 (null = platform default).
+    /// [flashMode] is 'off', 'auto' or 'always' (null keeps off) — one-shot
+    /// flash for this still only, independent of the torch state.
     let takePictureChannel = FlutterBasicMessageChannel(name: "dev.flutter.pigeon.duet_media_platform_interface.DuetMediaHostApi.takePicture\(channelSuffix)", binaryMessenger: binaryMessenger, codec: codec)
     if let api = api {
       takePictureChannel.setMessageHandler { message, reply in
         let args = message as! [Any?]
         let cameraIdArg: String? = nilOrValue(args[0])
         let jpegQualityArg: Int64? = nilOrValue(args[1])
-        api.takePicture(cameraId: cameraIdArg, jpegQuality: jpegQualityArg) { result in
+        let flashModeArg: String? = nilOrValue(args[2])
+        api.takePicture(cameraId: cameraIdArg, jpegQuality: jpegQualityArg, flashMode: flashModeArg) { result in
           switch result {
           case .success(let res):
             reply(wrapResult(res))
@@ -1489,6 +1521,28 @@ class DuetMediaHostApiSetup {
       }
     } else {
       setZoomChannel.setMessageHandler(nil)
+    }
+    /// Sets the exposure-compensation offset in EV stops, clamped (and on
+    /// Android quantized to the compensation step) to the camera's
+    /// supported range — see ApiCameraDescription.min/maxExposureOffset.
+    /// 0.0 resets to default exposure.
+    let setExposureOffsetChannel = FlutterBasicMessageChannel(name: "dev.flutter.pigeon.duet_media_platform_interface.DuetMediaHostApi.setExposureOffset\(channelSuffix)", binaryMessenger: binaryMessenger, codec: codec)
+    if let api = api {
+      setExposureOffsetChannel.setMessageHandler { message, reply in
+        let args = message as! [Any?]
+        let offsetArg = args[0] as! Double
+        let cameraIdArg: String? = nilOrValue(args[1])
+        api.setExposureOffset(offset: offsetArg, cameraId: cameraIdArg) { result in
+          switch result {
+          case .success:
+            reply(wrapResult(nil))
+          case .failure(let error):
+            reply(wrapError(error))
+          }
+        }
+      }
+    } else {
+      setExposureOffsetChannel.setMessageHandler(nil)
     }
     /// Sets the auto-focus/metering point in normalized preview coordinates
     /// (0.0–1.0, x right, y down, relative to the upright preview). Null

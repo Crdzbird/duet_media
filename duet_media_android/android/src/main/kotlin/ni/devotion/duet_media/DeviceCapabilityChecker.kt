@@ -66,6 +66,18 @@ object DeviceCapabilityChecker {
                 )?.let { maxZoom = it.toDouble().coerceAtLeast(1.0) }
             }
 
+            // Exposure compensation range in EV stops: step (a rational,
+            // e.g. 1/6 EV) x integer range; devices without compensation
+            // report a zero step or a [0,0] range -> nulls.
+            val compStep = characteristics.get(
+                CameraCharacteristics.CONTROL_AE_COMPENSATION_STEP,
+            )?.toDouble() ?: 0.0
+            val compRange = characteristics.get(
+                CameraCharacteristics.CONTROL_AE_COMPENSATION_RANGE,
+            )
+            val hasCompensation = compStep > 0.0 && compRange != null &&
+                (compRange.lower != 0 || compRange.upper != 0)
+
             cameras.add(
                 ApiCameraDescription(
                     id = id,
@@ -73,6 +85,14 @@ object DeviceCapabilityChecker {
                     sensorOrientation = orientation.toLong(),
                     minZoom = minZoom,
                     maxZoom = maxZoom,
+                    minExposureOffset =
+                        if (hasCompensation) compRange!!.lower * compStep else null,
+                    maxExposureOffset =
+                        if (hasCompensation) compRange!!.upper * compStep else null,
+                    exposureOffsetStep = if (hasCompensation) compStep else null,
+                    hasFlash = characteristics.get(
+                        CameraCharacteristics.FLASH_INFO_AVAILABLE,
+                    ) == true,
                 )
             )
 
