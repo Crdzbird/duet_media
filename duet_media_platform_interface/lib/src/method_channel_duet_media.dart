@@ -478,6 +478,14 @@ class MethodChannelDuetMedia extends DuetMediaPlatform {
   }
 
   @override
+  Future<String> saveToGallery(
+    String filePath, {
+    String? album,
+    double? latitude,
+    double? longitude,
+  }) => _hostApi.saveToGallery(filePath, album, latitude, longitude);
+
+  @override
   Future<void> setDetectionModel(String modelPath) async {
     await _hostApi.setDetectionModel(modelPath);
   }

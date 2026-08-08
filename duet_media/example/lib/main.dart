@@ -807,6 +807,21 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
     }
   }
 
+  /// Saves the most recent recording into the device gallery (F3.4).
+  /// The thumbnail path is `<video>.thumb.jpg`, so the video path is the
+  /// thumbnail's without that suffix.
+  Future<void> _saveLastVideoToGallery() async {
+    final thumb = _lastVideoThumbPath;
+    if (thumb == null) return;
+    final videoPath = thumb.replaceAll(RegExp(r'\.thumb\.jpg$'), '');
+    try {
+      final id = await _controller.saveToGallery(videoPath);
+      _setStatus('Saved to gallery: $id');
+    } on Exception catch (e) {
+      _setStatus('Gallery save error: $e');
+    }
+  }
+
   void _setStatus(String msg) {
     if (mounted) setState(() => _statusMessage = msg);
   }
@@ -1049,6 +1064,11 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
                       'Last recording poster frame',
                       style: TextStyle(fontSize: 11, color: Colors.white54),
                     ),
+                  ),
+                  IconButton(
+                    tooltip: 'Save to gallery',
+                    icon: const Icon(Icons.save_alt, size: 16),
+                    onPressed: _saveLastVideoToGallery,
                   ),
                   IconButton(
                     icon: const Icon(Icons.close, size: 16),

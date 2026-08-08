@@ -144,6 +144,17 @@ abstract class DuetMediaPlatform extends PlatformInterface {
   /// Stops native-side frame analysis.
   Future<void> stopFrameAnalysis();
 
+  /// Copies a finished capture (photo or video) into the device gallery
+  /// and returns the platform's gallery identifier.
+  Future<String> saveToGallery(
+    String filePath, {
+    String? album,
+    double? latitude,
+    double? longitude,
+  }) {
+    throw UnimplementedError('saveToGallery() has not been implemented.');
+  }
+
   /// Hot-swaps the object-detection model on every active analyzer
   /// without restarting analysis.
   ///

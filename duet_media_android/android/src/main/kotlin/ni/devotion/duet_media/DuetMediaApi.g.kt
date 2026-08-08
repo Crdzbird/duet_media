@@ -1201,6 +1201,18 @@ interface DuetMediaHostApi {
   /** Stops native-side frame analysis. */
   fun stopFrameAnalysis(callback: (Result<Unit>) -> Unit)
   /**
+   * Copies a finished capture into the device gallery (F3.4):
+   * Android inserts into MediaStore (Pictures/<album> or
+   * Movies/<album>, scoped storage — no permission needed on API 29+),
+   * iOS adds to the photo library (requires
+   * NSPhotoLibraryAddUsageDescription). Photos get GPS EXIF written
+   * when [latitude]/[longitude] are provided; on iOS the location is
+   * attached at the PhotoKit level for videos too. Returns the gallery
+   * identifier (content URI / PHAsset localIdentifier). The source
+   * file is left in place.
+   */
+  fun saveToGallery(filePath: String, album: String?, latitude: Double?, longitude: Double?, callback: (Result<String>) -> Unit)
+  /**
    * Hot-swaps the object-detection model on every active analyzer without
    * restarting analysis (F2.5). The load runs on the analyzer's worker
    * thread; motion detection and frame delivery continue on the old model
@@ -1578,6 +1590,29 @@ interface DuetMediaHostApi {
                 reply.reply(wrapError(error))
               } else {
                 reply.reply(wrapResult(null))
+              }
+            }
+          }
+        } else {
+          channel.setMessageHandler(null)
+        }
+      }
+      run {
+        val channel = BasicMessageChannel<Any?>(binaryMessenger, "dev.flutter.pigeon.duet_media_platform_interface.DuetMediaHostApi.saveToGallery$separatedMessageChannelSuffix", codec)
+        if (api != null) {
+          channel.setMessageHandler { message, reply ->
+            val args = message as List<Any?>
+            val filePathArg = args[0] as String
+            val albumArg = args[1] as String?
+            val latitudeArg = args[2] as Double?
+            val longitudeArg = args[3] as Double?
+            api.saveToGallery(filePathArg, albumArg, latitudeArg, longitudeArg) { result: Result<String> ->
+              val error = result.exceptionOrNull()
+              if (error != null) {
+                reply.reply(wrapError(error))
+              } else {
+                val data = result.getOrNull()
+                reply.reply(wrapResult(data))
               }
             }
           }

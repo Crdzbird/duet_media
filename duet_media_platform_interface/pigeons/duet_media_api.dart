@@ -673,6 +673,23 @@ abstract class DuetMediaHostApi {
   @async
   void stopFrameAnalysis();
 
+  /// Copies a finished capture into the device gallery (F3.4):
+  /// Android inserts into MediaStore (Pictures/<album> or
+  /// Movies/<album>, scoped storage — no permission needed on API 29+),
+  /// iOS adds to the photo library (requires
+  /// NSPhotoLibraryAddUsageDescription). Photos get GPS EXIF written
+  /// when [latitude]/[longitude] are provided; on iOS the location is
+  /// attached at the PhotoKit level for videos too. Returns the gallery
+  /// identifier (content URI / PHAsset localIdentifier). The source
+  /// file is left in place.
+  @async
+  String saveToGallery(
+    String filePath,
+    String? album,
+    double? latitude,
+    double? longitude,
+  );
+
   /// Hot-swaps the object-detection model on every active analyzer without
   /// restarting analysis (F2.5). The load runs on the analyzer's worker
   /// thread; motion detection and frame delivery continue on the old model

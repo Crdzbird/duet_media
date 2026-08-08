@@ -94,6 +94,20 @@ class _RecordingHostApi extends DuetMediaHostApi {
 
   String? swappedModelPath;
 
+  List<Object?>? galleryArgs;
+
+  @override
+  Future<String> saveToGallery(
+    String filePath,
+    String? album,
+    double? latitude,
+    double? longitude,
+  ) async {
+    galleryArgs = [filePath, album, latitude, longitude];
+    _record('saveToGallery');
+    return 'content://media/42';
+  }
+
   @override
   Future<void> setDetectionModel(String modelPath) async {
     swappedModelPath = modelPath;
@@ -332,6 +346,19 @@ void main() {
         hostApi.frameAnalysisConfig!.allowedClassIds,
         unorderedEquals(<int>[-1, 0]),
       );
+    });
+  });
+
+  group('saveToGallery', () {
+    test('passes args through and returns the gallery id', () async {
+      final id = await platform.saveToGallery(
+        '/v.mp4',
+        album: 'Trips',
+        latitude: 43.36,
+        longitude: -8.41,
+      );
+      expect(id, 'content://media/42');
+      expect(hostApi.galleryArgs, ['/v.mp4', 'Trips', 43.36, -8.41]);
     });
   });
 
