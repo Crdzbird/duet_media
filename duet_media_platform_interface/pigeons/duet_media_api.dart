@@ -107,6 +107,36 @@ class ApiClassActionOverride {
   final ApiDetectionActionConfig actions;
 }
 
+/// Composited dual recording (F3.1): both cameras encoded into ONE
+/// output file, composited natively into a single encoder surface.
+/// Android-only for now (GL compositor; the iOS Metal stage is gated on
+/// physical-device validation). Composited recordings use the MediaCodec
+/// engine and are video-only.
+class ApiCompositeConfig {
+  ApiCompositeConfig({
+    required this.layout,
+    this.pipPosition,
+    this.pipFraction,
+    this.frontIsMain,
+  });
+
+  /// 'pictureInPicture' (one camera full-canvas, the other inset) or
+  /// 'sideBySide' (vertical split, each camera half the canvas).
+  final String layout;
+
+  /// Inset corner for pictureInPicture: 'topLeft', 'topRight',
+  /// 'bottomLeft' or 'bottomRight' (default bottomRight).
+  final String? pipPosition;
+
+  /// Inset width as a fraction of the canvas width (0.15-0.5,
+  /// default 0.3).
+  final double? pipFraction;
+
+  /// When true the FRONT camera is the main/full canvas and the back is
+  /// the inset (or left half). Default false: back is main.
+  final bool? frontIsMain;
+}
+
 /// Which camera stream(s) frame analysis runs on.
 ///
 /// In single mode, analysis runs only when the active camera's lens matches
@@ -605,6 +635,7 @@ abstract class DuetMediaHostApi {
     String? videoCodec,
     String? engine,
     double? timelapseSpeed,
+    ApiCompositeConfig? composite,
   );
 
   @async

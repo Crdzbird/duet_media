@@ -389,6 +389,7 @@ class MethodChannelDuetMedia extends DuetMediaPlatform {
     DuetVideoCodec codec = DuetVideoCodec.h264,
     DuetRecordingEngine engine = DuetRecordingEngine.mediaRecorder,
     double? timelapseSpeed,
+    DuetCompositeConfig? composite,
   }) =>
       _runCommand(
         () => _hostApi.startRecording(
@@ -399,6 +400,14 @@ class MethodChannelDuetMedia extends DuetMediaPlatform {
           codec.name,
           engine.name,
           timelapseSpeed,
+          composite == null
+              ? null
+              : ApiCompositeConfig(
+                  layout: composite.layout.name,
+                  pipPosition: composite.pipPosition.name,
+                  pipFraction: composite.pipFraction,
+                  frontIsMain: composite.frontIsMain,
+                ),
         ),
         onSuccess: const DuetRecording(),
       );

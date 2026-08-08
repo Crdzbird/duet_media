@@ -125,9 +125,11 @@ control-refresh machinery and capability plumbing:
 
 - **F3.1 Composited dual recording (flagship)** — one output file with
   PiP/side-by-side layout, composited natively (OpenGL/Metal into one
-  encoder surface). Big; depends on P3.4 (Android) and the iOS hardware
-  batch. Stage: layout API → Android GL compositor → iOS Metal
-  compositor. | XL, staged
+  encoder surface). Stage 1 (layout API: `DuetCompositeConfig`) and
+  Stage 2 (Android GL compositor on the MediaCodec engine) implemented;
+  DEVICE VALIDATION PENDING (benchmark composite scenario + poster-frame
+  visual check ready in the example). Stage 3 (iOS Metal) stays gated on
+  the iOS hardware batch. | XL, staged
 - **F3.2 ✅ timelapse (high-fps still open) Timelapse & high-fps** —
   `startRecording(timelapseSpeed: 8)`: MediaRecorder captureRate /
   MediaCodec+iOS pts scaling; device-verified ~7 s wall → 0.86-0.88 s

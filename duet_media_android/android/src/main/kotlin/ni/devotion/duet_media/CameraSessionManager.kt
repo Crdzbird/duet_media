@@ -212,10 +212,11 @@ class CameraSessionManager(
         videoCodec: String?,
         engine: String?,
         timelapseSpeed: Double?,
+        composite: ApiCompositeConfig?,
     ) {
         activeSession?.startRecording(
             outputDirectory, videoBitrate, maxDurationMs, audioEnabled,
-            videoCodec, engine, timelapseSpeed,
+            videoCodec, engine, timelapseSpeed, composite,
         )
     }
 

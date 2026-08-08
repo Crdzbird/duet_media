@@ -211,6 +211,52 @@ struct ApiClassActionOverride {
   }
 }
 
+/// Composited dual recording (F3.1): both cameras encoded into ONE
+/// output file, composited natively into a single encoder surface.
+/// Android-only for now (GL compositor; the iOS Metal stage is gated on
+/// physical-device validation). Composited recordings use the MediaCodec
+/// engine and are video-only.
+///
+/// Generated class from Pigeon that represents data sent in messages.
+struct ApiCompositeConfig {
+  /// 'pictureInPicture' (one camera full-canvas, the other inset) or
+  /// 'sideBySide' (vertical split, each camera half the canvas).
+  var layout: String
+  /// Inset corner for pictureInPicture: 'topLeft', 'topRight',
+  /// 'bottomLeft' or 'bottomRight' (default bottomRight).
+  var pipPosition: String? = nil
+  /// Inset width as a fraction of the canvas width (0.15-0.5,
+  /// default 0.3).
+  var pipFraction: Double? = nil
+  /// When true the FRONT camera is the main/full canvas and the back is
+  /// the inset (or left half). Default false: back is main.
+  var frontIsMain: Bool? = nil
+
+
+  // swift-format-ignore: AlwaysUseLowerCamelCase
+  static func fromList(_ pigeonVar_list: [Any?]) -> ApiCompositeConfig? {
+    let layout = pigeonVar_list[0] as! String
+    let pipPosition: String? = nilOrValue(pigeonVar_list[1])
+    let pipFraction: Double? = nilOrValue(pigeonVar_list[2])
+    let frontIsMain: Bool? = nilOrValue(pigeonVar_list[3])
+
+    return ApiCompositeConfig(
+      layout: layout,
+      pipPosition: pipPosition,
+      pipFraction: pipFraction,
+      frontIsMain: frontIsMain
+    )
+  }
+  func toList() -> [Any?] {
+    return [
+      layout,
+      pipPosition,
+      pipFraction,
+      frontIsMain,
+    ]
+  }
+}
+
 /// Generated class from Pigeon that represents data sent in messages.
 struct ApiCameraDescription {
   var id: String
@@ -947,30 +993,32 @@ private class DuetMediaApiPigeonCodecReader: FlutterStandardReader {
     case 135:
       return ApiClassActionOverride.fromList(self.readValue() as! [Any?])
     case 136:
-      return ApiCameraDescription.fromList(self.readValue() as! [Any?])
+      return ApiCompositeConfig.fromList(self.readValue() as! [Any?])
     case 137:
-      return ApiCameraMode.fromList(self.readValue() as! [Any?])
+      return ApiCameraDescription.fromList(self.readValue() as! [Any?])
     case 138:
-      return ApiResolutionConfig.fromList(self.readValue() as! [Any?])
+      return ApiCameraMode.fromList(self.readValue() as! [Any?])
     case 139:
-      return ApiDeviceCapabilities.fromList(self.readValue() as! [Any?])
+      return ApiResolutionConfig.fromList(self.readValue() as! [Any?])
     case 140:
-      return ApiTextureIds.fromList(self.readValue() as! [Any?])
+      return ApiDeviceCapabilities.fromList(self.readValue() as! [Any?])
     case 141:
-      return ApiAutoCaptureConfig.fromList(self.readValue() as! [Any?])
+      return ApiTextureIds.fromList(self.readValue() as! [Any?])
     case 142:
-      return ApiStreamConfig.fromList(self.readValue() as! [Any?])
+      return ApiAutoCaptureConfig.fromList(self.readValue() as! [Any?])
     case 143:
-      return ApiStreamFrame.fromList(self.readValue() as! [Any?])
+      return ApiStreamConfig.fromList(self.readValue() as! [Any?])
     case 144:
-      return ApiFrameAnalysisConfig.fromList(self.readValue() as! [Any?])
+      return ApiStreamFrame.fromList(self.readValue() as! [Any?])
     case 145:
-      return ApiDetectionBox.fromList(self.readValue() as! [Any?])
+      return ApiFrameAnalysisConfig.fromList(self.readValue() as! [Any?])
     case 146:
-      return ApiAnalysisResult.fromList(self.readValue() as! [Any?])
+      return ApiDetectionBox.fromList(self.readValue() as! [Any?])
     case 147:
-      return ApiCameraPerfStats.fromList(self.readValue() as! [Any?])
+      return ApiAnalysisResult.fromList(self.readValue() as! [Any?])
     case 148:
+      return ApiCameraPerfStats.fromList(self.readValue() as! [Any?])
+    case 149:
       return ApiCaptureEvent.fromList(self.readValue() as! [Any?])
     default:
       return super.readValue(ofType: type)
@@ -1001,44 +1049,47 @@ private class DuetMediaApiPigeonCodecWriter: FlutterStandardWriter {
     } else if let value = value as? ApiClassActionOverride {
       super.writeByte(135)
       super.writeValue(value.toList())
-    } else if let value = value as? ApiCameraDescription {
+    } else if let value = value as? ApiCompositeConfig {
       super.writeByte(136)
       super.writeValue(value.toList())
-    } else if let value = value as? ApiCameraMode {
+    } else if let value = value as? ApiCameraDescription {
       super.writeByte(137)
       super.writeValue(value.toList())
-    } else if let value = value as? ApiResolutionConfig {
+    } else if let value = value as? ApiCameraMode {
       super.writeByte(138)
       super.writeValue(value.toList())
-    } else if let value = value as? ApiDeviceCapabilities {
+    } else if let value = value as? ApiResolutionConfig {
       super.writeByte(139)
       super.writeValue(value.toList())
-    } else if let value = value as? ApiTextureIds {
+    } else if let value = value as? ApiDeviceCapabilities {
       super.writeByte(140)
       super.writeValue(value.toList())
-    } else if let value = value as? ApiAutoCaptureConfig {
+    } else if let value = value as? ApiTextureIds {
       super.writeByte(141)
       super.writeValue(value.toList())
-    } else if let value = value as? ApiStreamConfig {
+    } else if let value = value as? ApiAutoCaptureConfig {
       super.writeByte(142)
       super.writeValue(value.toList())
-    } else if let value = value as? ApiStreamFrame {
+    } else if let value = value as? ApiStreamConfig {
       super.writeByte(143)
       super.writeValue(value.toList())
-    } else if let value = value as? ApiFrameAnalysisConfig {
+    } else if let value = value as? ApiStreamFrame {
       super.writeByte(144)
       super.writeValue(value.toList())
-    } else if let value = value as? ApiDetectionBox {
+    } else if let value = value as? ApiFrameAnalysisConfig {
       super.writeByte(145)
       super.writeValue(value.toList())
-    } else if let value = value as? ApiAnalysisResult {
+    } else if let value = value as? ApiDetectionBox {
       super.writeByte(146)
       super.writeValue(value.toList())
-    } else if let value = value as? ApiCameraPerfStats {
+    } else if let value = value as? ApiAnalysisResult {
       super.writeByte(147)
       super.writeValue(value.toList())
-    } else if let value = value as? ApiCaptureEvent {
+    } else if let value = value as? ApiCameraPerfStats {
       super.writeByte(148)
+      super.writeValue(value.toList())
+    } else if let value = value as? ApiCaptureEvent {
+      super.writeByte(149)
       super.writeValue(value.toList())
     } else {
       super.writeValue(value)
@@ -1098,7 +1149,7 @@ protocol DuetMediaHostApi {
   /// that many times faster than wall time. Timelapse recordings are
   /// video-only — [audioEnabled] is ignored (sped-up audio is noise).
   /// Null records in real time.
-  func startRecording(outputDirectory: String?, videoBitrate: Int64?, maxDurationMs: Int64?, audioEnabled: Bool?, videoCodec: String?, engine: String?, timelapseSpeed: Double?, completion: @escaping (Result<Void, Error>) -> Void)
+  func startRecording(outputDirectory: String?, videoBitrate: Int64?, maxDurationMs: Int64?, audioEnabled: Bool?, videoCodec: String?, engine: String?, timelapseSpeed: Double?, composite: ApiCompositeConfig?, completion: @escaping (Result<Void, Error>) -> Void)
   func pauseRecording(completion: @escaping (Result<Void, Error>) -> Void)
   func resumeRecording(completion: @escaping (Result<Void, Error>) -> Void)
   func stopRecording(completion: @escaping (Result<Void, Error>) -> Void)
@@ -1304,7 +1355,8 @@ class DuetMediaHostApiSetup {
         let videoCodecArg: String? = nilOrValue(args[4])
         let engineArg: String? = nilOrValue(args[5])
         let timelapseSpeedArg: Double? = nilOrValue(args[6])
-        api.startRecording(outputDirectory: outputDirectoryArg, videoBitrate: videoBitrateArg, maxDurationMs: maxDurationMsArg, audioEnabled: audioEnabledArg, videoCodec: videoCodecArg, engine: engineArg, timelapseSpeed: timelapseSpeedArg) { result in
+        let compositeArg: ApiCompositeConfig? = nilOrValue(args[7])
+        api.startRecording(outputDirectory: outputDirectoryArg, videoBitrate: videoBitrateArg, maxDurationMs: maxDurationMsArg, audioEnabled: audioEnabledArg, videoCodec: videoCodecArg, engine: engineArg, timelapseSpeed: timelapseSpeedArg, composite: compositeArg) { result in
           switch result {
           case .success:
             reply(wrapResult(nil))

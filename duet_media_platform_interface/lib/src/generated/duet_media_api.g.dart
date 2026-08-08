@@ -178,6 +178,55 @@ class ApiClassActionOverride {
   }
 }
 
+/// Composited dual recording (F3.1): both cameras encoded into ONE
+/// output file, composited natively into a single encoder surface.
+/// Android-only for now (GL compositor; the iOS Metal stage is gated on
+/// physical-device validation). Composited recordings use the MediaCodec
+/// engine and are video-only.
+class ApiCompositeConfig {
+  ApiCompositeConfig({
+    required this.layout,
+    this.pipPosition,
+    this.pipFraction,
+    this.frontIsMain,
+  });
+
+  /// 'pictureInPicture' (one camera full-canvas, the other inset) or
+  /// 'sideBySide' (vertical split, each camera half the canvas).
+  String layout;
+
+  /// Inset corner for pictureInPicture: 'topLeft', 'topRight',
+  /// 'bottomLeft' or 'bottomRight' (default bottomRight).
+  String? pipPosition;
+
+  /// Inset width as a fraction of the canvas width (0.15-0.5,
+  /// default 0.3).
+  double? pipFraction;
+
+  /// When true the FRONT camera is the main/full canvas and the back is
+  /// the inset (or left half). Default false: back is main.
+  bool? frontIsMain;
+
+  Object encode() {
+    return <Object?>[
+      layout,
+      pipPosition,
+      pipFraction,
+      frontIsMain,
+    ];
+  }
+
+  static ApiCompositeConfig decode(Object result) {
+    result as List<Object?>;
+    return ApiCompositeConfig(
+      layout: result[0]! as String,
+      pipPosition: result[1] as String?,
+      pipFraction: result[2] as double?,
+      frontIsMain: result[3] as bool?,
+    );
+  }
+}
+
 class ApiCameraDescription {
   ApiCameraDescription({
     required this.id,
@@ -993,44 +1042,47 @@ class _PigeonCodec extends StandardMessageCodec {
     }    else if (value is ApiClassActionOverride) {
       buffer.putUint8(135);
       writeValue(buffer, value.encode());
-    }    else if (value is ApiCameraDescription) {
+    }    else if (value is ApiCompositeConfig) {
       buffer.putUint8(136);
       writeValue(buffer, value.encode());
-    }    else if (value is ApiCameraMode) {
+    }    else if (value is ApiCameraDescription) {
       buffer.putUint8(137);
       writeValue(buffer, value.encode());
-    }    else if (value is ApiResolutionConfig) {
+    }    else if (value is ApiCameraMode) {
       buffer.putUint8(138);
       writeValue(buffer, value.encode());
-    }    else if (value is ApiDeviceCapabilities) {
+    }    else if (value is ApiResolutionConfig) {
       buffer.putUint8(139);
       writeValue(buffer, value.encode());
-    }    else if (value is ApiTextureIds) {
+    }    else if (value is ApiDeviceCapabilities) {
       buffer.putUint8(140);
       writeValue(buffer, value.encode());
-    }    else if (value is ApiAutoCaptureConfig) {
+    }    else if (value is ApiTextureIds) {
       buffer.putUint8(141);
       writeValue(buffer, value.encode());
-    }    else if (value is ApiStreamConfig) {
+    }    else if (value is ApiAutoCaptureConfig) {
       buffer.putUint8(142);
       writeValue(buffer, value.encode());
-    }    else if (value is ApiStreamFrame) {
+    }    else if (value is ApiStreamConfig) {
       buffer.putUint8(143);
       writeValue(buffer, value.encode());
-    }    else if (value is ApiFrameAnalysisConfig) {
+    }    else if (value is ApiStreamFrame) {
       buffer.putUint8(144);
       writeValue(buffer, value.encode());
-    }    else if (value is ApiDetectionBox) {
+    }    else if (value is ApiFrameAnalysisConfig) {
       buffer.putUint8(145);
       writeValue(buffer, value.encode());
-    }    else if (value is ApiAnalysisResult) {
+    }    else if (value is ApiDetectionBox) {
       buffer.putUint8(146);
       writeValue(buffer, value.encode());
-    }    else if (value is ApiCameraPerfStats) {
+    }    else if (value is ApiAnalysisResult) {
       buffer.putUint8(147);
       writeValue(buffer, value.encode());
-    }    else if (value is ApiCaptureEvent) {
+    }    else if (value is ApiCameraPerfStats) {
       buffer.putUint8(148);
+      writeValue(buffer, value.encode());
+    }    else if (value is ApiCaptureEvent) {
+      buffer.putUint8(149);
       writeValue(buffer, value.encode());
     } else {
       super.writeValue(buffer, value);
@@ -1060,30 +1112,32 @@ class _PigeonCodec extends StandardMessageCodec {
       case 135: 
         return ApiClassActionOverride.decode(readValue(buffer)!);
       case 136: 
-        return ApiCameraDescription.decode(readValue(buffer)!);
+        return ApiCompositeConfig.decode(readValue(buffer)!);
       case 137: 
-        return ApiCameraMode.decode(readValue(buffer)!);
+        return ApiCameraDescription.decode(readValue(buffer)!);
       case 138: 
-        return ApiResolutionConfig.decode(readValue(buffer)!);
+        return ApiCameraMode.decode(readValue(buffer)!);
       case 139: 
-        return ApiDeviceCapabilities.decode(readValue(buffer)!);
+        return ApiResolutionConfig.decode(readValue(buffer)!);
       case 140: 
-        return ApiTextureIds.decode(readValue(buffer)!);
+        return ApiDeviceCapabilities.decode(readValue(buffer)!);
       case 141: 
-        return ApiAutoCaptureConfig.decode(readValue(buffer)!);
+        return ApiTextureIds.decode(readValue(buffer)!);
       case 142: 
-        return ApiStreamConfig.decode(readValue(buffer)!);
+        return ApiAutoCaptureConfig.decode(readValue(buffer)!);
       case 143: 
-        return ApiStreamFrame.decode(readValue(buffer)!);
+        return ApiStreamConfig.decode(readValue(buffer)!);
       case 144: 
-        return ApiFrameAnalysisConfig.decode(readValue(buffer)!);
+        return ApiStreamFrame.decode(readValue(buffer)!);
       case 145: 
-        return ApiDetectionBox.decode(readValue(buffer)!);
+        return ApiFrameAnalysisConfig.decode(readValue(buffer)!);
       case 146: 
-        return ApiAnalysisResult.decode(readValue(buffer)!);
+        return ApiDetectionBox.decode(readValue(buffer)!);
       case 147: 
-        return ApiCameraPerfStats.decode(readValue(buffer)!);
+        return ApiAnalysisResult.decode(readValue(buffer)!);
       case 148: 
+        return ApiCameraPerfStats.decode(readValue(buffer)!);
+      case 149: 
         return ApiCaptureEvent.decode(readValue(buffer)!);
       default:
         return super.readValueOfType(type, buffer);
@@ -1285,7 +1339,7 @@ class DuetMediaHostApi {
   /// that many times faster than wall time. Timelapse recordings are
   /// video-only — [audioEnabled] is ignored (sped-up audio is noise).
   /// Null records in real time.
-  Future<void> startRecording(String? outputDirectory, int? videoBitrate, int? maxDurationMs, bool? audioEnabled, String? videoCodec, String? engine, double? timelapseSpeed) async {
+  Future<void> startRecording(String? outputDirectory, int? videoBitrate, int? maxDurationMs, bool? audioEnabled, String? videoCodec, String? engine, double? timelapseSpeed, ApiCompositeConfig? composite) async {
     final String pigeonVar_channelName = 'dev.flutter.pigeon.duet_media_platform_interface.DuetMediaHostApi.startRecording$pigeonVar_messageChannelSuffix';
     final BasicMessageChannel<Object?> pigeonVar_channel = BasicMessageChannel<Object?>(
       pigeonVar_channelName,
@@ -1293,7 +1347,7 @@ class DuetMediaHostApi {
       binaryMessenger: pigeonVar_binaryMessenger,
     );
     final List<Object?>? pigeonVar_replyList =
-        await pigeonVar_channel.send(<Object?>[outputDirectory, videoBitrate, maxDurationMs, audioEnabled, videoCodec, engine, timelapseSpeed]) as List<Object?>?;
+        await pigeonVar_channel.send(<Object?>[outputDirectory, videoBitrate, maxDurationMs, audioEnabled, videoCodec, engine, timelapseSpeed, composite]) as List<Object?>?;
     if (pigeonVar_replyList == null) {
       throw _createConnectionError(pigeonVar_channelName);
     } else if (pigeonVar_replyList.length > 1) {

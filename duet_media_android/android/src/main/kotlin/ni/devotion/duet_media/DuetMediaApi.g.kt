@@ -226,6 +226,57 @@ data class ApiClassActionOverride (
   }
 }
 
+/**
+ * Composited dual recording (F3.1): both cameras encoded into ONE
+ * output file, composited natively into a single encoder surface.
+ * Android-only for now (GL compositor; the iOS Metal stage is gated on
+ * physical-device validation). Composited recordings use the MediaCodec
+ * engine and are video-only.
+ *
+ * Generated class from Pigeon that represents data sent in messages.
+ */
+data class ApiCompositeConfig (
+  /**
+   * 'pictureInPicture' (one camera full-canvas, the other inset) or
+   * 'sideBySide' (vertical split, each camera half the canvas).
+   */
+  val layout: String,
+  /**
+   * Inset corner for pictureInPicture: 'topLeft', 'topRight',
+   * 'bottomLeft' or 'bottomRight' (default bottomRight).
+   */
+  val pipPosition: String? = null,
+  /**
+   * Inset width as a fraction of the canvas width (0.15-0.5,
+   * default 0.3).
+   */
+  val pipFraction: Double? = null,
+  /**
+   * When true the FRONT camera is the main/full canvas and the back is
+   * the inset (or left half). Default false: back is main.
+   */
+  val frontIsMain: Boolean? = null
+)
+ {
+  companion object {
+    fun fromList(pigeonVar_list: List<Any?>): ApiCompositeConfig {
+      val layout = pigeonVar_list[0] as String
+      val pipPosition = pigeonVar_list[1] as String?
+      val pipFraction = pigeonVar_list[2] as Double?
+      val frontIsMain = pigeonVar_list[3] as Boolean?
+      return ApiCompositeConfig(layout, pipPosition, pipFraction, frontIsMain)
+    }
+  }
+  fun toList(): List<Any?> {
+    return listOf(
+      layout,
+      pipPosition,
+      pipFraction,
+      frontIsMain,
+    )
+  }
+}
+
 /** Generated class from Pigeon that represents data sent in messages. */
 data class ApiCameraDescription (
   val id: String,
@@ -918,65 +969,70 @@ private open class DuetMediaApiPigeonCodec : StandardMessageCodec() {
       }
       136.toByte() -> {
         return (readValue(buffer) as? List<Any?>)?.let {
-          ApiCameraDescription.fromList(it)
+          ApiCompositeConfig.fromList(it)
         }
       }
       137.toByte() -> {
         return (readValue(buffer) as? List<Any?>)?.let {
-          ApiCameraMode.fromList(it)
+          ApiCameraDescription.fromList(it)
         }
       }
       138.toByte() -> {
         return (readValue(buffer) as? List<Any?>)?.let {
-          ApiResolutionConfig.fromList(it)
+          ApiCameraMode.fromList(it)
         }
       }
       139.toByte() -> {
         return (readValue(buffer) as? List<Any?>)?.let {
-          ApiDeviceCapabilities.fromList(it)
+          ApiResolutionConfig.fromList(it)
         }
       }
       140.toByte() -> {
         return (readValue(buffer) as? List<Any?>)?.let {
-          ApiTextureIds.fromList(it)
+          ApiDeviceCapabilities.fromList(it)
         }
       }
       141.toByte() -> {
         return (readValue(buffer) as? List<Any?>)?.let {
-          ApiAutoCaptureConfig.fromList(it)
+          ApiTextureIds.fromList(it)
         }
       }
       142.toByte() -> {
         return (readValue(buffer) as? List<Any?>)?.let {
-          ApiStreamConfig.fromList(it)
+          ApiAutoCaptureConfig.fromList(it)
         }
       }
       143.toByte() -> {
         return (readValue(buffer) as? List<Any?>)?.let {
-          ApiStreamFrame.fromList(it)
+          ApiStreamConfig.fromList(it)
         }
       }
       144.toByte() -> {
         return (readValue(buffer) as? List<Any?>)?.let {
-          ApiFrameAnalysisConfig.fromList(it)
+          ApiStreamFrame.fromList(it)
         }
       }
       145.toByte() -> {
         return (readValue(buffer) as? List<Any?>)?.let {
-          ApiDetectionBox.fromList(it)
+          ApiFrameAnalysisConfig.fromList(it)
         }
       }
       146.toByte() -> {
         return (readValue(buffer) as? List<Any?>)?.let {
-          ApiAnalysisResult.fromList(it)
+          ApiDetectionBox.fromList(it)
         }
       }
       147.toByte() -> {
         return (readValue(buffer) as? List<Any?>)?.let {
-          ApiCameraPerfStats.fromList(it)
+          ApiAnalysisResult.fromList(it)
         }
       }
       148.toByte() -> {
+        return (readValue(buffer) as? List<Any?>)?.let {
+          ApiCameraPerfStats.fromList(it)
+        }
+      }
+      149.toByte() -> {
         return (readValue(buffer) as? List<Any?>)?.let {
           ApiCaptureEvent.fromList(it)
         }
@@ -1014,56 +1070,60 @@ private open class DuetMediaApiPigeonCodec : StandardMessageCodec() {
         stream.write(135)
         writeValue(stream, value.toList())
       }
-      is ApiCameraDescription -> {
+      is ApiCompositeConfig -> {
         stream.write(136)
         writeValue(stream, value.toList())
       }
-      is ApiCameraMode -> {
+      is ApiCameraDescription -> {
         stream.write(137)
         writeValue(stream, value.toList())
       }
-      is ApiResolutionConfig -> {
+      is ApiCameraMode -> {
         stream.write(138)
         writeValue(stream, value.toList())
       }
-      is ApiDeviceCapabilities -> {
+      is ApiResolutionConfig -> {
         stream.write(139)
         writeValue(stream, value.toList())
       }
-      is ApiTextureIds -> {
+      is ApiDeviceCapabilities -> {
         stream.write(140)
         writeValue(stream, value.toList())
       }
-      is ApiAutoCaptureConfig -> {
+      is ApiTextureIds -> {
         stream.write(141)
         writeValue(stream, value.toList())
       }
-      is ApiStreamConfig -> {
+      is ApiAutoCaptureConfig -> {
         stream.write(142)
         writeValue(stream, value.toList())
       }
-      is ApiStreamFrame -> {
+      is ApiStreamConfig -> {
         stream.write(143)
         writeValue(stream, value.toList())
       }
-      is ApiFrameAnalysisConfig -> {
+      is ApiStreamFrame -> {
         stream.write(144)
         writeValue(stream, value.toList())
       }
-      is ApiDetectionBox -> {
+      is ApiFrameAnalysisConfig -> {
         stream.write(145)
         writeValue(stream, value.toList())
       }
-      is ApiAnalysisResult -> {
+      is ApiDetectionBox -> {
         stream.write(146)
         writeValue(stream, value.toList())
       }
-      is ApiCameraPerfStats -> {
+      is ApiAnalysisResult -> {
         stream.write(147)
         writeValue(stream, value.toList())
       }
-      is ApiCaptureEvent -> {
+      is ApiCameraPerfStats -> {
         stream.write(148)
+        writeValue(stream, value.toList())
+      }
+      is ApiCaptureEvent -> {
+        stream.write(149)
         writeValue(stream, value.toList())
       }
       else -> super.writeValue(stream, value)
@@ -1117,7 +1177,7 @@ interface DuetMediaHostApi {
    * video-only — [audioEnabled] is ignored (sped-up audio is noise).
    * Null records in real time.
    */
-  fun startRecording(outputDirectory: String?, videoBitrate: Long?, maxDurationMs: Long?, audioEnabled: Boolean?, videoCodec: String?, engine: String?, timelapseSpeed: Double?, callback: (Result<Unit>) -> Unit)
+  fun startRecording(outputDirectory: String?, videoBitrate: Long?, maxDurationMs: Long?, audioEnabled: Boolean?, videoCodec: String?, engine: String?, timelapseSpeed: Double?, composite: ApiCompositeConfig?, callback: (Result<Unit>) -> Unit)
   fun pauseRecording(callback: (Result<Unit>) -> Unit)
   fun resumeRecording(callback: (Result<Unit>) -> Unit)
   fun stopRecording(callback: (Result<Unit>) -> Unit)
@@ -1334,7 +1394,8 @@ interface DuetMediaHostApi {
             val videoCodecArg = args[4] as String?
             val engineArg = args[5] as String?
             val timelapseSpeedArg = args[6] as Double?
-            api.startRecording(outputDirectoryArg, videoBitrateArg, maxDurationMsArg, audioEnabledArg, videoCodecArg, engineArg, timelapseSpeedArg) { result: Result<Unit> ->
+            val compositeArg = args[7] as ApiCompositeConfig?
+            api.startRecording(outputDirectoryArg, videoBitrateArg, maxDurationMsArg, audioEnabledArg, videoCodecArg, engineArg, timelapseSpeedArg, compositeArg) { result: Result<Unit> ->
               val error = result.exceptionOrNull()
               if (error != null) {
                 reply.reply(wrapError(error))

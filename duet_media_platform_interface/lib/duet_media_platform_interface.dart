@@ -94,6 +94,7 @@ abstract class DuetMediaPlatform extends PlatformInterface {
     DuetVideoCodec codec = DuetVideoCodec.h264,
     DuetRecordingEngine engine = DuetRecordingEngine.mediaRecorder,
     double? timelapseSpeed,
+    DuetCompositeConfig? composite,
   });
 
   /// Pauses the current recording.
