@@ -27,6 +27,7 @@ final class DuetFrameAnalysisConfig extends Equatable {
     this.consecutiveHits = 1,
     this.lowLightThreshold = 0.15,
     this.preferredDelegate,
+    this.analysisLoadTarget,
   });
 
   /// Process every Nth frame (default 3 = ~10fps at 30fps capture).
@@ -89,6 +90,16 @@ final class DuetFrameAnalysisConfig extends Equatable {
   /// `DuetCameraPerfStats.activeDelegate`.
   final String? preferredDelegate;
 
+  /// Adaptive analysis cadence (roadmap P2.4). When set (valid range
+  /// 0.05-0.9), [skipFrames] becomes the FLOOR and the analyzer
+  /// auto-tunes the effective skip so the analysis worker's busy
+  /// fraction stays near this target — 0.5 keeps analysis to roughly
+  /// half of wall time regardless of model speed or thermal throttling.
+  /// The live value is observable via
+  /// `DuetCameraPerfStats.effectiveSkipFrames`. Null keeps the fixed
+  /// [skipFrames] cadence.
+  final double? analysisLoadTarget;
+
   @override
   List<Object?> get props => [
         skipFrames,
@@ -105,5 +116,6 @@ final class DuetFrameAnalysisConfig extends Equatable {
         consecutiveHits,
         lowLightThreshold,
         preferredDelegate,
+        analysisLoadTarget,
       ];
 }

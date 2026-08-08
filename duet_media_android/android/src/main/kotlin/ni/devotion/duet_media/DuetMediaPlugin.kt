@@ -221,6 +221,7 @@ class DuetMediaPlugin : FlutterPlugin, DuetMediaHostApi {
                 stagingCopyUs = s.stagingCopyUs,
                 nativeAnalysisUs = s.nativeAnalysisUs,
                 activeDelegate = s.activeDelegate,
+                effectiveSkipFrames = s.effectiveSkipFrames,
             )
         }
         callback(Result.success(stats))

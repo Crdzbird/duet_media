@@ -329,6 +329,13 @@ class ApiFrameAnalysisConfig {
   /// ApiCameraPerfStats.activeDelegate.
   final String? preferredDelegate;
 
+  /// Adaptive analysis cadence (P2.4). When set (0.05-0.9), skipFrames
+  /// becomes the FLOOR and the analyzer auto-tunes the effective skip so
+  /// the analysis worker's busy fraction stays near this target — e.g.
+  /// 0.5 keeps analysis to about half of wall time regardless of model
+  /// speed or thermal throttling. Null keeps the fixed skipFrames.
+  final double? analysisLoadTarget;
+
   /// Average-luminance threshold (0.0–1.0, default 0.15) below which a
   /// frame is reported as low-light. Detection models are unreliable in
   /// the dark; callers can surface a warning or switch behavior.
@@ -445,6 +452,10 @@ class ApiCameraPerfStats {
   /// Delegate the detector runs on ('nnapi'/'xnnpack'/'cpu'; 'none' when
   /// no model is loaded).
   final String? activeDelegate;
+
+  /// The skip currently in effect: equals the configured skipFrames when
+  /// fixed, or the auto-tuned value when analysisLoadTarget is set.
+  final int? effectiveSkipFrames;
 }
 
 class ApiCaptureEvent {

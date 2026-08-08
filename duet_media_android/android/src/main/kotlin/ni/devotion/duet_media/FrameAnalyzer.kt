@@ -21,6 +21,11 @@ data class AnalyzerPerfStats(
     val nativeAnalysisUs: Double,
     /** Delegate the detector runs on: nnapi / xnnpack / cpu / none. */
     val activeDelegate: String,
+    /**
+     * The analysis skip currently in effect: the configured skipFrames when
+     * fixed, or the auto-tuned value when analysisLoadTarget is set (P2.4).
+     */
+    val effectiveSkipFrames: Long,
 )
 
 /**
@@ -67,6 +72,17 @@ class FrameAnalyzer(
 
     private var frameCounter = 0
     private var skipFrames = 3
+
+    // Adaptive cadence (P2.4). When [loadTarget] is set the effective skip
+    // is re-solved on every delivered frame so the worker's busy fraction
+    // (nativeAnalysisUs / (skip * frameIntervalUs)) tracks the target;
+    // [skipFrames] becomes the floor. Camera thread computes, any thread
+    // reads via [perfStats].
+    private var loadTarget = 0.0  // 0 = fixed cadence
+    private var frameIntervalUsEma = 0.0  // camera-thread only
+    private var lastArrivalNs = 0L  // camera-thread only
+    @Volatile
+    private var effectiveSkip = 3
     private var motionThreshold = 0.05f
     private var deadZone = 15
     private var enableHumanDetection = false
@@ -129,11 +145,18 @@ class FrameAnalyzer(
         stagingCopyUs = stagingCopyUsEma,
         nativeAnalysisUs = nativeAnalysisUsEma,
         activeDelegate = activeDelegate,
+        effectiveSkipFrames = effectiveSkip.toLong(),
     )
 
     fun configure(config: ApiFrameAnalysisConfig) {
         // Analyze 1 of every N frames (N >= 1). N = 1 analyzes every frame.
         skipFrames = (config.skipFrames ?: 3).toInt().coerceAtLeast(1)
+        // Adaptive cadence (P2.4): outside the valid band means fixed.
+        loadTarget = (config.analysisLoadTarget ?: 0.0)
+            .takeIf { it in MIN_LOAD_TARGET..MAX_LOAD_TARGET } ?: 0.0
+        effectiveSkip = skipFrames
+        frameIntervalUsEma = 0.0
+        lastArrivalNs = 0L
         motionThreshold = (config.motionThreshold ?: 0.05).toFloat()
         deadZone = (config.motionDeadZone ?: 15).toInt()
         enableHumanDetection = config.enableHumanDetection ?: false
@@ -214,8 +237,34 @@ class FrameAnalyzer(
      */
     fun shouldAnalyze(): Boolean {
         if (!isAnalyzing) return false
-        val process = frameCounter % skipFrames == 0
-        frameCounter = (frameCounter + 1) % skipFrames
+        // Arrival cadence is measured on every DELIVERED frame (before skip
+        // gating) — it is the camera's rate, not the analysis rate.
+        val nowNs = System.nanoTime()
+        if (lastArrivalNs != 0L) {
+            val gapUs = (nowNs - lastArrivalNs) / 1_000.0
+            // Guard against stalls (app pause) polluting the cadence EMA.
+            if (gapUs < MAX_PLAUSIBLE_GAP_US) {
+                frameIntervalUsEma = ema(frameIntervalUsEma, gapUs)
+            }
+        }
+        lastArrivalNs = nowNs
+
+        // Adaptive skip (P2.4): busy fraction = analysisUs/(skip*intervalUs);
+        // solve for the skip that puts it at the target. Configured
+        // skipFrames is the floor, MAX_ADAPTIVE_SKIP the ceiling.
+        val skip = if (loadTarget > 0.0 &&
+            frameIntervalUsEma > 0.0 && nativeAnalysisUsEma > 0.0
+        ) {
+            Math.ceil(nativeAnalysisUsEma / (loadTarget * frameIntervalUsEma))
+                .toInt().coerceIn(skipFrames, MAX_ADAPTIVE_SKIP)
+        } else {
+            skipFrames
+        }
+        effectiveSkip = skip
+
+        if (frameCounter >= skip) frameCounter = 0
+        val process = frameCounter == 0
+        frameCounter++
         return process
     }
 
@@ -430,5 +479,15 @@ class FrameAnalyzer(
 
         // Luminance sampling step (pixels) along both axes.
         private const val LUMA_SUBSAMPLE = 16
+
+        // Adaptive cadence (P2.4): accepted analysisLoadTarget band and the
+        // hard ceiling on the auto-tuned skip (~1 analysis/s at 30 fps).
+        private const val MIN_LOAD_TARGET = 0.05
+        private const val MAX_LOAD_TARGET = 0.9
+        private const val MAX_ADAPTIVE_SKIP = 30
+
+        // Frame-arrival gaps above this (0.5 s) are treated as stalls and
+        // excluded from the cadence EMA.
+        private const val MAX_PLAUSIBLE_GAP_US = 500_000.0
     }
 }

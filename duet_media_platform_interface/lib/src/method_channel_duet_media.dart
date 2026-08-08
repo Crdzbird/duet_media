@@ -360,6 +360,7 @@ class MethodChannelDuetMedia extends DuetMediaPlatform {
             stagingCopyUs: s.stagingCopyUs,
             nativeAnalysisUs: s.nativeAnalysisUs,
             activeDelegate: s.activeDelegate,
+            effectiveSkipFrames: s.effectiveSkipFrames,
           ),
         )
         .toList();
@@ -517,6 +518,7 @@ extension on DuetFrameAnalysisConfig {
         allowedClassIds: allowedObjects.map((o) => o.classId).toList(),
         consecutiveHits: consecutiveHits,
         preferredDelegate: preferredDelegate,
+        analysisLoadTarget: analysisLoadTarget,
         lowLightThreshold: lowLightThreshold,
       );
 }

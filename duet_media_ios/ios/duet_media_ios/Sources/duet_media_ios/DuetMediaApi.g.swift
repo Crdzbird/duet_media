@@ -521,6 +521,12 @@ struct ApiFrameAnalysisConfig {
   /// rung rejects the model). The rung actually chosen is reported via
   /// ApiCameraPerfStats.activeDelegate.
   var preferredDelegate: String? = nil
+  /// Adaptive analysis cadence (P2.4). When set (0.05-0.9), skipFrames
+  /// becomes the FLOOR and the analyzer auto-tunes the effective skip so
+  /// the analysis worker's busy fraction stays near this target — e.g.
+  /// 0.5 keeps analysis to about half of wall time regardless of model
+  /// speed or thermal throttling. Null keeps the fixed skipFrames.
+  var analysisLoadTarget: Double? = nil
   /// Average-luminance threshold (0.0–1.0, default 0.15) below which a
   /// frame is reported as low-light. Detection models are unreliable in
   /// the dark; callers can surface a warning or switch behavior.
@@ -542,7 +548,8 @@ struct ApiFrameAnalysisConfig {
     let allowedClassIds: [Int64]? = nilOrValue(pigeonVar_list[10])
     let consecutiveHits: Int64? = nilOrValue(pigeonVar_list[11])
     let preferredDelegate: String? = nilOrValue(pigeonVar_list[12])
-    let lowLightThreshold: Double? = nilOrValue(pigeonVar_list[13])
+    let analysisLoadTarget: Double? = nilOrValue(pigeonVar_list[13])
+    let lowLightThreshold: Double? = nilOrValue(pigeonVar_list[14])
 
     return ApiFrameAnalysisConfig(
       skipFrames: skipFrames,
@@ -558,6 +565,7 @@ struct ApiFrameAnalysisConfig {
       allowedClassIds: allowedClassIds,
       consecutiveHits: consecutiveHits,
       preferredDelegate: preferredDelegate,
+      analysisLoadTarget: analysisLoadTarget,
       lowLightThreshold: lowLightThreshold
     )
   }
@@ -576,6 +584,7 @@ struct ApiFrameAnalysisConfig {
       allowedClassIds,
       consecutiveHits,
       preferredDelegate,
+      analysisLoadTarget,
       lowLightThreshold,
     ]
   }
@@ -728,6 +737,9 @@ struct ApiCameraPerfStats {
   /// Delegate the detector runs on ('nnapi'/'xnnpack'/'cpu'; 'none' when
   /// no model is loaded).
   var activeDelegate: String? = nil
+  /// The skip currently in effect: equals the configured skipFrames when
+  /// fixed, or the auto-tuned value when analysisLoadTarget is set.
+  var effectiveSkipFrames: Int64? = nil
 
 
   // swift-format-ignore: AlwaysUseLowerCamelCase
@@ -739,6 +751,7 @@ struct ApiCameraPerfStats {
     let stagingCopyUs = pigeonVar_list[4] as! Double
     let nativeAnalysisUs = pigeonVar_list[5] as! Double
     let activeDelegate: String? = nilOrValue(pigeonVar_list[6])
+    let effectiveSkipFrames: Int64? = nilOrValue(pigeonVar_list[7])
 
     return ApiCameraPerfStats(
       cameraId: cameraId,
@@ -747,7 +760,8 @@ struct ApiCameraPerfStats {
       analyzedFps: analyzedFps,
       stagingCopyUs: stagingCopyUs,
       nativeAnalysisUs: nativeAnalysisUs,
-      activeDelegate: activeDelegate
+      activeDelegate: activeDelegate,
+      effectiveSkipFrames: effectiveSkipFrames
     )
   }
   func toList() -> [Any?] {
@@ -759,6 +773,7 @@ struct ApiCameraPerfStats {
       stagingCopyUs,
       nativeAnalysisUs,
       activeDelegate,
+      effectiveSkipFrames,
     ]
   }
 }

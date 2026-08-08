@@ -194,6 +194,8 @@ void main() {
           allowedObjects: {DuetDetectedObject.person, DuetDetectedObject.dog},
           consecutiveHits: 3,
           lowLightThreshold: 0.25,
+          preferredDelegate: 'xnnpack',
+          analysisLoadTarget: 0.5,
         ),
       );
 
@@ -209,6 +211,8 @@ void main() {
       expect(api.allowedClassIds, unorderedEquals(<int>[0, 17]));
       expect(api.consecutiveHits, 3);
       expect(api.lowLightThreshold, 0.25);
+      expect(api.preferredDelegate, 'xnnpack');
+      expect(api.analysisLoadTarget, 0.5);
 
       final actions = api.actions!;
       expect(actions.takePhoto, isTrue);
@@ -245,6 +249,8 @@ void main() {
       expect(api.allowedClassIds, isEmpty);
       expect(api.consecutiveHits, 1);
       expect(api.lowLightThreshold, 0.15);
+      expect(api.preferredDelegate, isNull);
+      expect(api.analysisLoadTarget, isNull);
       // Default actions trigger nothing.
       expect(api.actions!.takePhoto, isFalse);
       expect(api.actions!.startRecording, isFalse);
@@ -369,6 +375,8 @@ void main() {
           analyzedFps: 9.7,
           stagingCopyUs: 850.5,
           nativeAnalysisUs: 41250,
+          activeDelegate: 'xnnpack',
+          effectiveSkipFrames: 7,
         ),
       ];
 
@@ -382,6 +390,8 @@ void main() {
       expect(s.analyzedFps, 9.7);
       expect(s.stagingCopyUs, 850.5);
       expect(s.nativeAnalysisUs, 41250.0);
+      expect(s.activeDelegate, 'xnnpack');
+      expect(s.effectiveSkipFrames, 7);
       expect(s.droppedRatio, closeTo(0.1, 1e-9));
     });
 

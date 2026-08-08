@@ -16,6 +16,7 @@ final class DuetCameraPerfStats extends Equatable {
     required this.stagingCopyUs,
     required this.nativeAnalysisUs,
     this.activeDelegate,
+    this.effectiveSkipFrames,
   });
 
   /// Platform id of the analyzed camera stream.
@@ -44,6 +45,11 @@ final class DuetCameraPerfStats extends Equatable {
   /// no model is loaded, null when the platform did not report).
   final String? activeDelegate;
 
+  /// The analysis skip currently in effect: the configured `skipFrames`
+  /// when fixed, or the auto-tuned value when `analysisLoadTarget` is
+  /// set. Null when the platform did not report it.
+  final int? effectiveSkipFrames;
+
   /// Fraction of gated frames that were dropped (0.0–1.0).
   double get droppedRatio {
     final total = analyzedFrames + droppedFrames;
@@ -59,5 +65,6 @@ final class DuetCameraPerfStats extends Equatable {
         stagingCopyUs,
         nativeAnalysisUs,
         activeDelegate,
+        effectiveSkipFrames,
       ];
 }
