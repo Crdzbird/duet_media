@@ -106,10 +106,10 @@ control-refresh machinery and capability plumbing:
 
 ### F2. Detection UX (differentiator: nobody else ships this integrated)
 
-- **F2.1 Stable track IDs** — greedy IoU matcher over `detections` in the
+- **F2.1 ✅ Stable track IDs** — greedy IoU matcher over `detections` in the
   platform interface (pure Dart, testable): boxes gain `trackId`, the
   overlay can animate boxes smoothly instead of popping. | M
-- **F2.2 Enter/exit events** — `DuetDetectionEvent(appeared/left, track)`
+- **F2.2 ✅ Enter/exit events** — `DuetDetectionEvent(appeared/left, track)`
   derived from F2.1; apps get "person entered frame" without polling. | S
 - **F2.3 Detection zones** — normalized ROI polygon(s) in the config;
   native filters box-center-in-zone before actions fire (doorbell/corner

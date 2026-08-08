@@ -40,5 +40,6 @@ export 'package:duet_media_platform_interface/duet_media_platform_interface.dart
         VideoFileReady;
 
 export 'src/duet_media.dart';
+export 'src/tracking/duet_detection_tracker.dart';
 export 'src/widgets/duet_camera_preview.dart';
 export 'src/widgets/duet_detection_overlay.dart';
