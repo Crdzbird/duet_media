@@ -1300,33 +1300,36 @@ class DualCameraSession(
         }
     }
 
-    override fun release() {
-        // Confinement exception: called from the plugin executor (or main via
-        // dispose) and must stay effectively synchronous and idempotent. The
-        // teardown is posted onto the primary camera thread — the owner of
-        // all shared session state — and the join below keeps the call
-        // synchronous for the caller. The quits are posted from inside the
-        // teardown block so everything teardown itself posts (Camera2 close
-        // callbacks on primaryHandler, the secondary analyzer's close on
-        // secondaryHandler) is queued before either looper quits. Never join
-        // from the primary thread itself: that would deadlock.
-        val onPrimaryThread = Looper.myLooper() == primaryHandler.looper
-        runOnPrimaryThread {
-            releaseOnPrimaryThread()
-            // Delay the quits behind any async Camera2 close callbacks
-            // (calling quitSafely() immediately can drop a late callback —
-            // "sending message to a dead thread").
-            primaryHandler.postDelayed({ primaryThread.quitSafely() }, 300L)
-            secondaryHandler.postDelayed({ secondaryThread.quitSafely() }, 300L)
-        }
-        if (!onPrimaryThread) {
+    override fun release(onReleased: () -> Unit) {
+        // Fully async (P3.1): the teardown is posted onto the primary
+        // camera thread — the owner of all shared session state — and
+        // [onReleased] fires there once it completes (both devices'
+        // close() have returned, so reopening either id is as safe as it
+        // was behind the old joins). The caller is never blocked: the
+        // historical join(2000)x2 + 300 ms quit delays ran on the MAIN
+        // thread during re-init (createTextures -> dispose), freezing the
+        // UI for the whole mode switch. The quits are posted from inside
+        // the teardown block so everything teardown itself posts (Camera2
+        // close callbacks on primaryHandler, the secondary analyzer's
+        // close on secondaryHandler) is queued before either looper quits;
+        // the threads then die on their own, unjoined.
+        val posted = runOnPrimaryThread {
             try {
-                primaryThread.join(2000L)
-                secondaryThread.join(2000L)
-            } catch (_: InterruptedException) {
-                Thread.currentThread().interrupt()
+                releaseOnPrimaryThread()
+            } finally {
+                // Delay the quits behind any async Camera2 close callbacks
+                // (calling quitSafely() immediately can drop a late
+                // callback — "sending message to a dead thread").
+                primaryHandler.postDelayed({ primaryThread.quitSafely() }, 300L)
+                secondaryHandler.postDelayed(
+                    { secondaryThread.quitSafely() }, 300L,
+                )
+                onReleased()
             }
         }
+        // A dead looper (already released) means there is nothing left to
+        // tear down — complete immediately rather than never.
+        if (!posted) onReleased()
     }
 
     /** The body of [release], confined to the primary camera thread. */

@@ -148,5 +148,13 @@ sealed interface CameraSession {
      */
     fun setExposurePoint(x: Double?, y: Double?, cameraId: String?, onResult: (Result<Unit>) -> Unit)
 
-    fun release()
+    /**
+     * Tears the session down asynchronously (P3.1): the work is posted to
+     * the session's camera thread and [onReleased] fires there once the
+     * camera is closed and every resource is released (the worker threads
+     * then quit on their own shortly after). Idempotent; never blocks the
+     * calling thread — re-init used to join the old session's thread for
+     * up to ~2.3 s on the main thread.
+     */
+    fun release(onReleased: () -> Unit = {})
 }

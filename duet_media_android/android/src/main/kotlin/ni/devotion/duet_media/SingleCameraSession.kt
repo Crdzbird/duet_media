@@ -1150,29 +1150,31 @@ class SingleCameraSession(
         }
     }
 
-    override fun release() {
-        // Confinement exception: called from the plugin executor (or main via
-        // dispose) and must stay effectively synchronous and idempotent. The
-        // teardown itself is posted onto the camera thread — so it can never
-        // race in-flight camera work — and the join below keeps the call
-        // synchronous for the caller. Never join from the camera thread
-        // itself: posting-and-joining onto one's own looper would deadlock.
-        val onCameraThread = Looper.myLooper() == cameraHandler.looper
-        runOnCameraThread { releaseOnCameraThread() }
-
+    override fun release(onReleased: () -> Unit) {
+        // Fully async (P3.1): the teardown is posted onto the camera thread
+        // — so it can never race in-flight camera work — and [onReleased]
+        // fires there once it completes (cameraDevice.close() has returned,
+        // so reopening the id is as safe as it was behind the old join).
+        // The caller is never blocked: the historical join(2000) + 300 ms
+        // quit delay ran on the MAIN thread during re-init (createTextures
+        // -> dispose), freezing the UI for the whole mode switch.
+        //
         // Camera2 delivers close callbacks to cameraHandler asynchronously.
-        // Post the quit behind them so the looper drains those callbacks first
-        // (calling quitSafely() immediately can drop a late callback —
-        // "sending message to a dead thread"), then join so the thread is not
-        // leaked. The teardown post above is ordered before this delayed quit.
-        cameraHandler.postDelayed({ cameraThread.quitSafely() }, 300L)
-        if (!onCameraThread) {
+        // The quit is posted delayed and behind them so the looper drains
+        // those callbacks first (calling quitSafely() immediately can drop
+        // a late callback — "sending message to a dead thread"); the thread
+        // then dies on its own, unjoined.
+        val posted = runOnCameraThread {
             try {
-                cameraThread.join(2000L)
-            } catch (_: InterruptedException) {
-                Thread.currentThread().interrupt()
+                releaseOnCameraThread()
+            } finally {
+                cameraHandler.postDelayed({ cameraThread.quitSafely() }, 300L)
+                onReleased()
             }
         }
+        // A dead looper (already released) means there is nothing left to
+        // tear down — complete immediately rather than never.
+        if (!posted) onReleased()
     }
 
     /** The body of [release], confined to the camera thread. */

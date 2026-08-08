@@ -188,18 +188,21 @@ class DuetMediaPlugin : FlutterPlugin, DuetMediaHostApi {
             )
             return
         }
-        // TextureRegistry calls must happen on the main thread.
-        manager.createTextures(isDual = mode.type == ApiCameraModeType.DUAL)
-        // Camera setup can run in the background.
-        executor.execute {
-            try {
-                val ids = manager.initializeSession(
-                    mode, primaryResolution, secondaryResolution,
-                )
-                mainHandler.post { callback(Result.success(ids)) }
-            } catch (e: Exception) {
-                val error = FlutterError("init_error", e.message)
-                mainHandler.post { callback(Result.failure(error)) }
+        // Any previous session tears down asynchronously first (P3.1 — the
+        // old path joined its camera thread here, blocking main up to
+        // ~2.3 s on mode switches); fresh textures are then created on the
+        // main thread and camera setup runs in the background.
+        manager.prepareTextures(isDual = mode.type == ApiCameraModeType.DUAL) {
+            executor.execute {
+                try {
+                    val ids = manager.initializeSession(
+                        mode, primaryResolution, secondaryResolution,
+                    )
+                    mainHandler.post { callback(Result.success(ids)) }
+                } catch (e: Exception) {
+                    val error = FlutterError("init_error", e.message)
+                    mainHandler.post { callback(Result.failure(error)) }
+                }
             }
         }
     }
@@ -287,7 +290,20 @@ class DuetMediaPlugin : FlutterPlugin, DuetMediaHostApi {
     }
 
     override fun disposeCamera(callback: (Result<Unit>) -> Unit) {
-        runInBackground(callback) { manager -> manager.dispose() }
+        val manager = sessionManager ?: run {
+            callback(
+                Result.failure(
+                    FlutterError("no_engine", "Plugin not attached to engine"),
+                ),
+            )
+            return
+        }
+        // Resolves once teardown has fully completed (P3.1) — a stronger
+        // contract than the old queued-the-work acknowledgment, so Dart
+        // callers awaiting dispose() can re-initialize immediately after.
+        manager.dispose {
+            callback(Result.success(Unit))
+        }
     }
 
     override fun takePicture(
