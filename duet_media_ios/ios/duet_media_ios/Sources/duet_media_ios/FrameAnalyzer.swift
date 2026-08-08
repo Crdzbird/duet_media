@@ -63,7 +63,8 @@ final class FrameAnalyzer {
             stagingCopyUs: 0,
             nativeAnalysisUs: perfNativeUsEma,
             activeDelegate: detector_delegate_name(detectorContext)
-                .map { String(cString: $0) }
+                .map { String(cString: $0) },
+            effectiveSkipFrames: Int64(effectiveSkip)
         )
     }
 
@@ -87,6 +88,26 @@ final class FrameAnalyzer {
 
     private var frameCounter: Int = 0
     private var skipFrames: Int = 3
+
+    // Adaptive cadence (P2.4). When `loadTarget` is set, the effective skip
+    // is re-solved on every delivered frame so the worker's busy fraction
+    // (nativeAnalysisUs / (skip * frameIntervalUs)) tracks the target;
+    // `skipFrames` becomes the floor. The cadence EMA lives on the capture
+    // queue; `effectiveSkip` is guarded by `busyLock` so `perfStats` can
+    // read it from any thread.
+    private var loadTarget: Double = 0  // 0 = fixed cadence
+    private var frameIntervalUsEma: Double = 0  // capture queue only
+    private var lastArrivalNs: UInt64 = 0  // capture queue only
+    private var effectiveSkip: Int = 3  // guarded by busyLock
+
+    /// Accepted `analysisLoadTarget` band and the hard ceiling on the
+    /// auto-tuned skip (~1 analysis/s at 30 fps).
+    private static let minLoadTarget = 0.05
+    private static let maxLoadTarget = 0.9
+    private static let maxAdaptiveSkip = 30
+    /// Frame-arrival gaps above this (0.5 s) are treated as stalls (app
+    /// pause) and excluded from the cadence EMA.
+    private static let maxPlausibleGapUs = 500_000.0
     private var motionThreshold: Float = 0.05
     private var deadZone: Int = 15
     private var enableHumanDetection: Bool = false
@@ -140,6 +161,15 @@ final class FrameAnalyzer {
     func configure(config: ApiFrameAnalysisConfig) {
         // Analyze 1 of every N frames (N >= 1). N = 1 analyzes every frame.
         skipFrames = max(1, config.skipFrames.map { Int($0) } ?? 3)
+        // Adaptive cadence (P2.4): outside the valid band means fixed.
+        let target = config.analysisLoadTarget ?? 0
+        loadTarget =
+            (Self.minLoadTarget...Self.maxLoadTarget).contains(target) ? target : 0
+        frameIntervalUsEma = 0
+        lastArrivalNs = 0
+        busyLock.lock()
+        effectiveSkip = skipFrames
+        busyLock.unlock()
         motionThreshold = config.motionThreshold.map { Float($0) } ?? 0.05
         deadZone = config.motionDeadZone.map { Int($0) } ?? 15
         enableHumanDetection = config.enableHumanDetection ?? false
@@ -207,9 +237,38 @@ final class FrameAnalyzer {
     func analyzeBGRAPixelBuffer(_ pixelBuffer: CVPixelBuffer) {
         guard isAnalyzing else { return }
 
+        // Arrival cadence is measured on every DELIVERED frame (before skip
+        // gating) — it is the camera's rate, not the analysis rate.
+        let nowNs = DispatchTime.now().uptimeNanoseconds
+        if lastArrivalNs != 0 {
+            let gapUs = Double(nowNs - lastArrivalNs) / 1_000.0
+            // Guard against stalls (app pause) polluting the cadence EMA.
+            if gapUs < Self.maxPlausibleGapUs {
+                frameIntervalUsEma = Self.ema(frameIntervalUsEma, gapUs)
+            }
+        }
+        lastArrivalNs = nowNs
+
+        // Adaptive skip (P2.4): busy fraction = analysisUs/(skip*intervalUs);
+        // solve for the skip that puts it at the target. Configured
+        // skipFrames is the floor, maxAdaptiveSkip the ceiling.
+        busyLock.lock()
+        let analysisUs = perfNativeUsEma
+        let skip: Int
+        if loadTarget > 0, frameIntervalUsEma > 0, analysisUs > 0 {
+            let solved = (analysisUs / (loadTarget * frameIntervalUsEma))
+                .rounded(.up)
+            skip = min(Self.maxAdaptiveSkip, max(skipFrames, Int(solved)))
+        } else {
+            skip = skipFrames
+        }
+        effectiveSkip = skip
+        busyLock.unlock()
+
         // Process every Nth frame, including the first.
-        let process = frameCounter % skipFrames == 0
-        frameCounter = (frameCounter + 1) % skipFrames
+        if frameCounter >= skip { frameCounter = 0 }
+        let process = frameCounter == 0
+        frameCounter += 1
         guard process else { return }
 
         busyLock.lock()

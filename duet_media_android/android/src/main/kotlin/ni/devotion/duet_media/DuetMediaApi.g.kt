@@ -515,6 +515,14 @@ data class ApiFrameAnalysisConfig (
    */
   val preferredDelegate: String? = null,
   /**
+   * Adaptive analysis cadence (P2.4). When set (0.05-0.9), skipFrames
+   * becomes the FLOOR and the analyzer auto-tunes the effective skip so
+   * the analysis worker's busy fraction stays near this target — e.g.
+   * 0.5 keeps analysis to about half of wall time regardless of model
+   * speed or thermal throttling. Null keeps the fixed skipFrames.
+   */
+  val analysisLoadTarget: Double? = null,
+  /**
    * Average-luminance threshold (0.0–1.0, default 0.15) below which a
    * frame is reported as low-light. Detection models are unreliable in
    * the dark; callers can surface a warning or switch behavior.
@@ -537,8 +545,9 @@ data class ApiFrameAnalysisConfig (
       val allowedClassIds = pigeonVar_list[10] as List<Long>?
       val consecutiveHits = pigeonVar_list[11] as Long?
       val preferredDelegate = pigeonVar_list[12] as String?
-      val lowLightThreshold = pigeonVar_list[13] as Double?
-      return ApiFrameAnalysisConfig(skipFrames, enableHumanDetection, motionThreshold, motionDeadZone, modelPath, detectionThreshold, actions, debounceMs, stream, camera, allowedClassIds, consecutiveHits, preferredDelegate, lowLightThreshold)
+      val analysisLoadTarget = pigeonVar_list[13] as Double?
+      val lowLightThreshold = pigeonVar_list[14] as Double?
+      return ApiFrameAnalysisConfig(skipFrames, enableHumanDetection, motionThreshold, motionDeadZone, modelPath, detectionThreshold, actions, debounceMs, stream, camera, allowedClassIds, consecutiveHits, preferredDelegate, analysisLoadTarget, lowLightThreshold)
     }
   }
   fun toList(): List<Any?> {
@@ -556,6 +565,7 @@ data class ApiFrameAnalysisConfig (
       allowedClassIds,
       consecutiveHits,
       preferredDelegate,
+      analysisLoadTarget,
       lowLightThreshold,
     )
   }
@@ -701,7 +711,12 @@ data class ApiCameraPerfStats (
    * Delegate the detector runs on ('nnapi'/'xnnpack'/'cpu'; 'none' when
    * no model is loaded).
    */
-  val activeDelegate: String? = null
+  val activeDelegate: String? = null,
+  /**
+   * The skip currently in effect: equals the configured skipFrames when
+   * fixed, or the auto-tuned value when analysisLoadTarget is set.
+   */
+  val effectiveSkipFrames: Long? = null
 )
  {
   companion object {
@@ -713,7 +728,8 @@ data class ApiCameraPerfStats (
       val stagingCopyUs = pigeonVar_list[4] as Double
       val nativeAnalysisUs = pigeonVar_list[5] as Double
       val activeDelegate = pigeonVar_list[6] as String?
-      return ApiCameraPerfStats(cameraId, analyzedFrames, droppedFrames, analyzedFps, stagingCopyUs, nativeAnalysisUs, activeDelegate)
+      val effectiveSkipFrames = pigeonVar_list[7] as Long?
+      return ApiCameraPerfStats(cameraId, analyzedFrames, droppedFrames, analyzedFps, stagingCopyUs, nativeAnalysisUs, activeDelegate, effectiveSkipFrames)
     }
   }
   fun toList(): List<Any?> {
@@ -725,6 +741,7 @@ data class ApiCameraPerfStats (
       stagingCopyUs,
       nativeAnalysisUs,
       activeDelegate,
+      effectiveSkipFrames,
     )
   }
 }

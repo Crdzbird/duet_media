@@ -499,6 +499,7 @@ class ApiFrameAnalysisConfig {
     this.allowedClassIds,
     this.consecutiveHits,
     this.preferredDelegate,
+    this.analysisLoadTarget,
     this.lowLightThreshold,
   });
 
@@ -551,6 +552,13 @@ class ApiFrameAnalysisConfig {
   /// ApiCameraPerfStats.activeDelegate.
   String? preferredDelegate;
 
+  /// Adaptive analysis cadence (P2.4). When set (0.05-0.9), skipFrames
+  /// becomes the FLOOR and the analyzer auto-tunes the effective skip so
+  /// the analysis worker's busy fraction stays near this target — e.g.
+  /// 0.5 keeps analysis to about half of wall time regardless of model
+  /// speed or thermal throttling. Null keeps the fixed skipFrames.
+  double? analysisLoadTarget;
+
   /// Average-luminance threshold (0.0–1.0, default 0.15) below which a
   /// frame is reported as low-light. Detection models are unreliable in
   /// the dark; callers can surface a warning or switch behavior.
@@ -571,6 +579,7 @@ class ApiFrameAnalysisConfig {
       allowedClassIds,
       consecutiveHits,
       preferredDelegate,
+      analysisLoadTarget,
       lowLightThreshold,
     ];
   }
@@ -591,7 +600,8 @@ class ApiFrameAnalysisConfig {
       allowedClassIds: (result[10] as List<Object?>?)?.cast<int>(),
       consecutiveHits: result[11] as int?,
       preferredDelegate: result[12] as String?,
-      lowLightThreshold: result[13] as double?,
+      analysisLoadTarget: result[13] as double?,
+      lowLightThreshold: result[14] as double?,
     );
   }
 }
@@ -751,6 +761,7 @@ class ApiCameraPerfStats {
     required this.stagingCopyUs,
     required this.nativeAnalysisUs,
     this.activeDelegate,
+    this.effectiveSkipFrames,
   });
 
   String cameraId;
@@ -775,6 +786,10 @@ class ApiCameraPerfStats {
   /// no model is loaded).
   String? activeDelegate;
 
+  /// The skip currently in effect: equals the configured skipFrames when
+  /// fixed, or the auto-tuned value when analysisLoadTarget is set.
+  int? effectiveSkipFrames;
+
   Object encode() {
     return <Object?>[
       cameraId,
@@ -784,6 +799,7 @@ class ApiCameraPerfStats {
       stagingCopyUs,
       nativeAnalysisUs,
       activeDelegate,
+      effectiveSkipFrames,
     ];
   }
 
@@ -797,6 +813,7 @@ class ApiCameraPerfStats {
       stagingCopyUs: result[4]! as double,
       nativeAnalysisUs: result[5]! as double,
       activeDelegate: result[6] as String?,
+      effectiveSkipFrames: result[7] as int?,
     );
   }
 }
