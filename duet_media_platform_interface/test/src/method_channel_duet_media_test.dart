@@ -51,9 +51,10 @@ class _RecordingHostApi extends DuetMediaHostApi {
     int? videoBitrate,
     int? maxDurationMs,
     bool? audioEnabled,
+    String? videoCodec,
   ) async {
     recordingArgs = [outputDirectory, videoBitrate, maxDurationMs,
-        audioEnabled];
+        audioEnabled, videoCodec];
     _record('startRecording');
   }
 
@@ -400,9 +401,9 @@ void main() {
   });
 
   group('startRecording', () {
-    test('passes audioEnabled true by default', () async {
+    test('passes audioEnabled true and h264 by default', () async {
       await platform.startRecording();
-      expect(hostApi.recordingArgs, [null, null, null, true]);
+      expect(hostApi.recordingArgs, [null, null, null, true, 'h264']);
     });
 
     test('passes all arguments through', () async {
@@ -411,8 +412,12 @@ void main() {
         videoBitrate: 1000000,
         maxDuration: const Duration(seconds: 30),
         audioEnabled: false,
+        codec: DuetVideoCodec.hevc,
       );
-      expect(hostApi.recordingArgs, ['/videos', 1000000, 30000, false]);
+      expect(
+        hostApi.recordingArgs,
+        ['/videos', 1000000, 30000, false, 'hevc'],
+      );
     });
   });
 
@@ -815,6 +820,24 @@ void main() {
         VideoFileReady(filePath: '/v.mp4', cameraId: 'cam0'),
         PhotoCaptured(filePath: '/p.jpg', cameraId: 'cam1'),
       ]);
+      // Thumbnail path (F3.5) rides along when native provides one.
+      await sendCaptureEvent(
+        ApiCaptureEvent(
+          type: 'videoFileReady',
+          filePath: '/v2.mp4',
+          cameraId: 'cam0',
+          thumbnailPath: '/v2.mp4.thumb.jpg',
+        ),
+      );
+      await pumpEventQueue();
+      expect(
+        events.last,
+        const VideoFileReady(
+          filePath: '/v2.mp4',
+          cameraId: 'cam0',
+          thumbnailPath: '/v2.mp4.thumb.jpg',
+        ),
+      );
     });
 
     test('info events map to CaptureInfo (thermal notices etc.)',

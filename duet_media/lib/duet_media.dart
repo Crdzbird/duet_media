@@ -4,6 +4,7 @@ library;
 export 'package:duet_media_platform_interface/duet_media_platform_interface.dart'
     show
         
+        
         CaptureError,
         CaptureInfo,
         DualCameraMode,
@@ -38,6 +39,7 @@ export 'package:duet_media_platform_interface/duet_media_platform_interface.dart
         DuetStreamFrame,
         DuetTextureIds,
         DuetUninitialized,
+        DuetVideoCodec,
         FrameIntervalPhotoCapture,
         PhotoCaptured,
         SingleCameraMode,

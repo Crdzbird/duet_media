@@ -915,6 +915,7 @@ class ApiCaptureEvent {
     required this.type,
     this.filePath,
     this.cameraId,
+    this.thumbnailPath,
     this.stateName,
     this.message,
     this.code,
@@ -925,6 +926,11 @@ class ApiCaptureEvent {
   String? filePath;
 
   String? cameraId;
+
+  /// For videoFileReady: path of a JPEG poster frame generated from the
+  /// finalized recording (F3.5). Null when generation failed or the
+  /// platform does not produce one.
+  String? thumbnailPath;
 
   String? stateName;
 
@@ -937,6 +943,7 @@ class ApiCaptureEvent {
       type,
       filePath,
       cameraId,
+      thumbnailPath,
       stateName,
       message,
       code,
@@ -949,9 +956,10 @@ class ApiCaptureEvent {
       type: result[0]! as String,
       filePath: result[1] as String?,
       cameraId: result[2] as String?,
-      stateName: result[3] as String?,
-      message: result[4] as String?,
-      code: result[5] as String?,
+      thumbnailPath: result[3] as String?,
+      stateName: result[4] as String?,
+      message: result[5] as String?,
+      code: result[6] as String?,
     );
   }
 }
@@ -1264,7 +1272,10 @@ class DuetMediaHostApi {
   /// [videoBitrate] is bits/second (null = platform default); recording
   /// stops automatically after [maxDurationMs] when set, emitting the usual
   /// file-ready events. [audioEnabled] false records video-only (null=true).
-  Future<void> startRecording(String? outputDirectory, int? videoBitrate, int? maxDurationMs, bool? audioEnabled) async {
+  /// [videoCodec] is 'h264' (default) or 'hevc' (F3.3 — roughly half the
+  /// file size at equal quality; Android falls back to H.264 below
+  /// API 24).
+  Future<void> startRecording(String? outputDirectory, int? videoBitrate, int? maxDurationMs, bool? audioEnabled, String? videoCodec) async {
     final String pigeonVar_channelName = 'dev.flutter.pigeon.duet_media_platform_interface.DuetMediaHostApi.startRecording$pigeonVar_messageChannelSuffix';
     final BasicMessageChannel<Object?> pigeonVar_channel = BasicMessageChannel<Object?>(
       pigeonVar_channelName,
@@ -1272,7 +1283,7 @@ class DuetMediaHostApi {
       binaryMessenger: pigeonVar_binaryMessenger,
     );
     final List<Object?>? pigeonVar_replyList =
-        await pigeonVar_channel.send(<Object?>[outputDirectory, videoBitrate, maxDurationMs, audioEnabled]) as List<Object?>?;
+        await pigeonVar_channel.send(<Object?>[outputDirectory, videoBitrate, maxDurationMs, audioEnabled, videoCodec]) as List<Object?>?;
     if (pigeonVar_replyList == null) {
       throw _createConnectionError(pigeonVar_channelName);
     } else if (pigeonVar_replyList.length > 1) {

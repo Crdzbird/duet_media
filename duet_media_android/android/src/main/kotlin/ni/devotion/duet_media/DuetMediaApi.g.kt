@@ -843,6 +843,12 @@ data class ApiCaptureEvent (
   val type: String,
   val filePath: String? = null,
   val cameraId: String? = null,
+  /**
+   * For videoFileReady: path of a JPEG poster frame generated from the
+   * finalized recording (F3.5). Null when generation failed or the
+   * platform does not produce one.
+   */
+  val thumbnailPath: String? = null,
   val stateName: String? = null,
   val message: String? = null,
   val code: String? = null
@@ -853,10 +859,11 @@ data class ApiCaptureEvent (
       val type = pigeonVar_list[0] as String
       val filePath = pigeonVar_list[1] as String?
       val cameraId = pigeonVar_list[2] as String?
-      val stateName = pigeonVar_list[3] as String?
-      val message = pigeonVar_list[4] as String?
-      val code = pigeonVar_list[5] as String?
-      return ApiCaptureEvent(type, filePath, cameraId, stateName, message, code)
+      val thumbnailPath = pigeonVar_list[3] as String?
+      val stateName = pigeonVar_list[4] as String?
+      val message = pigeonVar_list[5] as String?
+      val code = pigeonVar_list[6] as String?
+      return ApiCaptureEvent(type, filePath, cameraId, thumbnailPath, stateName, message, code)
     }
   }
   fun toList(): List<Any?> {
@@ -864,6 +871,7 @@ data class ApiCaptureEvent (
       type,
       filePath,
       cameraId,
+      thumbnailPath,
       stateName,
       message,
       code,
@@ -1095,8 +1103,11 @@ interface DuetMediaHostApi {
    * [videoBitrate] is bits/second (null = platform default); recording
    * stops automatically after [maxDurationMs] when set, emitting the usual
    * file-ready events. [audioEnabled] false records video-only (null=true).
+   * [videoCodec] is 'h264' (default) or 'hevc' (F3.3 — roughly half the
+   * file size at equal quality; Android falls back to H.264 below
+   * API 24).
    */
-  fun startRecording(outputDirectory: String?, videoBitrate: Long?, maxDurationMs: Long?, audioEnabled: Boolean?, callback: (Result<Unit>) -> Unit)
+  fun startRecording(outputDirectory: String?, videoBitrate: Long?, maxDurationMs: Long?, audioEnabled: Boolean?, videoCodec: String?, callback: (Result<Unit>) -> Unit)
   fun pauseRecording(callback: (Result<Unit>) -> Unit)
   fun resumeRecording(callback: (Result<Unit>) -> Unit)
   fun stopRecording(callback: (Result<Unit>) -> Unit)
@@ -1310,7 +1321,8 @@ interface DuetMediaHostApi {
             val videoBitrateArg = args[1] as Long?
             val maxDurationMsArg = args[2] as Long?
             val audioEnabledArg = args[3] as Boolean?
-            api.startRecording(outputDirectoryArg, videoBitrateArg, maxDurationMsArg, audioEnabledArg) { result: Result<Unit> ->
+            val videoCodecArg = args[4] as String?
+            api.startRecording(outputDirectoryArg, videoBitrateArg, maxDurationMsArg, audioEnabledArg, videoCodecArg) { result: Result<Unit> ->
               val error = result.exceptionOrNull()
               if (error != null) {
                 reply.reply(wrapError(error))

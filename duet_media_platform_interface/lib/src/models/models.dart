@@ -21,3 +21,4 @@ export 'duet_stabilization_mode.dart';
 export 'duet_stream_config.dart';
 export 'duet_stream_frame.dart';
 export 'duet_texture_ids.dart';
+export 'duet_video_codec.dart';

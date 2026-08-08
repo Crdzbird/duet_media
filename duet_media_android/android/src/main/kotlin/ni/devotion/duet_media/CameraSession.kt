@@ -1,6 +1,20 @@
 package ni.devotion.duet_media
 
 /**
+ * Maps the host-API codec name to a MediaRecorder encoder (F3.3):
+ * 'hevc' -> HEVC on API 24+ (falling back to H.264 below — MediaRecorder
+ * has no HEVC constant there); anything else -> H.264.
+ */
+internal fun videoEncoderFor(videoCodec: String?): Int =
+    if (videoCodec == "hevc" &&
+        android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.N
+    ) {
+        android.media.MediaRecorder.VideoEncoder.HEVC
+    } else {
+        android.media.MediaRecorder.VideoEncoder.H264
+    }
+
+/**
  * Thermal degradation ladder (roadmap P3.2), shared by both sessions.
  * Policy: shave analysis cadence first (cheapest quality loss), stream fps
  * second, and only at emergency finalize recordings and stop analysis —
@@ -76,6 +90,7 @@ sealed interface CameraSession {
         videoBitrate: Long?,
         maxDurationMs: Long?,
         audioEnabled: Boolean?,
+        videoCodec: String? = null,
     )
     fun pauseRecording()
     fun resumeRecording()

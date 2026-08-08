@@ -314,12 +314,14 @@ class DuetCameraController extends ValueNotifier<DuetCameraValue> {
     int? videoBitrate,
     Duration? maxDuration,
     bool audioEnabled = true,
+    DuetVideoCodec codec = DuetVideoCodec.h264,
   }) =>
       media.startRecording(
         outputDirectory: outputDirectory,
         videoBitrate: videoBitrate,
         maxDuration: maxDuration,
         audioEnabled: audioEnabled,
+        codec: codec,
       );
 
   /// Pauses the active recording.

@@ -256,6 +256,7 @@ public class DuetMediaPlugin: NSObject, FlutterPlugin, DuetMediaHostApi {
         videoBitrate: Int64?,
         maxDurationMs: Int64?,
         audioEnabled: Bool?,
+        videoCodec: String?,
         completion: @escaping (Result<Void, Error>) -> Void
     ) {
         // Video-only recording ([audioEnabled] false) never touches the
@@ -267,7 +268,8 @@ public class DuetMediaPlugin: NSObject, FlutterPlugin, DuetMediaHostApi {
                     outputDirectory: outputDirectory,
                     videoBitrate: videoBitrate,
                     maxDurationMs: maxDurationMs,
-                    audioEnabled: false
+                    audioEnabled: false,
+                    videoCodec: videoCodec
                 )
             }
             return
@@ -289,7 +291,8 @@ public class DuetMediaPlugin: NSObject, FlutterPlugin, DuetMediaHostApi {
                     outputDirectory: outputDirectory,
                     videoBitrate: videoBitrate,
                     maxDurationMs: maxDurationMs,
-                    audioEnabled: audioEnabled
+                    audioEnabled: audioEnabled,
+                    videoCodec: videoCodec
                 )
             }
         }

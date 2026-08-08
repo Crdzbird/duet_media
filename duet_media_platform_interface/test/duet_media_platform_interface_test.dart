@@ -49,6 +49,7 @@ class DuetMediaMock extends DuetMediaPlatform {
     int? videoBitrate,
     Duration? maxDuration,
     bool audioEnabled = true,
+    DuetVideoCodec codec = DuetVideoCodec.h264,
   }) async {}
 
   @override

@@ -100,7 +100,11 @@ extension on ApiCaptureEvent {
         final filePath = this.filePath;
         final cameraId = this.cameraId;
         if (filePath == null || cameraId == null) return malformed();
-        return VideoFileReady(filePath: filePath, cameraId: cameraId);
+        return VideoFileReady(
+          filePath: filePath,
+          cameraId: cameraId,
+          thumbnailPath: thumbnailPath,
+        );
       case 'photoCaptured':
         final filePath = this.filePath;
         final cameraId = this.cameraId;
@@ -382,6 +386,7 @@ class MethodChannelDuetMedia extends DuetMediaPlatform {
     int? videoBitrate,
     Duration? maxDuration,
     bool audioEnabled = true,
+    DuetVideoCodec codec = DuetVideoCodec.h264,
   }) =>
       _runCommand(
         () => _hostApi.startRecording(
@@ -389,6 +394,7 @@ class MethodChannelDuetMedia extends DuetMediaPlatform {
           videoBitrate,
           maxDuration?.inMilliseconds,
           audioEnabled,
+          codec.name,
         ),
         onSuccess: const DuetRecording(),
       );

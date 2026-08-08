@@ -524,11 +524,17 @@ class ApiCaptureEvent {
     this.stateName,
     this.message,
     this.code,
+    this.thumbnailPath,
   });
 
   final String type;
   final String? filePath;
   final String? cameraId;
+
+  /// For videoFileReady: path of a JPEG poster frame generated from the
+  /// finalized recording (F3.5). Null when generation failed or the
+  /// platform does not produce one.
+  final String? thumbnailPath;
   final String? stateName;
   final String? message;
   final String? code;
@@ -577,12 +583,16 @@ abstract class DuetMediaHostApi {
   /// [videoBitrate] is bits/second (null = platform default); recording
   /// stops automatically after [maxDurationMs] when set, emitting the usual
   /// file-ready events. [audioEnabled] false records video-only (null=true).
+  /// [videoCodec] is 'h264' (default) or 'hevc' (F3.3 — roughly half the
+  /// file size at equal quality; Android falls back to H.264 below
+  /// API 24).
   @async
   void startRecording(
     String? outputDirectory,
     int? videoBitrate,
     int? maxDurationMs,
     bool? audioEnabled,
+    String? videoCodec,
   );
 
   @async

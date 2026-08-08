@@ -248,7 +248,7 @@ final class DualCameraSession: NSObject, CameraSessionProtocol {
 
     func startRecording(
         outputDirectory: String?, videoBitrate: Int64?, maxDurationMs: Int64?,
-        audioEnabled: Bool?
+        audioEnabled: Bool?, videoCodec: String?
     ) {
         // Hop to sessionQueue so the !isRecording guard is not a
         // check-then-act race against the detection-triggered recording path
@@ -259,7 +259,8 @@ final class DualCameraSession: NSObject, CameraSessionProtocol {
                 outputDirectory: outputDirectory,
                 videoBitrate: videoBitrate,
                 maxDurationMs: maxDurationMs,
-                audioEnabled: audioEnabled
+                audioEnabled: audioEnabled,
+                videoCodec: videoCodec
             )
         }
     }
@@ -267,7 +268,7 @@ final class DualCameraSession: NSObject, CameraSessionProtocol {
     /// Must run on `sessionQueue`.
     private func startRecordingOnSessionQueue(
         outputDirectory: String?, videoBitrate: Int64?, maxDurationMs: Int64?,
-        audioEnabled: Bool?
+        audioEnabled: Bool?, videoCodec: String? = nil
     ) {
         guard !isRecording else { return }
 
@@ -297,7 +298,8 @@ final class DualCameraSession: NSObject, CameraSessionProtocol {
                 rotationDegrees: Int(uprightRotationDegrees(
                     lensDirection: .front, displayRotationDegrees: rotation
                 )),
-                includeAudio: false
+                includeAudio: false,
+                videoCodec: videoCodec
             )
             frontMediaWriter = fWriter
 
@@ -310,7 +312,8 @@ final class DualCameraSession: NSObject, CameraSessionProtocol {
                 rotationDegrees: Int(uprightRotationDegrees(
                     lensDirection: .back, displayRotationDegrees: rotation
                 )),
-                includeAudio: audioEnabled ?? true
+                includeAudio: audioEnabled ?? true,
+                videoCodec: videoCodec
             )
             backMediaWriter = bWriter
 
