@@ -212,7 +212,7 @@ final class SingleCameraSession: NSObject, CameraSessionProtocol {
 
     func startRecording(
         outputDirectory: String?, videoBitrate: Int64?, maxDurationMs: Int64?,
-        audioEnabled: Bool?, videoCodec: String?
+        audioEnabled: Bool?, videoCodec: String?, timelapseSpeed: Double?
     ) {
         // Hop to sessionQueue so the !isRecording guard is not a
         // check-then-act race against the detection-triggered recording path
@@ -224,7 +224,8 @@ final class SingleCameraSession: NSObject, CameraSessionProtocol {
                 videoBitrate: videoBitrate,
                 maxDurationMs: maxDurationMs,
                 audioEnabled: audioEnabled,
-                videoCodec: videoCodec
+                videoCodec: videoCodec,
+                timelapseSpeed: timelapseSpeed
             )
         }
     }
@@ -232,7 +233,8 @@ final class SingleCameraSession: NSObject, CameraSessionProtocol {
     /// Must run on `sessionQueue`.
     private func startRecordingOnSessionQueue(
         outputDirectory: String?, videoBitrate: Int64?, maxDurationMs: Int64?,
-        audioEnabled: Bool?, videoCodec: String? = nil
+        audioEnabled: Bool?, videoCodec: String? = nil,
+        timelapseSpeed: Double? = nil
     ) {
         guard !isRecording else { return }
 
@@ -253,8 +255,11 @@ final class SingleCameraSession: NSObject, CameraSessionProtocol {
                     lensDirection: lensDirection,
                     displayRotationDegrees: displayRotationDegrees
                 )),
-                includeAudio: audioEnabled ?? true,
-                videoCodec: videoCodec
+                // Timelapse is video-only: sped-up audio is noise.
+                includeAudio: (audioEnabled ?? true)
+                    && (timelapseSpeed ?? 0) <= 1.0,
+                videoCodec: videoCodec,
+                timelapseSpeed: timelapseSpeed
             )
             mediaWriter = writer
             isRecording = true

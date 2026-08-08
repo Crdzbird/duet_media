@@ -592,6 +592,10 @@ abstract class DuetMediaHostApi {
   /// gapless pause (single-camera only; dual falls back with an info
   /// event). iOS ignores it — AVAssetWriter already provides per-frame
   /// control.
+  /// [timelapseSpeed] (>= 1.0, F3.2) records a timelapse: playback runs
+  /// that many times faster than wall time. Timelapse recordings are
+  /// video-only — [audioEnabled] is ignored (sped-up audio is noise).
+  /// Null records in real time.
   @async
   void startRecording(
     String? outputDirectory,
@@ -600,6 +604,7 @@ abstract class DuetMediaHostApi {
     bool? audioEnabled,
     String? videoCodec,
     String? engine,
+    double? timelapseSpeed,
   );
 
   @async

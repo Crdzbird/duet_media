@@ -98,6 +98,24 @@ production default (audio, info callbacks, maturity); the MediaCodec
 engine is the composition seam for F3.1, with audio (AudioRecord -> AAC
 -> muxer leg) and a bitrate-mode knob as the parity work.
 
+## Timelapse (2026-08-08, roadmap F3.2)
+
+8 s wall at `timelapseSpeed: 8` per engine (severely throttled device —
+thermal skip 4-20 — and still 0% drops everywhere):
+
+```
+rec_timelapse8x_mediaRecorder bytes=1938644 thumb=true   durationMs=877
+rec_timelapse8x_mediaCodec    bytes=789257  thumb=true   durationMs=857
+```
+
+Both engines land within ~2% of the exact 8x compression (~7 s of
+encoding after start latency → 0.86-0.88 s clips), both files valid and
+decodable. MediaRecorder uses its native capture-rate path (30/speed
+fps in, 30 fps out); the MediaCodec engine scales pts around the first
+written frame — the same mechanism as its gapless pause. iOS scales pts
+in the shared writer (hardware-gated validation pending with the rest
+of the iOS batch).
+
 ## Readings
 
 - **Inference is the budget: ~42 ms/frame** (XNNPACK CPU). Motion+human

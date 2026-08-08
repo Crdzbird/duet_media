@@ -30,6 +30,12 @@ final class MediaFileWriter {
 
     /// Offset accumulated during pauses.
     private var timeOffset = CMTime.zero
+
+    // Timelapse (F3.2): output pts run [timelapseSpeed]x faster, scaled
+    // around the first (pause-adjusted) video pts. Set at startWriting;
+    // writerQueue-confined like the rest of the timing state.
+    private var timelapseSpeed: Double?
+    private var timelapseBasePts: CMTime?
     /// The timestamp when the latest pause began.
     private var pauseStartTime: CMTime?
 
@@ -63,9 +69,13 @@ final class MediaFileWriter {
         bitrate: Int64? = nil,
         rotationDegrees: Int = 0,
         includeAudio: Bool = true,
-        videoCodec: String? = nil
+        videoCodec: String? = nil,
+        timelapseSpeed: Double? = nil
     ) throws {
         try writerQueue.sync {
+            self.timelapseSpeed =
+                (timelapseSpeed ?? 0) > 1.0 ? timelapseSpeed : nil
+            self.timelapseBasePts = nil
             try startWritingLocked(
                 to: url,
                 width: width,
@@ -305,7 +315,7 @@ final class MediaFileWriter {
     private func adjustedBuffer(_ sampleBuffer: CMSampleBuffer) -> CMSampleBuffer? {
         adjustOffsetIfNeeded(for: sampleBuffer)
 
-        if timeOffset == .zero {
+        if timeOffset == .zero && timelapseSpeed == nil {
             return sampleBuffer
         }
 
@@ -315,8 +325,25 @@ final class MediaFileWriter {
         CMSampleBufferGetSampleTimingInfoArray(sampleBuffer, entryCount: count, arrayToFill: &timingInfo, entriesNeededOut: nil)
 
         for i in 0..<count {
-            timingInfo[i].presentationTimeStamp = CMTimeSubtract(timingInfo[i].presentationTimeStamp, timeOffset)
-            timingInfo[i].decodeTimeStamp = CMTimeSubtract(timingInfo[i].decodeTimeStamp, timeOffset)
+            var pts = CMTimeSubtract(
+                timingInfo[i].presentationTimeStamp, timeOffset
+            )
+            // Timelapse (F3.2): compress around the first adjusted pts —
+            // pts' = base + (pts - base) / speed.
+            if let speed = timelapseSpeed {
+                let base = timelapseBasePts ?? pts
+                if timelapseBasePts == nil { timelapseBasePts = pts }
+                pts = CMTimeAdd(
+                    base,
+                    CMTimeMultiplyByFloat64(
+                        CMTimeSubtract(pts, base), multiplier: 1.0 / speed
+                    )
+                )
+            }
+            timingInfo[i].presentationTimeStamp = pts
+            // Surface-captured H.264/HEVC from the camera has no B-frames;
+            // keeping dts = pts preserves validity under scaling.
+            timingInfo[i].decodeTimeStamp = pts
         }
 
         var adjustedBuffer: CMSampleBuffer?
@@ -338,6 +365,8 @@ final class MediaFileWriter {
         sessionStarted = false
         timeOffset = .zero
         pauseStartTime = nil
+        timelapseSpeed = nil
+        timelapseBasePts = nil
         writeFailed = false
         writeError = nil
     }

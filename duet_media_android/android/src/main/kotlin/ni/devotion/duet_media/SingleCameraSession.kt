@@ -382,11 +382,12 @@ class SingleCameraSession(
         audioEnabled: Boolean?,
         videoCodec: String?,
         engine: String?,
+        timelapseSpeed: Double?,
     ) {
         runOnCameraThread {
             startRecordingOnCameraThread(
                 outputDirectory, videoBitrate, maxDurationMs, audioEnabled,
-                videoCodec, engine,
+                videoCodec, engine, timelapseSpeed,
             )
         }
     }
@@ -398,6 +399,7 @@ class SingleCameraSession(
         audioEnabled: Boolean?,
         videoCodec: String? = null,
         engine: String? = null,
+        timelapseSpeed: Double? = null,
     ) {
         val device = cameraDevice ?: run {
             sessionManager.sendError("no_camera", "Camera not opened", cameraId)
@@ -421,12 +423,15 @@ class SingleCameraSession(
         val outputFile = File(dir, "VID_${timestamp}_$cameraId.mp4")
         currentOutputPath = outputFile.absolutePath
 
+        // Timelapse (F3.2) is video-only by nature: sped-up audio is noise
+        // (and MediaRecorder's capture-rate path requires no audio source).
+        val speed = timelapseSpeed?.takeIf { it > 1.0 }
         try {
             recordingEngine = if (engine == "mediaCodec") {
                 // P3.4 spike engine: video-only; an audio request is
                 // honored as video-only with a notice rather than failing
                 // the recording.
-                if (audioEnabled != false) {
+                if (audioEnabled != false && speed == null) {
                     sessionManager.sendCaptureEvent(
                         ApiCaptureEvent(
                             type = "info",
@@ -446,12 +451,14 @@ class SingleCameraSession(
                         ?: DEFAULT_VIDEO_BITRATE,
                     videoCodec = videoCodec,
                     orientationHintDegrees = captureOrientationDegrees(),
+                    timelapseSpeed = speed,
                 )
             } else {
                 setupMediaRecorder(
                     outputFile, videoBitrate,
-                    recordAudio = audioEnabled != false,
+                    recordAudio = audioEnabled != false && speed == null,
                     videoCodec = videoCodec,
+                    timelapseSpeed = speed,
                 )
             }
             createRecordingSession(device)
@@ -1764,6 +1771,7 @@ class SingleCameraSession(
         videoBitrate: Long?,
         recordAudio: Boolean,
         videoCodec: String? = null,
+        timelapseSpeed: Double? = null,
     ): MediaRecorderEngine {
         val recorder = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
             MediaRecorder(context)
@@ -1784,6 +1792,10 @@ class SingleCameraSession(
                     ?: DEFAULT_VIDEO_BITRATE,
             )
             setVideoFrameRate(30)
+            // Timelapse (F3.2): capture at 30/speed fps, play at 30 —
+            // MediaRecorder's native timelapse path (audio-free by
+            // contract; the caller already dropped the audio source).
+            timelapseSpeed?.let { setCaptureRate(30.0 / it) }
             setVideoSize(resolution.width, resolution.height)
             setVideoEncoder(videoEncoderFor(videoCodec))
             if (recordAudio) {

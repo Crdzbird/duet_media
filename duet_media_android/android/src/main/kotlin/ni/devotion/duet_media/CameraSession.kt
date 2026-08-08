@@ -98,6 +98,7 @@ sealed interface CameraSession {
         audioEnabled: Boolean?,
         videoCodec: String? = null,
         engine: String? = null,
+        timelapseSpeed: Double? = null,
     )
     fun pauseRecording()
     fun resumeRecording()

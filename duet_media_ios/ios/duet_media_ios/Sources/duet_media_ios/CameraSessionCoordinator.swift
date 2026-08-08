@@ -94,14 +94,15 @@ final class CameraSessionCoordinator {
 
     func startRecording(
         outputDirectory: String?, videoBitrate: Int64?, maxDurationMs: Int64?,
-        audioEnabled: Bool?, videoCodec: String?
+        audioEnabled: Bool?, videoCodec: String?, timelapseSpeed: Double?
     ) {
         activeSession?.startRecording(
             outputDirectory: outputDirectory,
             videoBitrate: videoBitrate,
             maxDurationMs: maxDurationMs,
             audioEnabled: audioEnabled,
-            videoCodec: videoCodec
+            videoCodec: videoCodec,
+            timelapseSpeed: timelapseSpeed
         )
     }
 

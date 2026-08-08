@@ -1281,7 +1281,11 @@ class DuetMediaHostApi {
   /// gapless pause (single-camera only; dual falls back with an info
   /// event). iOS ignores it — AVAssetWriter already provides per-frame
   /// control.
-  Future<void> startRecording(String? outputDirectory, int? videoBitrate, int? maxDurationMs, bool? audioEnabled, String? videoCodec, String? engine) async {
+  /// [timelapseSpeed] (>= 1.0, F3.2) records a timelapse: playback runs
+  /// that many times faster than wall time. Timelapse recordings are
+  /// video-only — [audioEnabled] is ignored (sped-up audio is noise).
+  /// Null records in real time.
+  Future<void> startRecording(String? outputDirectory, int? videoBitrate, int? maxDurationMs, bool? audioEnabled, String? videoCodec, String? engine, double? timelapseSpeed) async {
     final String pigeonVar_channelName = 'dev.flutter.pigeon.duet_media_platform_interface.DuetMediaHostApi.startRecording$pigeonVar_messageChannelSuffix';
     final BasicMessageChannel<Object?> pigeonVar_channel = BasicMessageChannel<Object?>(
       pigeonVar_channelName,
@@ -1289,7 +1293,7 @@ class DuetMediaHostApi {
       binaryMessenger: pigeonVar_binaryMessenger,
     );
     final List<Object?>? pigeonVar_replyList =
-        await pigeonVar_channel.send(<Object?>[outputDirectory, videoBitrate, maxDurationMs, audioEnabled, videoCodec, engine]) as List<Object?>?;
+        await pigeonVar_channel.send(<Object?>[outputDirectory, videoBitrate, maxDurationMs, audioEnabled, videoCodec, engine, timelapseSpeed]) as List<Object?>?;
     if (pigeonVar_replyList == null) {
       throw _createConnectionError(pigeonVar_channelName);
     } else if (pigeonVar_replyList.length > 1) {
