@@ -89,20 +89,20 @@ item above combined.
 All small-to-medium, all reuse the existing `CameraControlState` /
 control-refresh machinery and capability plumbing:
 
-- **F1.1 Exposure compensation** — `setExposureOffset(ev)` + min/max/step
+- **F1.1 ✅ Exposure compensation** — `setExposureOffset(ev)` + min/max/step
   in `DuetCameraDescription` (K23/S18).
-- **F1.2 Smooth zoom** — `ramp(toVideoZoomFactor:)` on iOS; stepped
-  per-frame `CONTROL_ZOOM_RATIO` interpolation on Android (K22/S17). The
-  preview widget's pinch then feels continuous instead of channel-rate
-  stepped.
-- **F1.3 Focus/exposure lock** — `DuetFocusMode.locked` / AE lock; the
-  long-press-to-lock gesture lands in `DuetCameraPreview`.
-- **F1.4 Photo flash** — one-shot flash for stills (today only torch);
-  `hasFlash` already known internally, expose it in capabilities.
-- **F1.5 FPS range control** — pin `CONTROL_AE_TARGET_FPS_RANGE` /
-  `activeVideoMin/MaxFrameDuration` (K24); prereq for timelapse & 60fps.
-- **F1.6 Stabilization control** — expose off/standard/cinematic instead
-  of the hardcoded `.auto`.
+- **F1.2 ✅ Smooth zoom** — `setZoom(ramp:)`: `ramp(toVideoZoomFactor:)` on iOS; stepped
+  per-frame `CONTROL_ZOOM_RATIO` interpolation on Android (K22/S17).
+- **F1.3 ✅ Focus/exposure lock** — `DuetFocusMode.locked` / AE lock; the
+  long-press-to-lock gesture lands in `DuetCameraPreview` (Listener-based
+  so it never steals a pinch pointer).
+- **F1.4 ✅ Photo flash** — one-shot flash for stills (today only torch);
+  `hasFlash` exposed in capabilities.
+- **F1.5 ✅ FPS range control** — the config fps now pins
+  `CONTROL_AE_TARGET_FPS_RANGE` / `activeVideoMin/MaxFrameDuration`
+  (K24; single-session iOS — dual manages its own hardware-cost fps).
+- **F1.6 ✅ Stabilization control** — `DuetResolutionConfig.stabilization`
+  off/standard/cinematic/auto (Android maps cinematic to ON).
 
 ### F2. Detection UX (differentiator: nobody else ships this integrated)
 

@@ -94,7 +94,7 @@ class DuetMediaMock extends DuetMediaPlatform {
   Future<void> setTorch(bool enabled, {String? cameraId}) async {}
 
   @override
-  Future<void> setZoom(double zoom, {String? cameraId}) async {}
+  Future<void> setZoom(double zoom, {String? cameraId, Duration? ramp}) async {}
 
   @override
   Future<void> setFocusPoint(Offset? point, {String? cameraId}) async {}

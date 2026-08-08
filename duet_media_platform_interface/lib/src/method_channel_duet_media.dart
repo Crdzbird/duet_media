@@ -24,6 +24,7 @@ extension on DuetResolutionConfig {
   ApiResolutionConfig toApi() => ApiResolutionConfig(
         preset: ApiResolutionPreset.values.byName(preset.name),
         fps: fps,
+        stabilization: stabilization.name,
       );
 }
 
@@ -487,8 +488,8 @@ class MethodChannelDuetMedia extends DuetMediaPlatform {
       _hostApi.setTorch(enabled, cameraId);
 
   @override
-  Future<void> setZoom(double zoom, {String? cameraId}) =>
-      _hostApi.setZoom(zoom, cameraId);
+  Future<void> setZoom(double zoom, {String? cameraId, Duration? ramp}) =>
+      _hostApi.setZoom(zoom, cameraId, ramp?.inMilliseconds);
 
   @override
   Future<void> setFocusPoint(Offset? point, {String? cameraId}) =>

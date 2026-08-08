@@ -247,8 +247,8 @@ class DuetMedia {
   /// Sets the zoom level (1.0 = no zoom), clamped to the camera's
   /// supported range. [cameraId] selects the camera in dual mode
   /// (null = primary).
-  Future<void> setZoom(double zoom, {String? cameraId}) =>
-      _platform.setZoom(zoom, cameraId: cameraId);
+  Future<void> setZoom(double zoom, {String? cameraId, Duration? ramp}) =>
+      _platform.setZoom(zoom, cameraId: cameraId, ramp: ramp);
 
   /// Sets the auto-focus/metering point in normalized preview
   /// coordinates (0.0–1.0, x right, y down, relative to the upright

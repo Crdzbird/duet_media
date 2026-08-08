@@ -40,6 +40,8 @@ class SingleCameraSession(
     private val surfaceProducer: TextureRegistry.SurfaceProducer,
     private val resolution: Size,
     private val sessionManager: CameraSessionManager,
+    private val targetFps: Int? = null,
+    private val stabilizationMode: String? = null,
 ) : CameraSession {
 
     // Mutable so switchCamera can retarget the session in place; camera-
@@ -244,6 +246,9 @@ class SingleCameraSession(
     private val controlState: CameraControlState
         get() = controlStateBacking
             ?: CameraControlState(characteristics()).also {
+                // Init-config knobs (F1.5/F1.6) apply to every rebuild.
+                targetFps?.let(it::setTargetFps)
+                it.stabilization = stabilizationMode
                 controlStateBacking = it
             }
 
@@ -1034,12 +1039,42 @@ class SingleCameraSession(
     override fun setZoom(
         zoom: Double,
         cameraId: String?,
+        rampDurationMs: Long?,
         onResult: (Result<Unit>) -> Unit,
     ) {
         dispatchControl(cameraId, onResult) {
-            controlState.setZoom(zoom)
-            onResult(refreshRepeatingRequest())
+            if (rampDurationMs == null || rampDurationMs <= 0) {
+                zoomRampGeneration++ // an instant set cancels any ramp
+                controlState.setZoom(zoom)
+                onResult(refreshRepeatingRequest())
+            } else {
+                startZoomRamp(zoom, rampDurationMs)
+                onResult(Result.success(Unit))
+            }
         }
+    }
+
+    // Smooth zoom (F1.2): stepped CONTROL_ZOOM_RATIO interpolation on the
+    // camera handler. A newer setZoom (ramped or instant) bumps the
+    // generation, orphaning in-flight steps. Camera-thread confined.
+    private var zoomRampGeneration = 0
+
+    /** Camera thread only. */
+    private fun startZoomRamp(target: Double, durationMs: Long) {
+        val generation = ++zoomRampGeneration
+        val from = controlState.currentZoom.toDouble()
+        val steps =
+            (durationMs / ZOOM_RAMP_STEP_MS).coerceIn(1L, 120L).toInt()
+        fun step(i: Int) {
+            if (generation != zoomRampGeneration) return
+            val t = i / steps.toDouble()
+            controlState.setZoom(from + (target - from) * t)
+            refreshRepeatingRequest()
+            if (i < steps) {
+                cameraHandler.postDelayed({ step(i + 1) }, ZOOM_RAMP_STEP_MS)
+            }
+        }
+        step(1)
     }
 
     override fun setExposureOffset(
@@ -1935,6 +1970,9 @@ class SingleCameraSession(
     }
 
     companion object {
+        /** Smooth-zoom step cadence (F1.2), ~30 request updates/sec. */
+        private const val ZOOM_RAMP_STEP_MS = 33L
+
         /** Default video encoding bitrate when none is configured (bits/sec). */
         private const val DEFAULT_VIDEO_BITRATE = 10_000_000
 

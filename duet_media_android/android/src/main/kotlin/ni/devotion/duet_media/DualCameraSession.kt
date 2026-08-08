@@ -52,6 +52,10 @@ class DualCameraSession(
     private val primaryResolution: Size,
     private val secondaryResolution: Size,
     private val sessionManager: CameraSessionManager,
+    private val primaryTargetFps: Int? = null,
+    private val primaryStabilization: String? = null,
+    private val secondaryTargetFps: Int? = null,
+    private val secondaryStabilization: String? = null,
 ) : CameraSession {
 
     // Confined to the primary camera thread: every public mutator hops there
@@ -262,10 +266,16 @@ class DualCameraSession(
     // analysis-surface rebuilds on either camera. Lazy because the
     // characteristics lookups belong on the primary thread.
     private val primaryControlState by lazy {
-        CameraControlState(characteristics(primaryCameraId))
+        CameraControlState(characteristics(primaryCameraId)).also {
+            primaryTargetFps?.let(it::setTargetFps)
+            it.stabilization = primaryStabilization
+        }
     }
     private val secondaryControlState by lazy {
-        CameraControlState(characteristics(secondaryCameraId))
+        CameraControlState(characteristics(secondaryCameraId)).also {
+            secondaryTargetFps?.let(it::setTargetFps)
+            it.stabilization = secondaryStabilization
+        }
     }
 
     // The builders behind each camera's CURRENT repeating request (preview
@@ -1179,12 +1189,49 @@ class DualCameraSession(
     override fun setZoom(
         zoom: Double,
         cameraId: String?,
+        rampDurationMs: Long?,
         onResult: (Result<Unit>) -> Unit,
     ) {
         dispatchControl(cameraId, onResult) { isPrimary ->
-            (if (isPrimary) primaryControlState else secondaryControlState).setZoom(zoom)
-            onResult(refreshRepeatingRequest(isPrimary))
+            val controls =
+                if (isPrimary) primaryControlState else secondaryControlState
+            if (rampDurationMs == null || rampDurationMs <= 0) {
+                zoomRampGeneration++ // an instant set cancels any ramp
+                controls.setZoom(zoom)
+                onResult(refreshRepeatingRequest(isPrimary))
+            } else {
+                startZoomRamp(controls, isPrimary, zoom, rampDurationMs)
+                onResult(Result.success(Unit))
+            }
         }
+    }
+
+    // Smooth zoom (F1.2): stepped CONTROL_ZOOM_RATIO interpolation on the
+    // primary handler (the owner of both control states). A newer setZoom
+    // bumps the generation, orphaning in-flight steps.
+    private var zoomRampGeneration = 0
+
+    /** Primary thread only. */
+    private fun startZoomRamp(
+        controls: CameraControlState,
+        isPrimary: Boolean,
+        target: Double,
+        durationMs: Long,
+    ) {
+        val generation = ++zoomRampGeneration
+        val from = controls.currentZoom.toDouble()
+        val steps =
+            (durationMs / ZOOM_RAMP_STEP_MS).coerceIn(1L, 120L).toInt()
+        fun step(i: Int) {
+            if (generation != zoomRampGeneration) return
+            val t = i / steps.toDouble()
+            controls.setZoom(from + (target - from) * t)
+            refreshRepeatingRequest(isPrimary)
+            if (i < steps) {
+                primaryHandler.postDelayed({ step(i + 1) }, ZOOM_RAMP_STEP_MS)
+            }
+        }
+        step(1)
     }
 
     override fun setExposureOffset(
@@ -2584,6 +2631,9 @@ class DualCameraSession(
     }
 
     companion object {
+        /** Smooth-zoom step cadence (F1.2), ~30 request updates/sec. */
+        private const val ZOOM_RAMP_STEP_MS = 33L
+
         /**
          * Preset ladder used when [validateSessionConfiguration] steps a
          * dual stream's resolution down (largest first; mirrors

@@ -58,7 +58,9 @@ final class CameraSessionCoordinator {
             ids = try initializeSingleCamera(
                 cameraId: mode.cameraId ?? "back_camera",
                 width: resolution.width,
-                height: resolution.height
+                height: resolution.height,
+                fps: primaryResolution.map { Int($0.fps) },
+                stabilization: primaryResolution?.stabilization
             )
         case .dual:
             let dualRes = resolveResolution(secondaryResolution, defaultPreset: .hd720)
@@ -68,7 +70,8 @@ final class CameraSessionCoordinator {
                 width: resolution.width,
                 height: resolution.height,
                 secondaryWidth: dualRes.width,
-                secondaryHeight: dualRes.height
+                secondaryHeight: dualRes.height,
+                stabilization: primaryResolution?.stabilization
             )
         }
         // Replay the current display rotation so the new session computes
@@ -168,7 +171,7 @@ final class CameraSessionCoordinator {
     }
 
     func setZoom(
-        zoom: Double, cameraId: String?,
+        zoom: Double, cameraId: String?, rampDurationMs: Int64?,
         completion: @escaping (Result<Void, Error>) -> Void
     ) {
         guard let session = activeSession else {
@@ -176,7 +179,8 @@ final class CameraSessionCoordinator {
             return
         }
         session.setZoom(
-            zoom: zoom, cameraId: cameraId, completion: completion
+            zoom: zoom, cameraId: cameraId, rampDurationMs: rampDurationMs,
+            completion: completion
         )
     }
 
@@ -332,7 +336,10 @@ final class CameraSessionCoordinator {
         secondaryTextureId = nil
     }
 
-    private func initializeSingleCamera(cameraId: String, width: Int, height: Int) throws -> ApiTextureIds {
+    private func initializeSingleCamera(
+        cameraId: String, width: Int, height: Int,
+        fps: Int?, stabilization: String?
+    ) throws -> ApiTextureIds {
         let texture = FlutterCameraTexture()
         let textureId = onMainSync { textureRegistry.register(texture) }
 
@@ -346,7 +353,9 @@ final class CameraSessionCoordinator {
             textureRegistry: textureRegistry,
             flutterApi: flutterApi,
             width: width,
-            height: height
+            height: height,
+            targetFps: fps,
+            stabilization: stabilization
         )
         activeSession = session
 
@@ -363,7 +372,8 @@ final class CameraSessionCoordinator {
         width: Int,
         height: Int,
         secondaryWidth: Int,
-        secondaryHeight: Int
+        secondaryHeight: Int,
+        stabilization: String?
     ) throws -> ApiTextureIds {
         guard AVCaptureMultiCamSession.isMultiCamSupported else {
             throw NSError(domain: "DuetMedia", code: -1,
@@ -391,7 +401,8 @@ final class CameraSessionCoordinator {
             textureRegistry: textureRegistry,
             flutterApi: flutterApi,
             width: width,
-            height: height
+            height: height,
+            stabilization: stabilization
         )
         activeSession = session
 

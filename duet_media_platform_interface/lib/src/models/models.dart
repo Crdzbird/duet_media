@@ -17,6 +17,7 @@ export 'duet_photo_capture_config.dart';
 export 'duet_recording_state.dart';
 export 'duet_resolution_config.dart';
 export 'duet_resolution_preset.dart';
+export 'duet_stabilization_mode.dart';
 export 'duet_stream_config.dart';
 export 'duet_stream_frame.dart';
 export 'duet_texture_ids.dart';
