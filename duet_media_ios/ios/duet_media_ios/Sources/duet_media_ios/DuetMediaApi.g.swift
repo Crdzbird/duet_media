@@ -1094,7 +1094,11 @@ protocol DuetMediaHostApi {
   /// gapless pause (single-camera only; dual falls back with an info
   /// event). iOS ignores it — AVAssetWriter already provides per-frame
   /// control.
-  func startRecording(outputDirectory: String?, videoBitrate: Int64?, maxDurationMs: Int64?, audioEnabled: Bool?, videoCodec: String?, engine: String?, completion: @escaping (Result<Void, Error>) -> Void)
+  /// [timelapseSpeed] (>= 1.0, F3.2) records a timelapse: playback runs
+  /// that many times faster than wall time. Timelapse recordings are
+  /// video-only — [audioEnabled] is ignored (sped-up audio is noise).
+  /// Null records in real time.
+  func startRecording(outputDirectory: String?, videoBitrate: Int64?, maxDurationMs: Int64?, audioEnabled: Bool?, videoCodec: String?, engine: String?, timelapseSpeed: Double?, completion: @escaping (Result<Void, Error>) -> Void)
   func pauseRecording(completion: @escaping (Result<Void, Error>) -> Void)
   func resumeRecording(completion: @escaping (Result<Void, Error>) -> Void)
   func stopRecording(completion: @escaping (Result<Void, Error>) -> Void)
@@ -1285,6 +1289,10 @@ class DuetMediaHostApiSetup {
     /// gapless pause (single-camera only; dual falls back with an info
     /// event). iOS ignores it — AVAssetWriter already provides per-frame
     /// control.
+    /// [timelapseSpeed] (>= 1.0, F3.2) records a timelapse: playback runs
+    /// that many times faster than wall time. Timelapse recordings are
+    /// video-only — [audioEnabled] is ignored (sped-up audio is noise).
+    /// Null records in real time.
     let startRecordingChannel = FlutterBasicMessageChannel(name: "dev.flutter.pigeon.duet_media_platform_interface.DuetMediaHostApi.startRecording\(channelSuffix)", binaryMessenger: binaryMessenger, codec: codec)
     if let api = api {
       startRecordingChannel.setMessageHandler { message, reply in
@@ -1295,7 +1303,8 @@ class DuetMediaHostApiSetup {
         let audioEnabledArg: Bool? = nilOrValue(args[3])
         let videoCodecArg: String? = nilOrValue(args[4])
         let engineArg: String? = nilOrValue(args[5])
-        api.startRecording(outputDirectory: outputDirectoryArg, videoBitrate: videoBitrateArg, maxDurationMs: maxDurationMsArg, audioEnabled: audioEnabledArg, videoCodec: videoCodecArg, engine: engineArg) { result in
+        let timelapseSpeedArg: Double? = nilOrValue(args[6])
+        api.startRecording(outputDirectory: outputDirectoryArg, videoBitrate: videoBitrateArg, maxDurationMs: maxDurationMsArg, audioEnabled: audioEnabledArg, videoCodec: videoCodecArg, engine: engineArg, timelapseSpeed: timelapseSpeedArg) { result in
           switch result {
           case .success:
             reply(wrapResult(nil))

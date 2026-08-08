@@ -1112,8 +1112,12 @@ interface DuetMediaHostApi {
    * gapless pause (single-camera only; dual falls back with an info
    * event). iOS ignores it — AVAssetWriter already provides per-frame
    * control.
+   * [timelapseSpeed] (>= 1.0, F3.2) records a timelapse: playback runs
+   * that many times faster than wall time. Timelapse recordings are
+   * video-only — [audioEnabled] is ignored (sped-up audio is noise).
+   * Null records in real time.
    */
-  fun startRecording(outputDirectory: String?, videoBitrate: Long?, maxDurationMs: Long?, audioEnabled: Boolean?, videoCodec: String?, engine: String?, callback: (Result<Unit>) -> Unit)
+  fun startRecording(outputDirectory: String?, videoBitrate: Long?, maxDurationMs: Long?, audioEnabled: Boolean?, videoCodec: String?, engine: String?, timelapseSpeed: Double?, callback: (Result<Unit>) -> Unit)
   fun pauseRecording(callback: (Result<Unit>) -> Unit)
   fun resumeRecording(callback: (Result<Unit>) -> Unit)
   fun stopRecording(callback: (Result<Unit>) -> Unit)
@@ -1329,7 +1333,8 @@ interface DuetMediaHostApi {
             val audioEnabledArg = args[3] as Boolean?
             val videoCodecArg = args[4] as String?
             val engineArg = args[5] as String?
-            api.startRecording(outputDirectoryArg, videoBitrateArg, maxDurationMsArg, audioEnabledArg, videoCodecArg, engineArg) { result: Result<Unit> ->
+            val timelapseSpeedArg = args[6] as Double?
+            api.startRecording(outputDirectoryArg, videoBitrateArg, maxDurationMsArg, audioEnabledArg, videoCodecArg, engineArg, timelapseSpeedArg) { result: Result<Unit> ->
               val error = result.exceptionOrNull()
               if (error != null) {
                 reply.reply(wrapError(error))

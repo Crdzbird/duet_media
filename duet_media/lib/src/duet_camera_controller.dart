@@ -316,6 +316,7 @@ class DuetCameraController extends ValueNotifier<DuetCameraValue> {
     bool audioEnabled = true,
     DuetVideoCodec codec = DuetVideoCodec.h264,
     DuetRecordingEngine engine = DuetRecordingEngine.mediaRecorder,
+    double? timelapseSpeed,
   }) =>
       media.startRecording(
         outputDirectory: outputDirectory,
@@ -324,6 +325,7 @@ class DuetCameraController extends ValueNotifier<DuetCameraValue> {
         audioEnabled: audioEnabled,
         codec: codec,
         engine: engine,
+        timelapseSpeed: timelapseSpeed,
       );
 
   /// Pauses the active recording.

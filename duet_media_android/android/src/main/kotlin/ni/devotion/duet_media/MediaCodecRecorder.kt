@@ -39,6 +39,8 @@ internal class MediaCodecRecorder(
     bitrate: Int,
     videoCodec: String?,
     orientationHintDegrees: Int,
+    /** Timelapse factor (F3.2, > 1.0): output pts run this much faster. */
+    private val timelapseSpeed: Double? = null,
 ) : RecordingEngine {
 
     private val mime = if (videoCodec == "hevc") {
@@ -67,6 +69,7 @@ internal class MediaCodecRecorder(
     private var muxerStarted = false
     private var framesWritten = 0L
     private var lastWrittenPtsUs = -1L
+    private var firstPtsUs = -1L
 
     init {
         val format = MediaFormat.createVideoFormat(mime, width, height).apply {
@@ -192,8 +195,17 @@ internal class MediaCodecRecorder(
                         // Gapless pause: shift by the accumulated pause and
                         // keep the stream strictly monotonic (a frame that
                         // straddled the resume boundary could otherwise
-                        // step backwards).
-                        val pts = (info.presentationTimeUs - pausedUsTotal)
+                        // step backwards). Timelapse (F3.2) then compresses
+                        // the stream around the first written frame:
+                        // pts' = first + (pts - first) / speed.
+                        var adjusted = info.presentationTimeUs - pausedUsTotal
+                        val speed = timelapseSpeed
+                        if (speed != null && speed > 1.0) {
+                            if (firstPtsUs < 0) firstPtsUs = adjusted
+                            adjusted = firstPtsUs +
+                                ((adjusted - firstPtsUs) / speed).toLong()
+                        }
+                        val pts = adjusted
                             .coerceAtLeast(lastWrittenPtsUs + 1)
                         info.presentationTimeUs = pts
                         muxer.writeSampleData(trackIndex, buffer, info)

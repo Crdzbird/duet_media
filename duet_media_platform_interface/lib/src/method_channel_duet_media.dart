@@ -388,6 +388,7 @@ class MethodChannelDuetMedia extends DuetMediaPlatform {
     bool audioEnabled = true,
     DuetVideoCodec codec = DuetVideoCodec.h264,
     DuetRecordingEngine engine = DuetRecordingEngine.mediaRecorder,
+    double? timelapseSpeed,
   }) =>
       _runCommand(
         () => _hostApi.startRecording(
@@ -397,6 +398,7 @@ class MethodChannelDuetMedia extends DuetMediaPlatform {
           audioEnabled,
           codec.name,
           engine.name,
+          timelapseSpeed,
         ),
         onSuccess: const DuetRecording(),
       );

@@ -128,9 +128,10 @@ control-refresh machinery and capability plumbing:
   encoder surface). Big; depends on P3.4 (Android) and the iOS hardware
   batch. Stage: layout API → Android GL compositor → iOS Metal
   compositor. | XL, staged
-- **F3.2 Timelapse & high-fps** — timelapse = frame-interval capture into
-  the writer (needs P3.4); high-fps = 60/120 capture where hardware
-  allows (needs F1.5). | M–L
+- **F3.2 ✅ timelapse (high-fps still open) Timelapse & high-fps** —
+  `startRecording(timelapseSpeed: 8)`: MediaRecorder captureRate /
+  MediaCodec+iOS pts scaling; device-verified ~7 s wall → 0.86-0.88 s
+  clips on both Android engines. High-fps 60/120 capture remains. | M–L
 - **F3.3 ✅ HEVC + bitrate/codec config** — `startRecording(codec: hevc)`
   (Android MediaRecorder HEVC on API 24+ with H.264 fallback below; iOS
   writer codec flag). Bitrate was already exposed. | S–M

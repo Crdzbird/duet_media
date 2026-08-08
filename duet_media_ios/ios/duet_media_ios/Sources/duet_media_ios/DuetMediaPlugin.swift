@@ -258,6 +258,7 @@ public class DuetMediaPlugin: NSObject, FlutterPlugin, DuetMediaHostApi {
         audioEnabled: Bool?,
         videoCodec: String?,
         engine: String?,
+        timelapseSpeed: Double?,
         completion: @escaping (Result<Void, Error>) -> Void
     ) {
         // engine is Android's P3.4 knob; AVAssetWriter already provides
@@ -272,7 +273,8 @@ public class DuetMediaPlugin: NSObject, FlutterPlugin, DuetMediaHostApi {
                     videoBitrate: videoBitrate,
                     maxDurationMs: maxDurationMs,
                     audioEnabled: false,
-                    videoCodec: videoCodec
+                    videoCodec: videoCodec,
+                    timelapseSpeed: timelapseSpeed
                 )
             }
             return
@@ -295,7 +297,8 @@ public class DuetMediaPlugin: NSObject, FlutterPlugin, DuetMediaHostApi {
                     videoBitrate: videoBitrate,
                     maxDurationMs: maxDurationMs,
                     audioEnabled: audioEnabled,
-                    videoCodec: videoCodec
+                    videoCodec: videoCodec,
+                    timelapseSpeed: timelapseSpeed
                 )
             }
         }

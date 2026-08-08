@@ -417,7 +417,7 @@ protocol CameraSessionProtocol: AnyObject {
     /// audio because the single microphone routes only to the back file.
     func startRecording(
         outputDirectory: String?, videoBitrate: Int64?, maxDurationMs: Int64?,
-        audioEnabled: Bool?, videoCodec: String?
+        audioEnabled: Bool?, videoCodec: String?, timelapseSpeed: Double?
     )
 
     /// Pauses the current recording.

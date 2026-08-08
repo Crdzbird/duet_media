@@ -442,6 +442,7 @@ class DualCameraSession(
         audioEnabled: Boolean?,
         videoCodec: String?,
         engine: String?,
+        timelapseSpeed: Double?,
     ) {
         runOnPrimaryThread {
             if (engine == "mediaCodec") {
@@ -457,7 +458,7 @@ class DualCameraSession(
             }
             startRecordingOnPrimaryThread(
                 outputDirectory, videoBitrate, maxDurationMs, audioEnabled,
-                videoCodec,
+                videoCodec, timelapseSpeed,
             )
         }
     }
@@ -468,7 +469,11 @@ class DualCameraSession(
         maxDurationMs: Long?,
         audioEnabled: Boolean?,
         videoCodec: String? = null,
+        timelapseSpeed: Double? = null,
     ) {
+        // Timelapse (F3.2) is video-only by nature; the capture-rate path
+        // requires no audio source.
+        val speed = timelapseSpeed?.takeIf { it > 1.0 }
         val primaryDev = primaryDevice ?: run {
             sessionManager.sendError("no_camera", "Primary camera not opened", primaryCameraId)
             return
@@ -506,11 +511,13 @@ class DualCameraSession(
         try {
             primaryRecorder = prepareValidatedRecorder(
                 primaryDev, primaryFile, videoBitrate, isPrimary = true,
-                recordAudio = recordAudio, videoCodec = videoCodec,
+                recordAudio = recordAudio && speed == null,
+                videoCodec = videoCodec, timelapseSpeed = speed,
             )
             secondaryRecorder = prepareValidatedRecorder(
                 secondaryDev, secondaryFile, videoBitrate, isPrimary = false,
-                recordAudio = recordAudio, videoCodec = videoCodec,
+                recordAudio = recordAudio && speed == null,
+                videoCodec = videoCodec, timelapseSpeed = speed,
             )
 
             createRecordingSession(primaryDev, primaryRecorder!!.surface, true)
@@ -554,6 +561,7 @@ class DualCameraSession(
         isPrimary: Boolean,
         recordAudio: Boolean,
         videoCodec: String? = null,
+        timelapseSpeed: Double? = null,
     ): MediaRecorder {
         val cameraId = if (isPrimary) primaryCameraId else secondaryCameraId
         while (true) {
@@ -562,7 +570,7 @@ class DualCameraSession(
             val recorder =
                 createMediaRecorder(
                     outputFile, resolution, videoBitrate, cameraId,
-                    recordAudio, videoCodec,
+                    recordAudio, videoCodec, timelapseSpeed,
                 )
             validateSessionConfiguration(device, isPrimary, recorder.surface)
             val settled =
@@ -2387,6 +2395,7 @@ class DualCameraSession(
         cameraId: String,
         recordAudio: Boolean,
         videoCodec: String? = null,
+        timelapseSpeed: Double? = null,
     ): MediaRecorder {
         val recorder = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
             MediaRecorder(context)
@@ -2407,6 +2416,8 @@ class DualCameraSession(
                         ?: DEFAULT_VIDEO_BITRATE,
                 )
                 setVideoFrameRate(30)
+                // Timelapse (F3.2): capture at 30/speed fps, play at 30.
+                timelapseSpeed?.let { setCaptureRate(30.0 / it) }
                 setVideoSize(resolution.width, resolution.height)
                 setVideoEncoder(videoEncoderFor(videoCodec))
                 if (recordAudio) {

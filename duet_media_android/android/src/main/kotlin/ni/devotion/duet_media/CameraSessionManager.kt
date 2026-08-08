@@ -211,10 +211,11 @@ class CameraSessionManager(
         audioEnabled: Boolean?,
         videoCodec: String?,
         engine: String?,
+        timelapseSpeed: Double?,
     ) {
         activeSession?.startRecording(
             outputDirectory, videoBitrate, maxDurationMs, audioEnabled,
-            videoCodec, engine,
+            videoCodec, engine, timelapseSpeed,
         )
     }
 
@@ -474,6 +475,15 @@ class CameraSessionManager(
         val retriever = android.media.MediaMetadataRetriever()
         try {
             retriever.setDataSource(videoPath)
+            // Diagnostic only: the finalized clip's duration, invaluable
+            // for validating timelapse compression from logcat.
+            retriever.extractMetadata(
+                android.media.MediaMetadataRetriever.METADATA_KEY_DURATION,
+            )?.let {
+                android.util.Log.i(
+                    "DuetMedia", "finalized $videoPath durationMs=$it",
+                )
+            }
             val frame = retriever.getFrameAtTime(0)
             if (frame == null) {
                 null

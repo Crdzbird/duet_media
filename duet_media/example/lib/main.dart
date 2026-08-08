@@ -210,6 +210,33 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
           await sub.cancel();
         }
       }
+      // Timelapse (F3.2): 8 s of wall time at 8x per engine — a valid
+      // clip should finalize at ~1 s (durationMs appears in logcat via
+      // the thumbnail step's diagnostic).
+      for (final engine in DuetRecordingEngine.values) {
+        final ready = Completer<VideoFileReady>();
+        final sub = _media.captureEventStream.listen((e) {
+          if (e is VideoFileReady && !ready.isCompleted) ready.complete(e);
+        });
+        try {
+          await _media.startRecording(
+            videoBitrate: 4000000,
+            engine: engine,
+            timelapseSpeed: 8,
+          );
+          await Future<void>.delayed(const Duration(seconds: 8));
+          await _media.stopRecording();
+          final event =
+              await ready.future.timeout(const Duration(seconds: 10));
+          final bytes = File(event.filePath).lengthSync();
+          b.writeln('rec_timelapse8x_${engine.name} bytes=$bytes '
+              'thumb=${event.thumbnailPath != null}');
+        } on Exception catch (e) {
+          b.writeln('rec_timelapse8x_${engine.name} ERROR: $e');
+        } finally {
+          await sub.cancel();
+        }
+      }
       if (front != null) {
         b
           ..writeln('switch_to_front_ms='

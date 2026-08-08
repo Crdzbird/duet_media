@@ -115,6 +115,10 @@ class DuetMedia {
   /// [videoBitrate] is bits/second (null = platform default). When
   /// [maxDuration] is set, recording stops automatically after that long.
   /// Pass [audioEnabled] false to record video-only.
+  /// [timelapseSpeed] (>= 1.0) records a timelapse: playback runs that
+  /// many times faster than wall time (8.0 turns 8 minutes of capture
+  /// into a 1-minute clip). Timelapse recordings are video-only —
+  /// [audioEnabled] is ignored. Null records in real time.
   Future<void> startRecording({
     String? outputDirectory,
     int? videoBitrate,
@@ -122,6 +126,7 @@ class DuetMedia {
     bool audioEnabled = true,
     DuetVideoCodec codec = DuetVideoCodec.h264,
     DuetRecordingEngine engine = DuetRecordingEngine.mediaRecorder,
+    double? timelapseSpeed,
   }) =>
       _platform.startRecording(
         outputDirectory: outputDirectory,
@@ -130,6 +135,7 @@ class DuetMedia {
         audioEnabled: audioEnabled,
         codec: codec,
         engine: engine,
+        timelapseSpeed: timelapseSpeed,
       );
 
   /// Pauses the current recording.

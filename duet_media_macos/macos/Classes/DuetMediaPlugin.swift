@@ -213,6 +213,7 @@ public class DuetMediaPlugin: NSObject, FlutterPlugin, DuetMediaHostApi {
         audioEnabled: Bool?,
         videoCodec: String?,
         engine: String?,
+        timelapseSpeed: Double?,
         completion: @escaping (Result<Void, Error>) -> Void
     ) {
         // Video-only recording ([audioEnabled] false) never touches the
