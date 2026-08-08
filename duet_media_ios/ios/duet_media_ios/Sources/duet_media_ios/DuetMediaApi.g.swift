@@ -1088,7 +1088,13 @@ protocol DuetMediaHostApi {
   /// [videoCodec] is 'h264' (default) or 'hevc' (F3.3 — roughly half the
   /// file size at equal quality; Android falls back to H.264 below
   /// API 24).
-  func startRecording(outputDirectory: String?, videoBitrate: Int64?, maxDurationMs: Int64?, audioEnabled: Bool?, videoCodec: String?, completion: @escaping (Result<Void, Error>) -> Void)
+  /// [engine] selects the Android recording backend (P3.4 spike):
+  /// null/'mediaRecorder' is the production default; 'mediaCodec' opts
+  /// into the experimental video-only MediaCodec+MediaMuxer engine with
+  /// gapless pause (single-camera only; dual falls back with an info
+  /// event). iOS ignores it — AVAssetWriter already provides per-frame
+  /// control.
+  func startRecording(outputDirectory: String?, videoBitrate: Int64?, maxDurationMs: Int64?, audioEnabled: Bool?, videoCodec: String?, engine: String?, completion: @escaping (Result<Void, Error>) -> Void)
   func pauseRecording(completion: @escaping (Result<Void, Error>) -> Void)
   func resumeRecording(completion: @escaping (Result<Void, Error>) -> Void)
   func stopRecording(completion: @escaping (Result<Void, Error>) -> Void)
@@ -1273,6 +1279,12 @@ class DuetMediaHostApiSetup {
     /// [videoCodec] is 'h264' (default) or 'hevc' (F3.3 — roughly half the
     /// file size at equal quality; Android falls back to H.264 below
     /// API 24).
+    /// [engine] selects the Android recording backend (P3.4 spike):
+    /// null/'mediaRecorder' is the production default; 'mediaCodec' opts
+    /// into the experimental video-only MediaCodec+MediaMuxer engine with
+    /// gapless pause (single-camera only; dual falls back with an info
+    /// event). iOS ignores it — AVAssetWriter already provides per-frame
+    /// control.
     let startRecordingChannel = FlutterBasicMessageChannel(name: "dev.flutter.pigeon.duet_media_platform_interface.DuetMediaHostApi.startRecording\(channelSuffix)", binaryMessenger: binaryMessenger, codec: codec)
     if let api = api {
       startRecordingChannel.setMessageHandler { message, reply in
@@ -1282,7 +1294,8 @@ class DuetMediaHostApiSetup {
         let maxDurationMsArg: Int64? = nilOrValue(args[2])
         let audioEnabledArg: Bool? = nilOrValue(args[3])
         let videoCodecArg: String? = nilOrValue(args[4])
-        api.startRecording(outputDirectory: outputDirectoryArg, videoBitrate: videoBitrateArg, maxDurationMs: maxDurationMsArg, audioEnabled: audioEnabledArg, videoCodec: videoCodecArg) { result in
+        let engineArg: String? = nilOrValue(args[5])
+        api.startRecording(outputDirectory: outputDirectoryArg, videoBitrate: videoBitrateArg, maxDurationMs: maxDurationMsArg, audioEnabled: audioEnabledArg, videoCodec: videoCodecArg, engine: engineArg) { result in
           switch result {
           case .success:
             reply(wrapResult(nil))

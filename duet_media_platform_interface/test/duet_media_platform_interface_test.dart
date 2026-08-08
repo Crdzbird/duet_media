@@ -50,6 +50,7 @@ class DuetMediaMock extends DuetMediaPlatform {
     Duration? maxDuration,
     bool audioEnabled = true,
     DuetVideoCodec codec = DuetVideoCodec.h264,
+    DuetRecordingEngine engine = DuetRecordingEngine.mediaRecorder,
   }) async {}
 
   @override

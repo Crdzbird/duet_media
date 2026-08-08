@@ -85,12 +85,19 @@ sealed interface CameraSession {
      * slot themselves — only one recording (manual OR detection) exists at a
      * time, so the slot is never contended.
      */
+    /**
+     * [engine] selects the recording backend (P3.4 spike): null /
+     * "mediaRecorder" is the production default; "mediaCodec" opts into
+     * the experimental video-only MediaCodec+MediaMuxer engine
+     * (single-camera sessions only — dual falls back with a notice).
+     */
     fun startRecording(
         outputDirectory: String?,
         videoBitrate: Long?,
         maxDurationMs: Long?,
         audioEnabled: Boolean?,
         videoCodec: String? = null,
+        engine: String? = null,
     )
     fun pauseRecording()
     fun resumeRecording()

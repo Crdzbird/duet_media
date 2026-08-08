@@ -387,6 +387,7 @@ class MethodChannelDuetMedia extends DuetMediaPlatform {
     Duration? maxDuration,
     bool audioEnabled = true,
     DuetVideoCodec codec = DuetVideoCodec.h264,
+    DuetRecordingEngine engine = DuetRecordingEngine.mediaRecorder,
   }) =>
       _runCommand(
         () => _hostApi.startRecording(
@@ -395,6 +396,7 @@ class MethodChannelDuetMedia extends DuetMediaPlatform {
           maxDuration?.inMilliseconds,
           audioEnabled,
           codec.name,
+          engine.name,
         ),
         onSuccess: const DuetRecording(),
       );

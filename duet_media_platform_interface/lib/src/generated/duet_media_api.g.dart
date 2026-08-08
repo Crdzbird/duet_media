@@ -1275,7 +1275,13 @@ class DuetMediaHostApi {
   /// [videoCodec] is 'h264' (default) or 'hevc' (F3.3 — roughly half the
   /// file size at equal quality; Android falls back to H.264 below
   /// API 24).
-  Future<void> startRecording(String? outputDirectory, int? videoBitrate, int? maxDurationMs, bool? audioEnabled, String? videoCodec) async {
+  /// [engine] selects the Android recording backend (P3.4 spike):
+  /// null/'mediaRecorder' is the production default; 'mediaCodec' opts
+  /// into the experimental video-only MediaCodec+MediaMuxer engine with
+  /// gapless pause (single-camera only; dual falls back with an info
+  /// event). iOS ignores it — AVAssetWriter already provides per-frame
+  /// control.
+  Future<void> startRecording(String? outputDirectory, int? videoBitrate, int? maxDurationMs, bool? audioEnabled, String? videoCodec, String? engine) async {
     final String pigeonVar_channelName = 'dev.flutter.pigeon.duet_media_platform_interface.DuetMediaHostApi.startRecording$pigeonVar_messageChannelSuffix';
     final BasicMessageChannel<Object?> pigeonVar_channel = BasicMessageChannel<Object?>(
       pigeonVar_channelName,
@@ -1283,7 +1289,7 @@ class DuetMediaHostApi {
       binaryMessenger: pigeonVar_binaryMessenger,
     );
     final List<Object?>? pigeonVar_replyList =
-        await pigeonVar_channel.send(<Object?>[outputDirectory, videoBitrate, maxDurationMs, audioEnabled, videoCodec]) as List<Object?>?;
+        await pigeonVar_channel.send(<Object?>[outputDirectory, videoBitrate, maxDurationMs, audioEnabled, videoCodec, engine]) as List<Object?>?;
     if (pigeonVar_replyList == null) {
       throw _createConnectionError(pigeonVar_channelName);
     } else if (pigeonVar_replyList.length > 1) {

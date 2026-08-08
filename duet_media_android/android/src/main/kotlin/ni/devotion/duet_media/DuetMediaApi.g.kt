@@ -1106,8 +1106,14 @@ interface DuetMediaHostApi {
    * [videoCodec] is 'h264' (default) or 'hevc' (F3.3 — roughly half the
    * file size at equal quality; Android falls back to H.264 below
    * API 24).
+   * [engine] selects the Android recording backend (P3.4 spike):
+   * null/'mediaRecorder' is the production default; 'mediaCodec' opts
+   * into the experimental video-only MediaCodec+MediaMuxer engine with
+   * gapless pause (single-camera only; dual falls back with an info
+   * event). iOS ignores it — AVAssetWriter already provides per-frame
+   * control.
    */
-  fun startRecording(outputDirectory: String?, videoBitrate: Long?, maxDurationMs: Long?, audioEnabled: Boolean?, videoCodec: String?, callback: (Result<Unit>) -> Unit)
+  fun startRecording(outputDirectory: String?, videoBitrate: Long?, maxDurationMs: Long?, audioEnabled: Boolean?, videoCodec: String?, engine: String?, callback: (Result<Unit>) -> Unit)
   fun pauseRecording(callback: (Result<Unit>) -> Unit)
   fun resumeRecording(callback: (Result<Unit>) -> Unit)
   fun stopRecording(callback: (Result<Unit>) -> Unit)
@@ -1322,7 +1328,8 @@ interface DuetMediaHostApi {
             val maxDurationMsArg = args[2] as Long?
             val audioEnabledArg = args[3] as Boolean?
             val videoCodecArg = args[4] as String?
-            api.startRecording(outputDirectoryArg, videoBitrateArg, maxDurationMsArg, audioEnabledArg, videoCodecArg) { result: Result<Unit> ->
+            val engineArg = args[5] as String?
+            api.startRecording(outputDirectoryArg, videoBitrateArg, maxDurationMsArg, audioEnabledArg, videoCodecArg, engineArg) { result: Result<Unit> ->
               val error = result.exceptionOrNull()
               if (error != null) {
                 reply.reply(wrapError(error))

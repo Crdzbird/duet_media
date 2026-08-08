@@ -441,8 +441,20 @@ class DualCameraSession(
         maxDurationMs: Long?,
         audioEnabled: Boolean?,
         videoCodec: String?,
+        engine: String?,
     ) {
         runOnPrimaryThread {
+            if (engine == "mediaCodec") {
+                // The spike engine is single-camera only; record anyway on
+                // the production engine rather than failing the command.
+                sessionManager.sendCaptureEvent(
+                    ApiCaptureEvent(
+                        type = "info",
+                        message = "mediaCodec engine is single-camera-only " +
+                            "(spike): dual recording uses MediaRecorder",
+                    ),
+                )
+            }
             startRecordingOnPrimaryThread(
                 outputDirectory, videoBitrate, maxDurationMs, audioEnabled,
                 videoCodec,
