@@ -309,6 +309,7 @@ class DuetMediaPlugin : FlutterPlugin, DuetMediaHostApi {
     override fun takePicture(
         cameraId: String?,
         jpegQuality: Long?,
+        flashMode: String?,
         callback: (Result<String>) -> Unit,
     ) {
         val manager = sessionManager
@@ -324,7 +325,7 @@ class DuetMediaPlugin : FlutterPlugin, DuetMediaHostApi {
         // (resolved from the camera callback thread), so nothing blocks and the
         // preview/recording is not interrupted.
         executor.execute {
-            manager.takePicture(cameraId, jpegQuality) { result ->
+            manager.takePicture(cameraId, jpegQuality, flashMode) { result ->
                 mainHandler.post { callback(result) }
             }
         }
@@ -396,6 +397,16 @@ class DuetMediaPlugin : FlutterPlugin, DuetMediaHostApi {
     ) {
         dispatchWithResult(callback) { manager, onResult ->
             manager.setZoom(zoom, cameraId, onResult)
+        }
+    }
+
+    override fun setExposureOffset(
+        offset: Double,
+        cameraId: String?,
+        callback: (Result<Unit>) -> Unit,
+    ) {
+        dispatchWithResult(callback) { manager, onResult ->
+            manager.setExposureOffset(offset, cameraId, onResult)
         }
     }
 

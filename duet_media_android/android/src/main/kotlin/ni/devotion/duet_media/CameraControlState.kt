@@ -19,6 +19,34 @@ import android.os.Build
  * every session rebuild and the individual controls always compose (changing
  * the zoom never drops the torch, etc.).
  */
+/**
+ * Applies a one-shot photo flash (F1.4) to a still-capture [builder]:
+ * 'auto' -> CONTROL_AE_MODE_ON_AUTO_FLASH, 'always' ->
+ * CONTROL_AE_MODE_ON_ALWAYS_FLASH; anything else leaves the request as
+ * [CameraControlState.applyTo] configured it (flash off / torch state).
+ * Best-effort single-request flash — no AE precapture sequence is run, so
+ * exposure convergence matches what the HAL does for a plain flash still.
+ * No-op on cameras without a flash unit, and while the torch is on the
+ * torch wins (the still is lit continuously anyway).
+ */
+internal fun applyOneShotFlash(
+    builder: CaptureRequest.Builder,
+    flashMode: String?,
+    controls: CameraControlState,
+) {
+    if (!controls.hasFlashUnit || controls.torchEnabled) return
+    when (flashMode) {
+        "auto" -> builder.set(
+            CaptureRequest.CONTROL_AE_MODE,
+            CaptureRequest.CONTROL_AE_MODE_ON_AUTO_FLASH,
+        )
+        "always" -> builder.set(
+            CaptureRequest.CONTROL_AE_MODE,
+            CaptureRequest.CONTROL_AE_MODE_ON_ALWAYS_FLASH,
+        )
+    }
+}
+
 internal class CameraControlState(
     private val characteristics: CameraCharacteristics,
 ) {
@@ -42,6 +70,9 @@ internal class CameraControlState(
     /** Exposure metering regions; null = default metering (the reset state). */
     var aeRegions: Array<MeteringRectangle>? = null
 
+    /** AE compensation in device-specific steps, clamped by [setExposureOffset]. */
+    private var aeCompensationSteps: Int = 0
+
     /**
      * Clamps [zoom] to the camera's supported range and stores it. On API
      * 30+ the range is CONTROL_ZOOM_RATIO_RANGE; below that (or when the
@@ -63,6 +94,27 @@ internal class CameraControlState(
             requested.coerceIn(1f, maxDigital.coerceAtLeast(1f))
         }
         return zoomRatio
+    }
+
+    /**
+     * Clamps [offsetEv] (EV stops) to CONTROL_AE_COMPENSATION_RANGE,
+     * quantized to CONTROL_AE_COMPENSATION_STEP, and stores it. Returns
+     * the EV actually applied (0.0 when the camera has no compensation).
+     */
+    fun setExposureOffset(offsetEv: Double): Double {
+        val range = characteristics
+            .get(CameraCharacteristics.CONTROL_AE_COMPENSATION_RANGE)
+        val step = characteristics
+            .get(CameraCharacteristics.CONTROL_AE_COMPENSATION_STEP)
+        val stepEv = step?.toDouble() ?: 0.0
+        if (range == null || stepEv <= 0.0) {
+            aeCompensationSteps = 0
+            return 0.0
+        }
+        val steps = Math.round(offsetEv / stepEv).toInt()
+            .coerceIn(range.lower, range.upper)
+        aeCompensationSteps = steps
+        return steps * stepEv
     }
 
     /**
@@ -121,6 +173,12 @@ internal class CameraControlState(
         if (maxAe > 0) {
             builder.set(CaptureRequest.CONTROL_AE_REGIONS, aeRegions ?: NO_REGIONS)
         }
+
+        // Exposure compensation (F1.1); 0 is the neutral default.
+        builder.set(
+            CaptureRequest.CONTROL_AE_EXPOSURE_COMPENSATION,
+            aeCompensationSteps,
+        )
     }
 
     /**

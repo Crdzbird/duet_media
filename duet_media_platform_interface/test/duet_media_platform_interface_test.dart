@@ -64,7 +64,11 @@ class DuetMediaMock extends DuetMediaPlatform {
   Future<void> stopRecording() async {}
 
   @override
-  Future<String> takePicture({String? cameraId, int? jpegQuality}) async =>
+  Future<String> takePicture({
+    String? cameraId,
+    int? jpegQuality,
+    DuetFlashMode flash = DuetFlashMode.off,
+  }) async =>
       '/mock/photo.jpg';
 
   @override

@@ -15,6 +15,7 @@ export 'package:duet_media_platform_interface/duet_media_platform_interface.dart
         DuetDetectionActions,
         DuetDetectionBox,
         DuetDetectionCamera,
+        DuetFlashMode,
         DuetDeviceCapabilities,
         DuetError,
         DuetErrorCode,

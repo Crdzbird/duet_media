@@ -137,6 +137,7 @@ final class CameraSessionCoordinator {
     func takePicture(
         cameraId: String?,
         jpegQuality: Int64?,
+        flashMode: String?,
         completion: @escaping (Result<String, Error>) -> Void
     ) {
         guard let session = activeSession else {
@@ -144,7 +145,10 @@ final class CameraSessionCoordinator {
             return
         }
         session.takePicture(
-            cameraId: cameraId, jpegQuality: jpegQuality, completion: completion
+            cameraId: cameraId,
+            jpegQuality: jpegQuality,
+            flashMode: flashMode,
+            completion: completion
         )
     }
 
@@ -173,6 +177,19 @@ final class CameraSessionCoordinator {
         }
         session.setZoom(
             zoom: zoom, cameraId: cameraId, completion: completion
+        )
+    }
+
+    func setExposureOffset(
+        offset: Double, cameraId: String?,
+        completion: @escaping (Result<Void, Error>) -> Void
+    ) {
+        guard let session = activeSession else {
+            completion(.failure(Self.noActiveSessionError()))
+            return
+        }
+        session.setExposureOffset(
+            offset: offset, cameraId: cameraId, completion: completion
         )
     }
 

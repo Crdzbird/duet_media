@@ -428,6 +428,7 @@ final class DualCameraSession: NSObject, CameraSessionProtocol {
     func takePicture(
         cameraId: String?,
         jpegQuality: Int64?,
+        flashMode: String?,
         completion: @escaping (Result<String, Error>) -> Void
     ) {
         let targetId = cameraId ?? backCameraId
@@ -439,6 +440,7 @@ final class DualCameraSession: NSObject, CameraSessionProtocol {
         let settings = detectionPhotoSettings(
             for: photoOutput, jpegQuality: jpegQuality
         )
+        applyFlashMode(flashMode, to: settings, output: photoOutput)
         capturePhoto(
             with: settings,
             from: photoOutput,
@@ -753,6 +755,17 @@ final class DualCameraSession: NSObject, CameraSessionProtocol {
         sessionQueue.async {
             completion(self.controlDeviceOnSessionQueue(cameraId).flatMap { device in
                 applyZoom(zoom, to: device)
+            })
+        }
+    }
+
+    func setExposureOffset(
+        offset: Double, cameraId: String?,
+        completion: @escaping (Result<Void, Error>) -> Void
+    ) {
+        sessionQueue.async {
+            completion(self.controlDeviceOnSessionQueue(cameraId).flatMap { device in
+                applyExposureOffset(offset, to: device)
             })
         }
     }

@@ -183,6 +183,45 @@ func applyZoom(
     }
 }
 
+/// Sets [device]'s exposure-compensation bias (EV stops), clamped to
+/// [minExposureTargetBias, maxExposureTargetBias] (F1.1). iOS bias is
+/// continuous — no step quantization.
+func applyExposureOffset(
+    _ offset: Double, to device: AVCaptureDevice
+) -> Result<Void, Error> {
+    let bias = max(
+        device.minExposureTargetBias,
+        min(Float(offset), device.maxExposureTargetBias)
+    )
+    do {
+        try device.lockForConfiguration()
+        device.setExposureTargetBias(bias, completionHandler: nil)
+        device.unlockForConfiguration()
+        return .success(())
+    } catch {
+        return .failure(error)
+    }
+}
+
+/// Maps the host-API one-shot flash mode onto [settings] for [output]
+/// (F1.4): 'auto'/'always' request flash when the output supports it;
+/// anything else (or an unsupported mode) keeps flash off.
+func applyFlashMode(
+    _ flashMode: String?,
+    to settings: AVCapturePhotoSettings,
+    output: AVCapturePhotoOutput
+) {
+    let requested: AVCaptureDevice.FlashMode
+    switch flashMode {
+    case "auto": requested = .auto
+    case "always": requested = .on
+    default: return
+    }
+    if output.supportedFlashModes.contains(requested) {
+        settings.flashMode = requested
+    }
+}
+
 /// Sets (or, with a nil [point], resets) [device]'s focus point of interest.
 /// [point] must already be in AVFoundation's landscape sensor space — see
 /// `sensorPointOfInterest`. The point is set before the mode change because
@@ -307,9 +346,12 @@ protocol CameraSessionProtocol: AnyObject {
     /// Captures a still photo from the specified camera. [jpegQuality]
     /// (1–100) requests an explicit JPEG quality; nil keeps the
     /// platform-default settings.
+    /// [flashMode] ('off'/'auto'/'always', nil = off) requests one-shot
+    /// flash for this still only, independent of the torch.
     func takePicture(
         cameraId: String?,
         jpegQuality: Int64?,
+        flashMode: String?,
         completion: @escaping (Result<String, Error>) -> Void
     )
 
@@ -370,6 +412,14 @@ protocol CameraSessionProtocol: AnyObject {
 
     /// Sets the auto-exposure metering point (same coordinate contract as
     /// `setFocusPoint`); nil coordinates reset to continuous auto-exposure.
+    /// Sets the exposure-compensation offset in EV stops (clamped to the
+    /// device's bias range); 0.0 resets.
+    func setExposureOffset(
+        offset: Double,
+        cameraId: String?,
+        completion: @escaping (Result<Void, Error>) -> Void
+    )
+
     func setExposurePoint(
         x: Double?, y: Double?, cameraId: String?,
         completion: @escaping (Result<Void, Error>) -> Void

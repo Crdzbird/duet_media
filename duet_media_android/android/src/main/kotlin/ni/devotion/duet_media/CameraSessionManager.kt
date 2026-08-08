@@ -233,6 +233,7 @@ class CameraSessionManager(
     fun takePicture(
         cameraId: String?,
         jpegQuality: Long?,
+        flashMode: String?,
         onResult: (Result<String>) -> Unit,
     ) {
         val session = activeSession
@@ -240,7 +241,7 @@ class CameraSessionManager(
             onResult(Result.failure(IllegalStateException("No active session")))
             return
         }
-        session.takePicture(cameraId, jpegQuality, onResult)
+        session.takePicture(cameraId, jpegQuality, flashMode, onResult)
     }
 
     fun startAutoCapture(config: ApiAutoCaptureConfig) {
@@ -310,6 +311,14 @@ class CameraSessionManager(
 
     fun setTorch(enabled: Boolean, cameraId: String?, onResult: (Result<Unit>) -> Unit) {
         withSession(onResult) { it.setTorch(enabled, cameraId, onResult) }
+    }
+
+    fun setExposureOffset(
+        offset: Double,
+        cameraId: String?,
+        onResult: (Result<Unit>) -> Unit,
+    ) {
+        withSession(onResult) { it.setExposureOffset(offset, cameraId, onResult) }
     }
 
     fun setZoom(zoom: Double, cameraId: String?, onResult: (Result<Unit>) -> Unit) {

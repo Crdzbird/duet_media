@@ -293,8 +293,10 @@ public class DuetMediaPlugin: NSObject, FlutterPlugin, DuetMediaHostApi {
     func takePicture(
         cameraId: String?,
         jpegQuality: Int64?,
+        flashMode: String?,
         completion: @escaping (Result<String, Error>) -> Void
     ) {
+        // flashMode is dropped: Mac cameras have no flash unit.
         guard let coordinator = coordinator else {
             completion(.failure(pigeonNotInitialized()))
             return
@@ -325,6 +327,19 @@ public class DuetMediaPlugin: NSObject, FlutterPlugin, DuetMediaHostApi {
                 enabled: enabled, cameraId: cameraId, completion: done
             )
         }
+    }
+
+    func setExposureOffset(
+        offset: Double,
+        cameraId: String?,
+        completion: @escaping (Result<Void, Error>) -> Void
+    ) {
+        // Mac cameras expose no exposure-bias control through this plugin.
+        completion(.failure(PigeonError(
+            code: "unsupported",
+            message: "Exposure compensation is not supported on macOS",
+            details: nil
+        )))
     }
 
     func setZoom(

@@ -10,6 +10,10 @@ final class DuetCameraDescription extends Equatable {
     required this.sensorOrientation,
     this.minZoom,
     this.maxZoom,
+    this.minExposureOffset,
+    this.maxExposureOffset,
+    this.exposureOffsetStep,
+    this.hasFlash,
   });
 
   /// Opaque platform-specific camera identifier.
@@ -32,7 +36,32 @@ final class DuetCameraDescription extends Equatable {
   /// discovering the limit through silent native clamping.
   final double? maxZoom;
 
+  /// Minimum exposure-compensation offset in EV stops (typically
+  /// negative). Null when the camera does not support compensation.
+  final double? minExposureOffset;
+
+  /// Maximum exposure-compensation offset in EV stops. Null when the
+  /// camera does not support compensation.
+  final double? maxExposureOffset;
+
+  /// Smallest EV increment applied by `setExposureOffset` (Android;
+  /// values are quantized to it). Null on platforms with continuous
+  /// bias (iOS) or when unsupported.
+  final double? exposureOffsetStep;
+
+  /// Whether the camera has a flash unit (one-shot photo flash + torch).
+  final bool? hasFlash;
+
   @override
-  List<Object?> get props =>
-      [id, lensDirection, sensorOrientation, minZoom, maxZoom];
+  List<Object?> get props => [
+        id,
+        lensDirection,
+        sensorOrientation,
+        minZoom,
+        maxZoom,
+        minExposureOffset,
+        maxExposureOffset,
+        exposureOffsetStep,
+        hasFlash,
+      ];
 }

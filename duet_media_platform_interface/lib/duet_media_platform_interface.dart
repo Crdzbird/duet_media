@@ -115,7 +115,11 @@ abstract class DuetMediaPlatform extends PlatformInterface {
   /// If omitted in dual mode, captures from the primary (back) camera.
   ///
   /// [jpegQuality] is 1–100 (null = platform default).
-  Future<String> takePicture({String? cameraId, int? jpegQuality});
+  Future<String> takePicture({
+    String? cameraId,
+    int? jpegQuality,
+    DuetFlashMode flash = DuetFlashMode.off,
+  });
 
   /// Starts automatic photo capture with the given [config].
   ///
@@ -183,6 +187,16 @@ abstract class DuetMediaPlatform extends PlatformInterface {
   /// Sets the auto-exposure metering point (same coordinate contract as
   /// [setFocusPoint]). A null [point] resets to default metering.
   Future<void> setExposurePoint(Offset? point, {String? cameraId});
+
+  /// Sets the exposure-compensation offset in EV stops, clamped (and on
+  /// Android quantized to the step) to the camera's supported range —
+  /// see [DuetCameraDescription.minExposureOffset] /
+  /// [DuetCameraDescription.maxExposureOffset]. 0.0 resets.
+  Future<void> setExposureOffset(double offset, {String? cameraId}) {
+    throw UnimplementedError(
+      'setExposureOffset() has not been implemented.',
+    );
+  }
 
   /// Stream of capture events from the native session.
   Stream<DuetCaptureEvent> get captureEventStream;

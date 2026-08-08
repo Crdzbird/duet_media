@@ -148,8 +148,16 @@ class DuetMedia {
   ///
   /// Returns the absolute file path of the captured photo.
   /// In dual mode, [cameraId] selects which camera to use.
-  Future<String> takePicture({String? cameraId, int? jpegQuality}) =>
-      _platform.takePicture(cameraId: cameraId, jpegQuality: jpegQuality);
+  Future<String> takePicture({
+    String? cameraId,
+    int? jpegQuality,
+    DuetFlashMode flash = DuetFlashMode.off,
+  }) =>
+      _platform.takePicture(
+        cameraId: cameraId,
+        jpegQuality: jpegQuality,
+        flash: flash,
+      );
 
   /// Starts automatic photo capture with the given [config].
   ///
@@ -255,6 +263,16 @@ class DuetMedia {
   /// [setFocusPoint]). A null [point] resets to default metering.
   Future<void> setExposurePoint(Offset? point, {String? cameraId}) =>
       _platform.setExposurePoint(point, cameraId: cameraId);
+
+  /// Sets the exposure-compensation offset in EV stops (0.0 resets).
+  ///
+  /// The value is clamped — and on Android quantized to
+  /// [DuetCameraDescription.exposureOffsetStep] — to the camera's
+  /// supported range ([DuetCameraDescription.minExposureOffset] /
+  /// [DuetCameraDescription.maxExposureOffset]). [cameraId] selects the
+  /// camera in dual mode (null = primary).
+  Future<void> setExposureOffset(double offset, {String? cameraId}) =>
+      _platform.setExposureOffset(offset, cameraId: cameraId);
 
   /// Stream of JPEG camera frames emitted while streaming is active —
   /// ready for `Image.memory` display or upload to a backend.

@@ -437,6 +437,7 @@ final class SingleCameraSession: NSObject, CameraSessionProtocol {
     func takePicture(
         cameraId: String?,
         jpegQuality: Int64?,
+        flashMode: String?,
         completion: @escaping (Result<String, Error>) -> Void
     ) {
         // Same settings helper as detection photos: an explicit quality
@@ -444,6 +445,7 @@ final class SingleCameraSession: NSObject, CameraSessionProtocol {
         let settings = detectionPhotoSettings(
             for: photoOutput, jpegQuality: jpegQuality
         )
+        applyFlashMode(flashMode, to: settings, output: photoOutput)
         capturePhoto(with: settings, directory: nil, completion: completion)
     }
 
@@ -745,6 +747,17 @@ final class SingleCameraSession: NSObject, CameraSessionProtocol {
         sessionQueue.async {
             completion(self.controlDeviceOnSessionQueue(cameraId).flatMap { device in
                 applyZoom(zoom, to: device)
+            })
+        }
+    }
+
+    func setExposureOffset(
+        offset: Double, cameraId: String?,
+        completion: @escaping (Result<Void, Error>) -> Void
+    ) {
+        sessionQueue.async {
+            completion(self.controlDeviceOnSessionQueue(cameraId).flatMap { device in
+                applyExposureOffset(offset, to: device)
             })
         }
     }
