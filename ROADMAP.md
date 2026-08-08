@@ -116,7 +116,7 @@ control-refresh machinery and capability plumbing:
   use cases). | M
 - **F2.4 ✅ (`perClassActions` map; winner class resolves override→default on all four sessions) Per-class actions** — today one action set for the allowlist;
   allow `{person: record, dog: photo}` maps. | M
-- **F2.5 Model hot-swap** — `setDetectionModel(path)` without restarting
+- **F2.5 ✅ (`setDetectionModel(path)`; atomic native swap — a failed load keeps the old model running) Model hot-swap** — `setDetectionModel(path)` without restarting
   analysis (the load already lives on the worker thread). | S
 - **F2.6 ✅ (animated overlay; goldens swapped for deterministic interpolation tests) Overlay polish** — animated box transitions (uses F2.1), per-class
   colors, score-fade; goldens for the painter. | S

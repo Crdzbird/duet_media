@@ -147,6 +147,23 @@ public class DuetMediaPlugin: NSObject, FlutterPlugin, DuetMediaHostApi {
         }
     }
 
+    func setDetectionModel(
+        modelPath: String,
+        completion: @escaping (Result<Void, Error>) -> Void
+    ) {
+        // Resolves only once the swap has landed on the analyzer worker(s),
+        // so callers can await the new model being live.
+        guard let coordinator = coordinator else {
+            completion(.failure(pigeonNotInitialized()))
+            return
+        }
+        cameraQueue.async {
+            coordinator.setDetectionModel(modelPath: modelPath) { result in
+                DispatchQueue.main.async { completion(result) }
+            }
+        }
+    }
+
     func stopFrameAnalysis(
         completion: @escaping (Result<Void, Error>) -> Void
     ) {

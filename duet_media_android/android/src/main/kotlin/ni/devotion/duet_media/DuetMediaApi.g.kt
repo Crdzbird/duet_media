@@ -1069,6 +1069,17 @@ interface DuetMediaHostApi {
   /** Stops native-side frame analysis. */
   fun stopFrameAnalysis(callback: (Result<Unit>) -> Unit)
   /**
+   * Hot-swaps the object-detection model on every active analyzer without
+   * restarting analysis (F2.5). The load runs on the analyzer's worker
+   * thread; motion detection and frame delivery continue on the old model
+   * until the swap completes, and a failed load keeps the old model
+   * running (the native swap is atomic) while the future rejects with
+   * `model_load_failed`. Rejects with `no_analysis` when no analyzer is
+   * active. The consecutive-hit filter resets — class ids change meaning
+   * with the model.
+   */
+  fun setDetectionModel(modelPath: String, callback: (Result<Unit>) -> Unit)
+  /**
    * Starts streaming JPEG frames to [DuetMediaFlutterApi.onStreamFrame],
    * independent of detection. Replaces any active stream config.
    */
@@ -1403,6 +1414,25 @@ interface DuetMediaHostApi {
         if (api != null) {
           channel.setMessageHandler { _, reply ->
             api.stopFrameAnalysis{ result: Result<Unit> ->
+              val error = result.exceptionOrNull()
+              if (error != null) {
+                reply.reply(wrapError(error))
+              } else {
+                reply.reply(wrapResult(null))
+              }
+            }
+          }
+        } else {
+          channel.setMessageHandler(null)
+        }
+      }
+      run {
+        val channel = BasicMessageChannel<Any?>(binaryMessenger, "dev.flutter.pigeon.duet_media_platform_interface.DuetMediaHostApi.setDetectionModel$separatedMessageChannelSuffix", codec)
+        if (api != null) {
+          channel.setMessageHandler { message, reply ->
+            val args = message as List<Any?>
+            val modelPathArg = args[0] as String
+            api.setDetectionModel(modelPathArg) { result: Result<Unit> ->
               val error = result.exceptionOrNull()
               if (error != null) {
                 reply.reply(wrapError(error))

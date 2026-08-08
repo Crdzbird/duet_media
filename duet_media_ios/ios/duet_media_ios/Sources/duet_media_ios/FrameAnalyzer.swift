@@ -234,6 +234,43 @@ final class FrameAnalyzer {
         isAnalyzing = false
     }
 
+    /// Hot-swaps the detection model (F2.5) without restarting analysis:
+    /// the load runs on the worker queue (strictly ordered after any
+    /// in-flight inference), motion analysis and the current model keep
+    /// running until it lands, and a failed load keeps the previous model
+    /// (the native swap is atomic). The consecutive-hit run resets — class
+    /// ids change meaning with the model. `onDone` fires on the worker
+    /// queue with success and, on failure, the native error message.
+    func setModel(
+        path: String, onDone: @escaping (Bool, String) -> Void
+    ) {
+        analysisQueue.async { [weak self] in
+            guard let self = self else {
+                onDone(false, "analyzer released")
+                return
+            }
+            self.runClassId = -1
+            self.runLength = 0
+            let loaded =
+                detector_load_model(self.detectorContext, path, 0) != 0
+            if loaded {
+                self.modelLoaded = true
+                onDone(true, "")
+            } else {
+                // The previous model (if any) is still loaded and running;
+                // modelLoaded keeps its value.
+                let detail = detector_last_error(self.detectorContext)
+                    .map { String(cString: $0) } ?? ""
+                onDone(
+                    false,
+                    detail.isEmpty
+                        ? "Failed to load detection model at \(path)"
+                        : detail
+                )
+            }
+        }
+    }
+
     /// Hands a BGRA `CVPixelBuffer` off to the analysis worker (motion,
     /// optional human presence, optional TFLite object detection).
     ///

@@ -94,6 +94,9 @@ class FrameAnalyzer(
     // Object detection (TFLite)
     @Volatile
     private var modelLoaded = false
+    // Delegate preference from the last configure(), reused by [setModel]
+    // so a hot-swapped model lands on the same rung the config asked for.
+    private var delegatePref = 0
     private var detectionThreshold = 0.5f
     // Whether the config's DEFAULT action set enables at least one action,
     // plus the per-class enablement overrides (F2.4) — together they gate
@@ -179,14 +182,15 @@ class FrameAnalyzer(
         lastActionMs = 0L
 
         val modelPath = config.modelPath
-        // Delegate ladder preference (P2.2): auto tries NNAPI -> XNNPACK ->
-        // CPU; a named rung pins it (with CPU as the only fallback).
-        val delegatePref = when (config.preferredDelegate) {
+        // Delegate ladder preference (P2.2): auto is XNNPACK -> CPU; a
+        // named rung pins it (with CPU as the only fallback).
+        delegatePref = when (config.preferredDelegate) {
             "nnapi" -> 1
             "xnnpack" -> 2
             "cpu" -> 3
             else -> 0
         }
+        val pref = delegatePref
         // All native work (reset, model load) happens on the worker thread:
         // a model load takes hundreds of milliseconds (disk + interpreter
         // build) and would freeze preview callbacks if run on the camera
@@ -198,7 +202,7 @@ class FrameAnalyzer(
             winnerRunLength = 0
             detector.reset()
             modelLoaded = if (modelPath != null) {
-                val loaded = detector.loadModel(modelPath, delegatePref)
+                val loaded = detector.loadModel(modelPath, pref)
                 activeDelegate = detector.delegateName()
                 if (!loaded) {
                     // lastError() is per-context and must be read on the
@@ -215,6 +219,37 @@ class FrameAnalyzer(
         }
 
         isAnalyzing = true
+    }
+
+    /**
+     * Hot-swaps the detection model (F2.5) without restarting analysis:
+     * the load is posted onto the worker (strictly ordered after any
+     * in-flight inference), motion analysis and the current model keep
+     * running until it lands, and a failed load keeps the previous model
+     * (the native swap is atomic). The consecutive-hit run resets — class
+     * ids change meaning with the model. [onDone] fires on the worker
+     * thread with success and, on failure, the native error message.
+     */
+    fun setModel(modelPath: String, onDone: (Boolean, String) -> Unit) {
+        val pref = delegatePref
+        analysisHandler.post {
+            lastWinnerClassId = null
+            winnerRunLength = 0
+            val loaded = detector.loadModel(modelPath, pref)
+            activeDelegate = detector.delegateName()
+            if (loaded) {
+                modelLoaded = true
+                onDone(true, "")
+            } else {
+                // The previous model (if any) is still loaded and running;
+                // modelLoaded keeps its value.
+                val error = detector.lastError()
+                onDone(
+                    false,
+                    error.ifEmpty { "Failed to load model: $modelPath" },
+                )
+            }
+        }
     }
 
     /**

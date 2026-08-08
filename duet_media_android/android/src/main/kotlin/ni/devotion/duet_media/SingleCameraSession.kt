@@ -781,6 +781,38 @@ class SingleCameraSession(
         return Result.success(Unit)
     }
 
+    override fun setDetectionModel(
+        modelPath: String,
+        onDone: (Result<Unit>) -> Unit,
+    ) {
+        runOnCameraThread {
+            val analyzer = frameAnalyzer
+            if (analyzer == null) {
+                onDone(
+                    Result.failure(
+                        FlutterError(
+                            "no_analysis",
+                            "setDetectionModel requires active frame analysis",
+                            null,
+                        ),
+                    ),
+                )
+                return@runOnCameraThread
+            }
+            analyzer.setModel(modelPath) { loaded, error ->
+                onDone(
+                    if (loaded) {
+                        Result.success(Unit)
+                    } else {
+                        Result.failure(
+                            FlutterError("model_load_failed", error, null),
+                        )
+                    },
+                )
+            }
+        }
+    }
+
     override fun stopFrameAnalysis() {
         runOnCameraThread {
             stopAnalyzer(frameAnalyzer)

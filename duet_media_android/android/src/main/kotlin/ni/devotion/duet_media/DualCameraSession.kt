@@ -942,6 +942,58 @@ class DualCameraSession(
         return Result.success(Unit)
     }
 
+    override fun setDetectionModel(
+        modelPath: String,
+        onDone: (Result<Unit>) -> Unit,
+    ) {
+        runOnPrimaryThread {
+            val analyzers =
+                listOfNotNull(frameAnalyzer, secondaryFrameAnalyzer)
+            if (analyzers.isEmpty()) {
+                onDone(
+                    Result.failure(
+                        FlutterError(
+                            "no_analysis",
+                            "setDetectionModel requires active frame analysis",
+                            null,
+                        ),
+                    ),
+                )
+                return@runOnPrimaryThread
+            }
+            // Each analyzer loads on its own worker; resolve once every
+            // load has landed, failing with the first error seen (the
+            // failed analyzer keeps its previous model).
+            var pending = analyzers.size
+            var firstError: String? = null
+            val lock = Any()
+            for (analyzer in analyzers) {
+                analyzer.setModel(modelPath) { loaded, error ->
+                    val finished: Boolean
+                    synchronized(lock) {
+                        if (!loaded && firstError == null) firstError = error
+                        pending--
+                        finished = pending == 0
+                    }
+                    if (finished) {
+                        val failure = firstError
+                        onDone(
+                            if (failure == null) {
+                                Result.success(Unit)
+                            } else {
+                                Result.failure(
+                                    FlutterError(
+                                        "model_load_failed", failure, null,
+                                    ),
+                                )
+                            },
+                        )
+                    }
+                }
+            }
+        }
+    }
+
     override fun stopFrameAnalysis() {
         runOnPrimaryThread {
             stopAnalyzer(frameAnalyzer, primaryHandler)

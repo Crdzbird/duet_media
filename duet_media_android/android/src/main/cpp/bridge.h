@@ -151,7 +151,8 @@ typedef struct {
 
 /// Loads a TFLite object-detection model into `ctx` from `model_path`.
 /// Returns 1 on success, 0 on failure (including when TFLite is not linked on
-/// this platform).
+/// this platform). The swap is atomic: a previously loaded model keeps
+/// running when the new load fails, so callers may hot-swap mid-analysis.
 /// `delegate_preference` picks the acceleration rung: 0 = auto ladder
 /// (Android: NNAPI -> XNNPACK -> CPU; other platforms: XNNPACK -> CPU),
 /// 1 = NNAPI only-then-CPU, 2 = XNNPACK only-then-CPU, 3 = plain CPU.

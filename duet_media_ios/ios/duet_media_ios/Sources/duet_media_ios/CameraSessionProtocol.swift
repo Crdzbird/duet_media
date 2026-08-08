@@ -322,6 +322,16 @@ protocol CameraSessionProtocol: AnyObject {
     /// Starts frame analysis with the given configuration.
     func startFrameAnalysis(config: ApiFrameAnalysisConfig, flutterApi: DuetMediaFlutterApi)
 
+    /// Hot-swaps the detection model on every analyzer this session runs
+    /// (F2.5) without restarting analysis. `completion` resolves once the
+    /// load has completed on the worker(s): failure when no analyzer is
+    /// active (`no_analysis`) or when the load failed on any analyzer
+    /// (`model_load_failed` — the previous model keeps running there).
+    func setDetectionModel(
+        modelPath: String,
+        completion: @escaping (Result<Void, Error>) -> Void
+    )
+
     /// Stops frame analysis.
     func stopFrameAnalysis()
 

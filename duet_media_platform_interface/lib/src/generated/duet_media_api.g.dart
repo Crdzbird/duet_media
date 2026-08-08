@@ -1470,6 +1470,36 @@ class DuetMediaHostApi {
     }
   }
 
+  /// Hot-swaps the object-detection model on every active analyzer without
+  /// restarting analysis (F2.5). The load runs on the analyzer's worker
+  /// thread; motion detection and frame delivery continue on the old model
+  /// until the swap completes, and a failed load keeps the old model
+  /// running (the native swap is atomic) while the future rejects with
+  /// `model_load_failed`. Rejects with `no_analysis` when no analyzer is
+  /// active. The consecutive-hit filter resets — class ids change meaning
+  /// with the model.
+  Future<void> setDetectionModel(String modelPath) async {
+    final String pigeonVar_channelName = 'dev.flutter.pigeon.duet_media_platform_interface.DuetMediaHostApi.setDetectionModel$pigeonVar_messageChannelSuffix';
+    final BasicMessageChannel<Object?> pigeonVar_channel = BasicMessageChannel<Object?>(
+      pigeonVar_channelName,
+      pigeonChannelCodec,
+      binaryMessenger: pigeonVar_binaryMessenger,
+    );
+    final List<Object?>? pigeonVar_replyList =
+        await pigeonVar_channel.send(<Object?>[modelPath]) as List<Object?>?;
+    if (pigeonVar_replyList == null) {
+      throw _createConnectionError(pigeonVar_channelName);
+    } else if (pigeonVar_replyList.length > 1) {
+      throw PlatformException(
+        code: pigeonVar_replyList[0]! as String,
+        message: pigeonVar_replyList[1] as String?,
+        details: pigeonVar_replyList[2],
+      );
+    } else {
+      return;
+    }
+  }
+
   /// Starts streaming JPEG frames to [DuetMediaFlutterApi.onStreamFrame],
   /// independent of detection. Replaces any active stream config.
   Future<void> startStreaming(ApiStreamConfig config) async {

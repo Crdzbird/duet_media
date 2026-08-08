@@ -563,6 +563,49 @@ final class DualCameraSession: NSObject, CameraSessionProtocol {
         }
     }
 
+    func setDetectionModel(
+        modelPath: String,
+        completion: @escaping (Result<Void, Error>) -> Void
+    ) {
+        sessionQueue.async { [weak self] in
+            guard let self = self else { return }
+            let analyzers = [self.backFrameAnalyzer, self.frontFrameAnalyzer]
+                .compactMap { $0 }
+            guard !analyzers.isEmpty else {
+                completion(.failure(PigeonError(
+                    code: "no_analysis",
+                    message: "setDetectionModel requires active frame analysis",
+                    details: nil
+                )))
+                return
+            }
+            // Each analyzer loads on its own worker; resolve once every
+            // load has landed, failing with the first error seen (the
+            // failed analyzer keeps its previous model).
+            let lock = NSLock()
+            var pending = analyzers.count
+            var firstError: String?
+            for analyzer in analyzers {
+                analyzer.setModel(path: modelPath) { loaded, error in
+                    lock.lock()
+                    if !loaded && firstError == nil { firstError = error }
+                    pending -= 1
+                    let finished = pending == 0
+                    let failure = firstError
+                    lock.unlock()
+                    guard finished else { return }
+                    completion(failure.map { message in
+                        .failure(PigeonError(
+                            code: "model_load_failed",
+                            message: message,
+                            details: nil
+                        ))
+                    } ?? .success(()))
+                }
+            }
+        }
+    }
+
     func startFrameAnalysis(config: ApiFrameAnalysisConfig, flutterApi: DuetMediaFlutterApi) {
         sessionQueue.async { [weak self] in
             self?.startFrameAnalysisOnSessionQueue(

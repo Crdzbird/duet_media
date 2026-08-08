@@ -588,6 +588,17 @@ abstract class DuetMediaHostApi {
   @async
   void stopFrameAnalysis();
 
+  /// Hot-swaps the object-detection model on every active analyzer without
+  /// restarting analysis (F2.5). The load runs on the analyzer's worker
+  /// thread; motion detection and frame delivery continue on the old model
+  /// until the swap completes, and a failed load keeps the old model
+  /// running (the native swap is atomic) while the future rejects with
+  /// `model_load_failed`. Rejects with `no_analysis` when no analyzer is
+  /// active. The consecutive-hit filter resets — class ids change meaning
+  /// with the model.
+  @async
+  void setDetectionModel(String modelPath);
+
   /// Starts streaming JPEG frames to [DuetMediaFlutterApi.onStreamFrame],
   /// independent of detection. Replaces any active stream config.
   @async

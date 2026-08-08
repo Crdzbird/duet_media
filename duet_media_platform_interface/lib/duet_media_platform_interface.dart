@@ -140,6 +140,15 @@ abstract class DuetMediaPlatform extends PlatformInterface {
   /// Stops native-side frame analysis.
   Future<void> stopFrameAnalysis();
 
+  /// Hot-swaps the object-detection model on every active analyzer
+  /// without restarting analysis.
+  ///
+  /// Newer method with a non-breaking default so existing platform
+  /// implementations keep compiling.
+  Future<void> setDetectionModel(String modelPath) {
+    throw UnimplementedError('setDetectionModel() has not been implemented.');
+  }
+
   /// Starts streaming JPEG frames to [streamFrameStream], independent of
   /// detection. Replaces any active stream configuration.
   ///

@@ -103,6 +103,19 @@ public class DuetMediaPlugin: NSObject, FlutterPlugin, DuetMediaHostApi {
         }
     }
 
+    func setDetectionModel(
+        modelPath: String,
+        completion: @escaping (Result<Void, Error>) -> Void
+    ) {
+        // The macOS package runs motion/human analysis only — there is no
+        // TFLite detector to swap (see the package README's feature table).
+        completion(.failure(PigeonError(
+            code: "unsupported",
+            message: "Object-detection models are not supported on macOS",
+            details: nil
+        )))
+    }
+
     func stopFrameAnalysis(
         completion: @escaping (Result<Void, Error>) -> Void
     ) {

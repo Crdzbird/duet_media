@@ -58,6 +58,14 @@ sealed interface CameraSession {
     )
     fun stopFrameAnalysis()
     /**
+     * Hot-swaps the detection model on every analyzer this session runs
+     * (F2.5) without restarting analysis. [onDone] resolves once the load
+     * has completed on the worker(s): failure when no analyzer is active
+     * (`no_analysis`) or when the load failed on any analyzer
+     * (`model_load_failed` — the previous model keeps running there).
+     */
+    fun setDetectionModel(modelPath: String, onDone: (Result<Unit>) -> Unit)
+    /**
      * Starts (or reconfigures) JPEG frame streaming independent of detection.
      * Works without frame analysis active: the YUV pipeline runs in
      * pass-through mode (frames flow, detection skipped). A null duration

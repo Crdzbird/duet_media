@@ -194,6 +194,30 @@ class CameraSessionManager(
         activeSession?.stopFrameAnalysis()
     }
 
+    /**
+     * Hot-swaps the detection model on the active session's analyzers
+     * (F2.5). Unlike [startFrameAnalysis]'s historical no-session no-op,
+     * a swap with nothing to swap is an error the caller wants to know
+     * about.
+     */
+    fun setDetectionModel(modelPath: String, onDone: (Result<Unit>) -> Unit) {
+        val session = activeSession
+        if (session == null) {
+            onDone(
+                Result.failure(
+                    FlutterError(
+                        "no_analysis",
+                        "setDetectionModel requires an initialized session " +
+                            "with active frame analysis",
+                        null,
+                    ),
+                ),
+            )
+            return
+        }
+        session.setDetectionModel(modelPath, onDone)
+    }
+
     fun startStreaming(config: ApiStreamConfig) {
         activeSession?.startStreaming(config)
     }
