@@ -60,6 +60,11 @@ final class SingleCameraSession: NSObject, CameraSessionProtocol {
     /// `configureCaptureSession`, read by the camera controls).
     private var videoDevice: AVCaptureDevice?
 
+    // Init-config knobs (F1.5/F1.6), applied wherever the format and
+    // connections are (re)configured.
+    private let targetFps: Int?
+    private let preferredStabilization: AVCaptureVideoStabilizationMode
+
     /// Last torch state explicitly set via `setTorch`, confined to
     /// `sessionQueue`. AVCaptureDevice turns the torch off whenever the
     /// session stops or the active format changes, so it is re-applied after
@@ -169,7 +174,9 @@ final class SingleCameraSession: NSObject, CameraSessionProtocol {
         textureRegistry: FlutterTextureRegistry,
         flutterApi: DuetMediaFlutterApi,
         width: Int,
-        height: Int
+        height: Int,
+        targetFps: Int? = nil,
+        stabilization: String? = nil
     ) {
         self.cameraId = cameraId
         self.cameraTexture = cameraTexture
@@ -178,6 +185,8 @@ final class SingleCameraSession: NSObject, CameraSessionProtocol {
         self.flutterApi = flutterApi
         self.targetWidth = width
         self.targetHeight = height
+        self.targetFps = targetFps
+        self.preferredStabilization = stabilizationMode(from: stabilization)
         super.init()
         registerSessionObservers()
         // Configure on the session queue so configuration is serialized with
@@ -397,7 +406,8 @@ final class SingleCameraSession: NSObject, CameraSessionProtocol {
                     connection.isVideoMirrored = newDevice.position == .front
                 }
                 if connection.isVideoStabilizationSupported {
-                    connection.preferredVideoStabilizationMode = .auto
+                    connection.preferredVideoStabilizationMode =
+                        preferredStabilization
                 }
             }
             self.captureSession.commitConfiguration()
@@ -741,12 +751,15 @@ final class SingleCameraSession: NSObject, CameraSessionProtocol {
     }
 
     func setZoom(
-        zoom: Double, cameraId: String?,
+        zoom: Double, cameraId: String?, rampDurationMs: Int64?,
         completion: @escaping (Result<Void, Error>) -> Void
     ) {
         sessionQueue.async {
             completion(self.controlDeviceOnSessionQueue(cameraId).flatMap { device in
-                applyZoom(zoom, to: device)
+                if let ms = rampDurationMs, ms > 0 {
+                    return applyZoomRamp(zoom, durationMs: ms, to: device)
+                }
+                return applyZoom(zoom, to: device)
             })
         }
     }
@@ -1269,7 +1282,8 @@ final class SingleCameraSession: NSObject, CameraSessionProtocol {
                 // worse than every stock camera app; .auto lets the system
                 // pick the best mode the active format supports.
                 if connection.isVideoStabilizationSupported {
-                    connection.preferredVideoStabilizationMode = .auto
+                    connection.preferredVideoStabilizationMode =
+                        preferredStabilization
                 }
             }
         }
@@ -1286,6 +1300,29 @@ final class SingleCameraSession: NSObject, CameraSessionProtocol {
         }
 
         captureSession.commitConfiguration()
+
+        // Pin the configured fps (F1.5) once the format is committed.
+        applyTargetFps(to: videoDevice)
+    }
+
+    /// Sets the device's min/max frame durations to the configured fps
+    /// when the active format supports it (F1.5). No-op otherwise — the
+    /// session keeps AVFoundation's default adaptive cadence.
+    private func applyTargetFps(to device: AVCaptureDevice) {
+        guard let fps = targetFps, fps > 0 else { return }
+        let supported = device.activeFormat.videoSupportedFrameRateRanges
+            .contains { Int(($0.minFrameRate).rounded(.down)) <= fps
+                && fps <= Int(($0.maxFrameRate).rounded(.up)) }
+        guard supported else { return }
+        let duration = CMTime(value: 1, timescale: CMTimeScale(fps))
+        do {
+            try device.lockForConfiguration()
+            device.activeVideoMinFrameDuration = duration
+            device.activeVideoMaxFrameDuration = duration
+            device.unlockForConfiguration()
+        } catch {
+            // fps pinning is best-effort.
+        }
     }
 
     /// Lens of this session's camera, derived the same way

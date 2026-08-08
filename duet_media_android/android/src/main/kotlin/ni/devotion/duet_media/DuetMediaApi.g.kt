@@ -321,20 +321,33 @@ data class ApiCameraMode (
 /** Generated class from Pigeon that represents data sent in messages. */
 data class ApiResolutionConfig (
   val preset: ApiResolutionPreset,
-  val fps: Long
+  /**
+   * Target frame rate. Android pins CONTROL_AE_TARGET_FPS_RANGE to the
+   * closest supported range; iOS sets activeVideoMin/MaxFrameDuration
+   * when the chosen format supports it.
+   */
+  val fps: Long,
+  /**
+   * Video stabilization: 'off', 'standard', 'cinematic' or 'auto'
+   * (null = auto, the historical behavior). Android has no cinematic
+   * tier — 'cinematic' maps to stabilization ON.
+   */
+  val stabilization: String? = null
 )
  {
   companion object {
     fun fromList(pigeonVar_list: List<Any?>): ApiResolutionConfig {
       val preset = pigeonVar_list[0] as ApiResolutionPreset
       val fps = pigeonVar_list[1] as Long
-      return ApiResolutionConfig(preset, fps)
+      val stabilization = pigeonVar_list[2] as String?
+      return ApiResolutionConfig(preset, fps, stabilization)
     }
   }
   fun toList(): List<Any?> {
     return listOf(
       preset,
       fps,
+      stabilization,
     )
   }
 }
@@ -1133,8 +1146,12 @@ interface DuetMediaHostApi {
   /**
    * Sets the zoom level (1.0 = no zoom) clamped to the camera's supported
    * range. [cameraId] selects the camera in dual mode (null = primary).
+   * [rampDurationMs] animates the zoom to [zoom] over that duration
+   * (iOS ramps natively; Android steps the repeating request) instead
+   * of jumping. Null/0 keeps the instant behavior. The future resolves
+   * when the ramp has STARTED, not when it lands.
    */
-  fun setZoom(zoom: Double, cameraId: String?, callback: (Result<Unit>) -> Unit)
+  fun setZoom(zoom: Double, cameraId: String?, rampDurationMs: Long?, callback: (Result<Unit>) -> Unit)
   /**
    * Sets the exposure-compensation offset in EV stops, clamped (and on
    * Android quantized to the compensation step) to the camera's
@@ -1565,7 +1582,8 @@ interface DuetMediaHostApi {
             val args = message as List<Any?>
             val zoomArg = args[0] as Double
             val cameraIdArg = args[1] as String?
-            api.setZoom(zoomArg, cameraIdArg) { result: Result<Unit> ->
+            val rampDurationMsArg = args[2] as Long?
+            api.setZoom(zoomArg, cameraIdArg, rampDurationMsArg) { result: Result<Unit> ->
               val error = result.exceptionOrNull()
               if (error != null) {
                 reply.reply(wrapError(error))

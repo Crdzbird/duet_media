@@ -195,6 +195,11 @@ final class DualCameraSession: NSObject, CameraSessionProtocol {
 
     // MARK: - Init
 
+    // Init-config stabilization (F1.6), applied at connection wiring.
+    // Dual mode manages fps itself (hardware-cost stepping), so the
+    // config fps is not pinned here.
+    private let preferredStabilization: AVCaptureVideoStabilizationMode
+
     init(
         frontCameraId: String,
         backCameraId: String,
@@ -205,8 +210,10 @@ final class DualCameraSession: NSObject, CameraSessionProtocol {
         textureRegistry: FlutterTextureRegistry,
         flutterApi: DuetMediaFlutterApi,
         width: Int,
-        height: Int
+        height: Int,
+        stabilization: String? = nil
     ) {
+        self.preferredStabilization = stabilizationMode(from: stabilization)
         self.frontCameraId = frontCameraId
         self.backCameraId = backCameraId
         self.frontTexture = frontTexture
@@ -749,12 +756,15 @@ final class DualCameraSession: NSObject, CameraSessionProtocol {
     }
 
     func setZoom(
-        zoom: Double, cameraId: String?,
+        zoom: Double, cameraId: String?, rampDurationMs: Int64?,
         completion: @escaping (Result<Void, Error>) -> Void
     ) {
         sessionQueue.async {
             completion(self.controlDeviceOnSessionQueue(cameraId).flatMap { device in
-                applyZoom(zoom, to: device)
+                if let ms = rampDurationMs, ms > 0 {
+                    return applyZoomRamp(zoom, durationMs: ms, to: device)
+                }
+                return applyZoom(zoom, to: device)
             })
         }
     }
@@ -1702,7 +1712,8 @@ final class DualCameraSession: NSObject, CameraSessionProtocol {
         // every stock camera app; .auto lets the system pick the best mode
         // the multi-cam format supports (possibly none under budget).
         if videoConnection.isVideoStabilizationSupported {
-            videoConnection.preferredVideoStabilizationMode = .auto
+            videoConnection.preferredVideoStabilizationMode =
+                preferredStabilization
         }
         if device.position == .front {
             // Mirror the front stream so recordings/streams match what users

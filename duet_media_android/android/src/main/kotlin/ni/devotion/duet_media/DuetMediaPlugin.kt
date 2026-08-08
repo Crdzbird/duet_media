@@ -393,10 +393,11 @@ class DuetMediaPlugin : FlutterPlugin, DuetMediaHostApi {
     override fun setZoom(
         zoom: Double,
         cameraId: String?,
+        rampDurationMs: Long?,
         callback: (Result<Unit>) -> Unit,
     ) {
         dispatchWithResult(callback) { manager, onResult ->
-            manager.setZoom(zoom, cameraId, onResult)
+            manager.setZoom(zoom, cameraId, rampDurationMs, onResult)
         }
     }
 

@@ -188,7 +188,17 @@ sealed interface CameraSession {
      * Sets the zoom (1.0 = none), clamped to the camera's supported range
      * (CONTROL_ZOOM_RATIO on API 30+, SCALER_CROP_REGION math below).
      */
-    fun setZoom(zoom: Double, cameraId: String?, onResult: (Result<Unit>) -> Unit)
+    /**
+     * Sets zoom, clamped to the camera's range. A positive
+     * [rampDurationMs] animates to the target (stepped repeating-request
+     * updates); the result resolves when the ramp has started.
+     */
+    fun setZoom(
+        zoom: Double,
+        cameraId: String?,
+        rampDurationMs: Long?,
+        onResult: (Result<Unit>) -> Unit,
+    )
     /**
      * Sets the exposure-compensation offset in EV stops (clamped and
      * quantized to the camera's compensation step); 0.0 resets.

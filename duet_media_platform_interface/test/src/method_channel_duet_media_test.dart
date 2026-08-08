@@ -102,8 +102,12 @@ class _RecordingHostApi extends DuetMediaHostApi {
   }
 
   @override
-  Future<void> setZoom(double zoom, String? cameraId) async {
-    zoomArgs = [zoom, cameraId];
+  Future<void> setZoom(
+    double zoom,
+    String? cameraId,
+    int? rampDurationMs,
+  ) async {
+    zoomArgs = [zoom, cameraId, rampDurationMs];
     _record('setZoom');
   }
 
@@ -363,7 +367,16 @@ void main() {
 
     test('setZoom passes zoom and cameraId through', () async {
       await platform.setZoom(2.5, cameraId: 'cam1');
-      expect(hostApi.zoomArgs, [2.5, 'cam1']);
+      expect(hostApi.zoomArgs, [2.5, 'cam1', null]);
+    });
+
+    test('setZoom converts the ramp duration to milliseconds', () async {
+      await platform.setZoom(
+        3,
+        cameraId: 'cam1',
+        ramp: const Duration(milliseconds: 750),
+      );
+      expect(hostApi.zoomArgs, [3.0, 'cam1', 750]);
     });
 
     test('setFocusPoint maps Offset to x/y', () async {

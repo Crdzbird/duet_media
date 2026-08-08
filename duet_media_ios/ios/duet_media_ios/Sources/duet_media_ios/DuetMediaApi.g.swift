@@ -311,23 +311,33 @@ struct ApiCameraMode {
 /// Generated class from Pigeon that represents data sent in messages.
 struct ApiResolutionConfig {
   var preset: ApiResolutionPreset
+  /// Target frame rate. Android pins CONTROL_AE_TARGET_FPS_RANGE to the
+  /// closest supported range; iOS sets activeVideoMin/MaxFrameDuration
+  /// when the chosen format supports it.
   var fps: Int64
+  /// Video stabilization: 'off', 'standard', 'cinematic' or 'auto'
+  /// (null = auto, the historical behavior). Android has no cinematic
+  /// tier — 'cinematic' maps to stabilization ON.
+  var stabilization: String? = nil
 
 
   // swift-format-ignore: AlwaysUseLowerCamelCase
   static func fromList(_ pigeonVar_list: [Any?]) -> ApiResolutionConfig? {
     let preset = pigeonVar_list[0] as! ApiResolutionPreset
     let fps = pigeonVar_list[1] as! Int64
+    let stabilization: String? = nilOrValue(pigeonVar_list[2])
 
     return ApiResolutionConfig(
       preset: preset,
-      fps: fps
+      fps: fps,
+      stabilization: stabilization
     )
   }
   func toList() -> [Any?] {
     return [
       preset,
       fps,
+      stabilization,
     ]
   }
 }
@@ -1107,7 +1117,11 @@ protocol DuetMediaHostApi {
   func setTorch(enabled: Bool, cameraId: String?, completion: @escaping (Result<Void, Error>) -> Void)
   /// Sets the zoom level (1.0 = no zoom) clamped to the camera's supported
   /// range. [cameraId] selects the camera in dual mode (null = primary).
-  func setZoom(zoom: Double, cameraId: String?, completion: @escaping (Result<Void, Error>) -> Void)
+  /// [rampDurationMs] animates the zoom to [zoom] over that duration
+  /// (iOS ramps natively; Android steps the repeating request) instead
+  /// of jumping. Null/0 keeps the instant behavior. The future resolves
+  /// when the ramp has STARTED, not when it lands.
+  func setZoom(zoom: Double, cameraId: String?, rampDurationMs: Int64?, completion: @escaping (Result<Void, Error>) -> Void)
   /// Sets the exposure-compensation offset in EV stops, clamped (and on
   /// Android quantized to the compensation step) to the camera's
   /// supported range — see ApiCameraDescription.min/maxExposureOffset.
@@ -1511,13 +1525,18 @@ class DuetMediaHostApiSetup {
     }
     /// Sets the zoom level (1.0 = no zoom) clamped to the camera's supported
     /// range. [cameraId] selects the camera in dual mode (null = primary).
+    /// [rampDurationMs] animates the zoom to [zoom] over that duration
+    /// (iOS ramps natively; Android steps the repeating request) instead
+    /// of jumping. Null/0 keeps the instant behavior. The future resolves
+    /// when the ramp has STARTED, not when it lands.
     let setZoomChannel = FlutterBasicMessageChannel(name: "dev.flutter.pigeon.duet_media_platform_interface.DuetMediaHostApi.setZoom\(channelSuffix)", binaryMessenger: binaryMessenger, codec: codec)
     if let api = api {
       setZoomChannel.setMessageHandler { message, reply in
         let args = message as! [Any?]
         let zoomArg = args[0] as! Double
         let cameraIdArg: String? = nilOrValue(args[1])
-        api.setZoom(zoom: zoomArg, cameraId: cameraIdArg) { result in
+        let rampDurationMsArg: Int64? = nilOrValue(args[2])
+        api.setZoom(zoom: zoomArg, cameraId: cameraIdArg, rampDurationMs: rampDurationMsArg) { result in
           switch result {
           case .success:
             reply(wrapResult(nil))

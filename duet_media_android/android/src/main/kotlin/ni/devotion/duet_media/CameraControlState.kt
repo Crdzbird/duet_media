@@ -5,6 +5,7 @@ import android.hardware.camera2.CameraCharacteristics
 import android.hardware.camera2.CaptureRequest
 import android.hardware.camera2.params.MeteringRectangle
 import android.os.Build
+import android.util.Range
 
 /**
  * Per-camera capture-control state: torch, zoom, and focus/exposure metering
@@ -85,6 +86,20 @@ internal class CameraControlState(
     var aeLocked: Boolean = false
 
     /**
+     * Video stabilization request from the init config (F1.6): "off"
+     * disables, anything else enables when the device supports it
+     * (Android has no cinematic tier). Null keeps the template default.
+     */
+    var stabilization: String? = null
+
+    /** AE target fps range picked by [setTargetFps]; null = untouched. */
+    private var targetFpsRange: Range<Int>? = null
+
+    /** The zoom ratio currently applied (for ramp interpolation). */
+    val currentZoom: Float
+        get() = zoomRatio
+
+    /**
      * Clamps [zoom] to the camera's supported range and stores it. On API
      * 30+ the range is CONTROL_ZOOM_RATIO_RANGE; below that (or when the
      * device does not report a ratio range) it is
@@ -105,6 +120,21 @@ internal class CameraControlState(
             requested.coerceIn(1f, maxDigital.coerceAtLeast(1f))
         }
         return zoomRatio
+    }
+
+    /**
+     * Picks the AE target fps range for [fps] (F1.5): the tightest
+     * supported range containing it, preferring the fixed [fps, fps]
+     * range so the sensor holds cadence instead of dipping in low light.
+     * No containing range leaves the template default untouched.
+     */
+    fun setTargetFps(fps: Int) {
+        val available = characteristics.get(
+            CameraCharacteristics.CONTROL_AE_AVAILABLE_TARGET_FPS_RANGES,
+        ) ?: return
+        targetFpsRange = available
+            .filter { it.contains(fps) }
+            .minByOrNull { (it.upper - it.lower) * 1000 + (it.upper - fps) }
     }
 
     /**
@@ -197,6 +227,32 @@ internal class CameraControlState(
 
         // AE lock (F1.3); false is the neutral default.
         builder.set(CaptureRequest.CONTROL_AE_LOCK, aeLocked)
+
+        // Target fps range (F1.5), when the config's fps mapped onto a
+        // supported range.
+        targetFpsRange?.let {
+            builder.set(CaptureRequest.CONTROL_AE_TARGET_FPS_RANGE, it)
+        }
+
+        // Video stabilization (F1.6). Only set when requested AND the
+        // device advertises the ON mode; otherwise the template default
+        // stands (matching the pre-F1.6 behavior).
+        val stab = stabilization
+        if (stab != null) {
+            val modes = characteristics.get(
+                CameraCharacteristics.CONTROL_AVAILABLE_VIDEO_STABILIZATION_MODES,
+            ) ?: IntArray(0)
+            val on = CaptureRequest.CONTROL_VIDEO_STABILIZATION_MODE_ON
+            val off = CaptureRequest.CONTROL_VIDEO_STABILIZATION_MODE_OFF
+            when {
+                stab == "off" -> builder.set(
+                    CaptureRequest.CONTROL_VIDEO_STABILIZATION_MODE, off,
+                )
+                modes.contains(on) -> builder.set(
+                    CaptureRequest.CONTROL_VIDEO_STABILIZATION_MODE, on,
+                )
+            }
+        }
     }
 
     /**

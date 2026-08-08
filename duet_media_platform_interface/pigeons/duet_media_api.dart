@@ -179,10 +179,20 @@ class ApiResolutionConfig {
   ApiResolutionConfig({
     required this.preset,
     required this.fps,
+    this.stabilization,
   });
 
   final ApiResolutionPreset preset;
+
+  /// Target frame rate. Android pins CONTROL_AE_TARGET_FPS_RANGE to the
+  /// closest supported range; iOS sets activeVideoMin/MaxFrameDuration
+  /// when the chosen format supports it.
   final int fps;
+
+  /// Video stabilization: 'off', 'standard', 'cinematic' or 'auto'
+  /// (null = auto, the historical behavior). Android has no cinematic
+  /// tier — 'cinematic' maps to stabilization ON.
+  final String? stabilization;
 }
 
 class ApiDeviceCapabilities {
@@ -640,8 +650,12 @@ abstract class DuetMediaHostApi {
 
   /// Sets the zoom level (1.0 = no zoom) clamped to the camera's supported
   /// range. [cameraId] selects the camera in dual mode (null = primary).
+  /// [rampDurationMs] animates the zoom to [zoom] over that duration
+  /// (iOS ramps natively; Android steps the repeating request) instead
+  /// of jumping. Null/0 keeps the instant behavior. The future resolves
+  /// when the ramp has STARTED, not when it lands.
   @async
-  void setZoom(double zoom, String? cameraId);
+  void setZoom(double zoom, String? cameraId, int? rampDurationMs);
 
   /// Sets the exposure-compensation offset in EV stops, clamped (and on
   /// Android quantized to the compensation step) to the camera's

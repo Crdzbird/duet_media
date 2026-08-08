@@ -424,12 +424,13 @@ public class DuetMediaPlugin: NSObject, FlutterPlugin, DuetMediaHostApi {
     }
 
     func setZoom(
-        zoom: Double, cameraId: String?,
+        zoom: Double, cameraId: String?, rampDurationMs: Int64?,
         completion: @escaping (Result<Void, Error>) -> Void
     ) {
         runCameraControl(completion: completion) { coordinator, done in
             coordinator.setZoom(
-                zoom: zoom, cameraId: cameraId, completion: done
+                zoom: zoom, cameraId: cameraId,
+                rampDurationMs: rampDurationMs, completion: done
             )
         }
     }

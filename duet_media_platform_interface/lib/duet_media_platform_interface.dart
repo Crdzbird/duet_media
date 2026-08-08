@@ -172,10 +172,11 @@ abstract class DuetMediaPlatform extends PlatformInterface {
   // ignore: avoid_positional_boolean_parameters
   Future<void> setTorch(bool enabled, {String? cameraId});
 
-  /// Sets the zoom level (1.0 = no zoom), clamped to the camera's
-  /// supported range. [cameraId] selects the camera in dual mode
-  /// (null = primary).
-  Future<void> setZoom(double zoom, {String? cameraId});
+  /// Sets the zoom level, clamped to the camera's supported range.
+  ///
+  /// A non-null [ramp] animates to the target over that duration instead
+  /// of jumping (the future resolves when the ramp has started).
+  Future<void> setZoom(double zoom, {String? cameraId, Duration? ramp});
 
   /// Sets the auto-focus/metering point in normalized preview coordinates
   /// (0.0–1.0, x right, y down, relative to the upright preview).

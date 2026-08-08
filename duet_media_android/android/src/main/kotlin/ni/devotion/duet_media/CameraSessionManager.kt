@@ -195,6 +195,7 @@ class CameraSessionManager(
             initializeSingleSession(
                 mode,
                 resolutionFromPreset(primaryResolution?.preset ?: ApiResolutionPreset.FHD1080),
+                primaryResolution,
             )
         }
     }
@@ -329,8 +330,19 @@ class CameraSessionManager(
         withSession(onResult) { it.setExposureMode(mode, cameraId, onResult) }
     }
 
-    fun setZoom(zoom: Double, cameraId: String?, onResult: (Result<Unit>) -> Unit) {
-        withSession(onResult) { it.setZoom(zoom, cameraId, onResult) }
+    /** Config fps as Int, ignoring non-positive values. */
+    private fun fpsOf(config: ApiResolutionConfig?): Int? =
+        config?.fps?.toInt()?.takeIf { it > 0 }
+
+    fun setZoom(
+        zoom: Double,
+        cameraId: String?,
+        rampDurationMs: Long?,
+        onResult: (Result<Unit>) -> Unit,
+    ) {
+        withSession(onResult) {
+            it.setZoom(zoom, cameraId, rampDurationMs, onResult)
+        }
     }
 
     fun setFocusPoint(
@@ -463,6 +475,7 @@ class CameraSessionManager(
     private fun initializeSingleSession(
         mode: ApiCameraMode,
         resolution: Size,
+        primaryResolution: ApiResolutionConfig?,
     ): ApiTextureIds {
         val cameraManager =
             applicationContext.getSystemService(Context.CAMERA_SERVICE) as CameraManager
@@ -484,6 +497,8 @@ class CameraSessionManager(
             surfaceProducer = producer,
             resolution = resolution,
             sessionManager = this,
+            targetFps = fpsOf(primaryResolution),
+            stabilizationMode = primaryResolution?.stabilization,
         )
         // Sessions start at status 0; a device already hot at init applies
         // its ladder rung before any analyzer or streamer exists.
@@ -547,6 +562,10 @@ class CameraSessionManager(
             primaryResolution = primarySize,
             secondaryResolution = secondarySize,
             sessionManager = this,
+            primaryTargetFps = fpsOf(primaryResolution),
+            primaryStabilization = primaryResolution?.stabilization,
+            secondaryTargetFps = fpsOf(secondaryResolution),
+            secondaryStabilization = secondaryResolution?.stabilization,
         )
         // Sessions start at status 0; a device already hot at init applies
         // its ladder rung before any analyzer or streamer exists.

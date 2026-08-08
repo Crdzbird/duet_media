@@ -292,16 +292,26 @@ class ApiResolutionConfig {
   ApiResolutionConfig({
     required this.preset,
     required this.fps,
+    this.stabilization,
   });
 
   ApiResolutionPreset preset;
 
+  /// Target frame rate. Android pins CONTROL_AE_TARGET_FPS_RANGE to the
+  /// closest supported range; iOS sets activeVideoMin/MaxFrameDuration
+  /// when the chosen format supports it.
   int fps;
+
+  /// Video stabilization: 'off', 'standard', 'cinematic' or 'auto'
+  /// (null = auto, the historical behavior). Android has no cinematic
+  /// tier — 'cinematic' maps to stabilization ON.
+  String? stabilization;
 
   Object encode() {
     return <Object?>[
       preset,
       fps,
+      stabilization,
     ];
   }
 
@@ -310,6 +320,7 @@ class ApiResolutionConfig {
     return ApiResolutionConfig(
       preset: result[0]! as ApiResolutionPreset,
       fps: result[1]! as int,
+      stabilization: result[2] as String?,
     );
   }
 }
@@ -1612,7 +1623,11 @@ class DuetMediaHostApi {
 
   /// Sets the zoom level (1.0 = no zoom) clamped to the camera's supported
   /// range. [cameraId] selects the camera in dual mode (null = primary).
-  Future<void> setZoom(double zoom, String? cameraId) async {
+  /// [rampDurationMs] animates the zoom to [zoom] over that duration
+  /// (iOS ramps natively; Android steps the repeating request) instead
+  /// of jumping. Null/0 keeps the instant behavior. The future resolves
+  /// when the ramp has STARTED, not when it lands.
+  Future<void> setZoom(double zoom, String? cameraId, int? rampDurationMs) async {
     final String pigeonVar_channelName = 'dev.flutter.pigeon.duet_media_platform_interface.DuetMediaHostApi.setZoom$pigeonVar_messageChannelSuffix';
     final BasicMessageChannel<Object?> pigeonVar_channel = BasicMessageChannel<Object?>(
       pigeonVar_channelName,
@@ -1620,7 +1635,7 @@ class DuetMediaHostApi {
       binaryMessenger: pigeonVar_binaryMessenger,
     );
     final List<Object?>? pigeonVar_replyList =
-        await pigeonVar_channel.send(<Object?>[zoom, cameraId]) as List<Object?>?;
+        await pigeonVar_channel.send(<Object?>[zoom, cameraId, rampDurationMs]) as List<Object?>?;
     if (pigeonVar_replyList == null) {
       throw _createConnectionError(pigeonVar_channelName);
     } else if (pigeonVar_replyList.length > 1) {

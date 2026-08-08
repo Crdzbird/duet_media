@@ -222,6 +222,50 @@ func applyFlashMode(
     }
 }
 
+/// Ramps [device]'s zoom to [zoom] over [durationMs] (F1.2) using the
+/// native exponential ramp; the rate is derived from the current factor
+/// so the ramp lands on schedule. Falls back to an instant set when the
+/// distance is negligible.
+func applyZoomRamp(
+    _ zoom: Double, durationMs: Int64, to device: AVCaptureDevice
+) -> Result<Void, Error> {
+    let target = max(
+        device.minAvailableVideoZoomFactor,
+        min(CGFloat(zoom), device.maxAvailableVideoZoomFactor)
+    )
+    let current = device.videoZoomFactor
+    let seconds = Double(durationMs) / 1000.0
+    let octaves = abs(log2(Double(target / current)))
+    guard seconds > 0, octaves > 0.001 else {
+        return applyZoom(zoom, to: device)
+    }
+    do {
+        try device.lockForConfiguration()
+        // rate is in zoom-factor powers (octaves) per second.
+        device.ramp(
+            toVideoZoomFactor: target,
+            withRate: Float(octaves / seconds)
+        )
+        device.unlockForConfiguration()
+        return .success(())
+    } catch {
+        return .failure(error)
+    }
+}
+
+/// Maps the config's stabilization request onto AVFoundation (F1.6).
+/// Nil/unknown keeps .auto — the historical behavior.
+func stabilizationMode(
+    from name: String?
+) -> AVCaptureVideoStabilizationMode {
+    switch name {
+    case "off": return .off
+    case "standard": return .standard
+    case "cinematic": return .cinematic
+    default: return .auto
+    }
+}
+
 /// Locks or releases [device]'s focus at the current lens position
 /// (F1.3). Best-effort: devices without the mode keep their behavior.
 func applyFocusLock(
@@ -432,8 +476,11 @@ protocol CameraSessionProtocol: AnyObject {
 
     /// Sets the zoom factor (1.0 = no zoom), clamped to the device's
     /// available range, on the camera selected by [cameraId].
+    /// Sets zoom, clamped to the camera's range. A positive
+    /// [rampDurationMs] animates to the target via the native ramp; the
+    /// result resolves when the ramp has started.
     func setZoom(
-        zoom: Double, cameraId: String?,
+        zoom: Double, cameraId: String?, rampDurationMs: Int64?,
         completion: @escaping (Result<Void, Error>) -> Void
     )
 

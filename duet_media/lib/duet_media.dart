@@ -33,6 +33,7 @@ export 'package:duet_media_platform_interface/duet_media_platform_interface.dart
         DuetRecordingState,
         DuetResolutionConfig,
         DuetResolutionPreset,
+        DuetStabilizationMode,
         DuetStreamConfig,
         DuetStreamFrame,
         DuetTextureIds,
