@@ -210,10 +210,11 @@ class CameraSessionManager(
         maxDurationMs: Long?,
         audioEnabled: Boolean?,
         videoCodec: String?,
+        engine: String?,
     ) {
         activeSession?.startRecording(
             outputDirectory, videoBitrate, maxDurationMs, audioEnabled,
-            videoCodec,
+            videoCodec, engine,
         )
     }
 

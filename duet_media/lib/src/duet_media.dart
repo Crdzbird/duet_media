@@ -121,6 +121,7 @@ class DuetMedia {
     Duration? maxDuration,
     bool audioEnabled = true,
     DuetVideoCodec codec = DuetVideoCodec.h264,
+    DuetRecordingEngine engine = DuetRecordingEngine.mediaRecorder,
   }) =>
       _platform.startRecording(
         outputDirectory: outputDirectory,
@@ -128,6 +129,7 @@ class DuetMedia {
         maxDuration: maxDuration,
         audioEnabled: audioEnabled,
         codec: codec,
+        engine: engine,
       );
 
   /// Pauses the current recording.

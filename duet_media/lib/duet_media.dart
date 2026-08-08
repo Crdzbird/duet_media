@@ -5,6 +5,7 @@ export 'package:duet_media_platform_interface/duet_media_platform_interface.dart
     show
         
         
+        
         CaptureError,
         CaptureInfo,
         DualCameraMode,
@@ -31,6 +32,7 @@ export 'package:duet_media_platform_interface/duet_media_platform_interface.dart
         DuetPhotoCaptureConfig,
         DuetPreviewing,
         DuetRecording,
+        DuetRecordingEngine,
         DuetRecordingState,
         DuetResolutionConfig,
         DuetResolutionPreset,

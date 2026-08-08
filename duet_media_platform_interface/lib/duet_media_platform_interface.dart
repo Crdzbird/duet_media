@@ -92,6 +92,7 @@ abstract class DuetMediaPlatform extends PlatformInterface {
     Duration? maxDuration,
     bool audioEnabled = true,
     DuetVideoCodec codec = DuetVideoCodec.h264,
+    DuetRecordingEngine engine = DuetRecordingEngine.mediaRecorder,
   });
 
   /// Pauses the current recording.

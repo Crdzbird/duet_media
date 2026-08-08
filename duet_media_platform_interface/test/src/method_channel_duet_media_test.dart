@@ -52,9 +52,10 @@ class _RecordingHostApi extends DuetMediaHostApi {
     int? maxDurationMs,
     bool? audioEnabled,
     String? videoCodec,
+    String? engine,
   ) async {
     recordingArgs = [outputDirectory, videoBitrate, maxDurationMs,
-        audioEnabled, videoCodec];
+        audioEnabled, videoCodec, engine];
     _record('startRecording');
   }
 
@@ -401,9 +402,13 @@ void main() {
   });
 
   group('startRecording', () {
-    test('passes audioEnabled true and h264 by default', () async {
+    test('passes audioEnabled true, h264, mediaRecorder by default',
+        () async {
       await platform.startRecording();
-      expect(hostApi.recordingArgs, [null, null, null, true, 'h264']);
+      expect(
+        hostApi.recordingArgs,
+        [null, null, null, true, 'h264', 'mediaRecorder'],
+      );
     });
 
     test('passes all arguments through', () async {
@@ -413,10 +418,11 @@ void main() {
         maxDuration: const Duration(seconds: 30),
         audioEnabled: false,
         codec: DuetVideoCodec.hevc,
+        engine: DuetRecordingEngine.mediaCodec,
       );
       expect(
         hostApi.recordingArgs,
-        ['/videos', 1000000, 30000, false, 'hevc'],
+        ['/videos', 1000000, 30000, false, 'hevc', 'mediaCodec'],
       );
     });
   });

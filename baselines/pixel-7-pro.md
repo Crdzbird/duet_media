@@ -76,6 +76,28 @@ frames the worker would discard), analyzed cadence ~4.7 fps at 55 ms
 inference — busy fraction ≈ 0.55 × 4.7 ≈ 26%, right at target given
 EMA lag on a warming device.
 
+## Recording-engine A/B (2026-08-08, roadmap P3.4 spike)
+
+5 s clip per engine, same session, 1080p, requested 4 Mbps, video-only
+(manual run, cooler device — early scenarios back at skip=1):
+
+```
+rec_engine=mediaRecorder bytes=11740758 stopLatencyMs=1 thumb=true   (~18.8 Mbit/s actual)
+rec_engine=mediaCodec    bytes=1182924  stopLatencyMs=2 thumb=true   (~1.9 Mbit/s actual)
+```
+
+**Verdict: the spike engine is viable as the F3.1 foundation.** The
+MediaCodec+MediaMuxer engine records, finalizes and produces a valid,
+decodable MP4 (the thumbnail generator extracted its poster frame, which
+requires a proper moov + keyframe) with stop-latency parity and zero
+crashes. Bitrate governance is the telling difference: at the same 4 Mbps
+request the MediaRecorder hardware path overshot ~4.7x while MediaCodec's
+default VBR undershot on a static scene — and only MediaCodec exposes the
+knob to pin it (KEY_BITRATE_MODE CBR). Decision: MediaRecorder stays the
+production default (audio, info callbacks, maturity); the MediaCodec
+engine is the composition seam for F3.1, with audio (AudioRecord -> AAC
+-> muxer leg) and a bitrate-mode knob as the parity work.
+
 ## Readings
 
 - **Inference is the budget: ~42 ms/frame** (XNNPACK CPU). Motion+human

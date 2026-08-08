@@ -55,7 +55,10 @@ class SingleCameraSession(
     // needs @Volatile and check-then-act sequences cannot race.
     private var cameraDevice: CameraDevice? = null
     private var captureSession: CameraCaptureSession? = null
-    private var mediaRecorder: MediaRecorder? = null
+    // The active recording engine (P3.4): MediaRecorderEngine by default,
+    // MediaCodecRecorder when startRecording selects the experimental
+    // engine. Camera-thread confined like all recording state.
+    private var recordingEngine: RecordingEngine? = null
 
     private val cameraThread = HandlerThread("CameraThread-$cameraId").apply { start() }
     private val cameraHandler = Handler(cameraThread.looper)
@@ -305,7 +308,7 @@ class SingleCameraSession(
     /**
      * Full-session teardown for a lost camera device (disconnect or device
      * error, at open time or mid-session). Closing just the device would
-     * leave stale captureSession/mediaRecorder/analysis state behind; this
+     * leave stale captureSession/recordingEngine/analysis state behind; this
      * returns the whole session to the "initialized" state for Dart to
      * re-arm via startPreview().
      *
@@ -378,11 +381,12 @@ class SingleCameraSession(
         maxDurationMs: Long?,
         audioEnabled: Boolean?,
         videoCodec: String?,
+        engine: String?,
     ) {
         runOnCameraThread {
             startRecordingOnCameraThread(
                 outputDirectory, videoBitrate, maxDurationMs, audioEnabled,
-                videoCodec,
+                videoCodec, engine,
             )
         }
     }
@@ -393,6 +397,7 @@ class SingleCameraSession(
         maxDurationMs: Long?,
         audioEnabled: Boolean?,
         videoCodec: String? = null,
+        engine: String? = null,
     ) {
         val device = cameraDevice ?: run {
             sessionManager.sendError("no_camera", "Camera not opened", cameraId)
@@ -417,11 +422,38 @@ class SingleCameraSession(
         currentOutputPath = outputFile.absolutePath
 
         try {
-            setupMediaRecorder(
-                outputFile, videoBitrate,
-                recordAudio = audioEnabled != false,
-                videoCodec = videoCodec,
-            )
+            recordingEngine = if (engine == "mediaCodec") {
+                // P3.4 spike engine: video-only; an audio request is
+                // honored as video-only with a notice rather than failing
+                // the recording.
+                if (audioEnabled != false) {
+                    sessionManager.sendCaptureEvent(
+                        ApiCaptureEvent(
+                            type = "info",
+                            message = "mediaCodec engine is video-only " +
+                                "(spike): recording without audio",
+                            cameraId = cameraId,
+                        ),
+                    )
+                }
+                MediaCodecRecorder(
+                    outputPath = outputFile.absolutePath,
+                    width = resolution.width,
+                    height = resolution.height,
+                    bitrate = videoBitrate
+                        ?.coerceIn(MIN_VIDEO_BITRATE, Int.MAX_VALUE.toLong())
+                        ?.toInt()
+                        ?: DEFAULT_VIDEO_BITRATE,
+                    videoCodec = videoCodec,
+                    orientationHintDegrees = captureOrientationDegrees(),
+                )
+            } else {
+                setupMediaRecorder(
+                    outputFile, videoBitrate,
+                    recordAudio = audioEnabled != false,
+                    videoCodec = videoCodec,
+                )
+            }
             createRecordingSession(device)
             // Manual max-duration auto-stop arms the same timer slot the
             // detection path uses (the detection path always passes null here
@@ -433,9 +465,8 @@ class SingleCameraSession(
             // recorder or leave stale output state behind.
             recordingStartPending = false
             recordingStartAborted = false
-            mediaRecorder?.reset()
-            mediaRecorder?.release()
-            mediaRecorder = null
+            recordingEngine?.abandonAndRelease()
+            recordingEngine = null
             currentOutputPath = null
             sessionManager.sendError("recording_error", "Failed to start recording: ${e.message}", cameraId)
         }
@@ -445,7 +476,7 @@ class SingleCameraSession(
         runOnCameraThread {
             if (!isRecording || isPaused) return@runOnCameraThread
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.N) {
-                mediaRecorder?.pause()
+                recordingEngine?.pause()
                 // Freeze the auto-stop: capture the remaining time, then
                 // cancel the wall-clock timer so the paused recording is not
                 // killed when the window elapses. isPaused is set first so
@@ -467,7 +498,7 @@ class SingleCameraSession(
         runOnCameraThread {
             if (!isRecording || !isPaused) return@runOnCameraThread
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.N) {
-                mediaRecorder?.resume()
+                recordingEngine?.resume()
                 isPaused = false
                 // Shift the detection hard-cap anchor by the paused duration
                 // so the cap measures recorded time, then re-arm the auto-stop
@@ -502,17 +533,10 @@ class SingleCameraSession(
             if (recordingStartPending) recordingStartAborted = true
             return
         }
-        val recorderStopped = try {
-            mediaRecorder?.stop()
-            true
-        } catch (_: Exception) {
-            // stop() throws when no data was recorded — the file is junk
-            // and must not be announced via VideoFileReady below.
-            false
-        }
-        mediaRecorder?.reset()
-        mediaRecorder?.release()
-        mediaRecorder = null
+        // stopAndRelease reports whether a playable file was finalized —
+        // a junk file must not be announced via VideoFileReady below.
+        val recorderStopped = recordingEngine?.stopAndRelease() ?: false
+        recordingEngine = null
         isRecording = false
         isPaused = false
 
@@ -1306,9 +1330,11 @@ class SingleCameraSession(
         analysisReader?.close()
         analysisReader = null
         if (isRecording) {
-            try { mediaRecorder?.stop() } catch (_: Exception) {}
-            mediaRecorder?.release()
-            mediaRecorder = null
+            try {
+                recordingEngine?.stopAndRelease()
+            } catch (_: Exception) {
+            }
+            recordingEngine = null
             isRecording = false
         }
         captureSession?.close()
@@ -1738,15 +1764,15 @@ class SingleCameraSession(
         videoBitrate: Long?,
         recordAudio: Boolean,
         videoCodec: String? = null,
-    ) {
-        mediaRecorder = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+    ): MediaRecorderEngine {
+        val recorder = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
             MediaRecorder(context)
         } else {
             @Suppress("DEPRECATION")
             MediaRecorder()
         }
 
-        mediaRecorder?.apply {
+        recorder.apply {
             if (recordAudio) setAudioSource(MediaRecorder.AudioSource.MIC)
             setVideoSource(MediaRecorder.VideoSource.SURFACE)
             setOutputFormat(MediaRecorder.OutputFormat.MPEG_4)
@@ -1791,6 +1817,7 @@ class SingleCameraSession(
             }
             prepare()
         }
+        return MediaRecorderEngine(recorder)
     }
 
     private fun createRecordingSession(device: CameraDevice) {
@@ -1799,7 +1826,7 @@ class SingleCameraSession(
         // target and the recorder keeps encoding.
         val previewSurface =
             if (previewSurfaceValid) surfaceProducer.surface else null
-        val recorderSurface = mediaRecorder!!.surface
+        val recorderSurface = recordingEngine!!.surface
 
         captureSession?.close()
         captureSession = null
@@ -1825,9 +1852,8 @@ class SingleCameraSession(
                         recordingStartPending = false
                         recordingStartAborted = false
                         cancelRecordingAutoStop()
-                        mediaRecorder?.reset()
-                        mediaRecorder?.release()
-                        mediaRecorder = null
+                        recordingEngine?.abandonAndRelease()
+                        recordingEngine = null
                         currentOutputPath?.let { File(it).delete() }
                         currentOutputPath = null
                         createPreviewSession()
@@ -1851,7 +1877,7 @@ class SingleCameraSession(
                             // rebuild (startFrameAnalysis while recording)
                             // the recorder is already live and start()
                             // would throw IllegalStateException.
-                            mediaRecorder?.start()
+                            recordingEngine?.start()
                             isRecording = true
                             recordingStartPending = false
                             sessionManager.sendStateChanged("recording")
@@ -1872,9 +1898,8 @@ class SingleCameraSession(
                     isRecording = false
                     isPaused = false
                     cancelRecordingAutoStop()
-                    mediaRecorder?.reset()
-                    mediaRecorder?.release()
-                    mediaRecorder = null
+                    recordingEngine?.abandonAndRelease()
+                    recordingEngine = null
                     currentOutputPath = null
                     sessionManager.sendError("session_error", "Failed to configure recording session", cameraId)
                     createPreviewSession()

@@ -14,6 +14,7 @@ export 'duet_focus_mode.dart';
 export 'duet_frame_analysis_config.dart';
 export 'duet_lens_direction.dart';
 export 'duet_photo_capture_config.dart';
+export 'duet_recording_engine.dart';
 export 'duet_recording_state.dart';
 export 'duet_resolution_config.dart';
 export 'duet_resolution_preset.dart';

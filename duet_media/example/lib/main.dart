@@ -180,6 +180,36 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
         await _media.stopRecording();
         await _media.stopFrameAnalysis();
       }
+      // Recording-engine A/B (P3.4 spike): a 5 s clip per engine at the
+      // same bitrate — comparable size, stop latency (stop call ->
+      // videoFileReady) and thumbnail presence per engine.
+      for (final engine in DuetRecordingEngine.values) {
+        final ready = Completer<VideoFileReady>();
+        final sub = _media.captureEventStream.listen((e) {
+          if (e is VideoFileReady && !ready.isCompleted) ready.complete(e);
+        });
+        try {
+          await _media.startRecording(
+            videoBitrate: 4000000,
+            audioEnabled: false,
+            engine: engine,
+          );
+          await Future<void>.delayed(const Duration(seconds: 5));
+          final stopT0 = DateTime.now();
+          await _media.stopRecording();
+          final event =
+              await ready.future.timeout(const Duration(seconds: 10));
+          final stopMs =
+              DateTime.now().difference(stopT0).inMilliseconds;
+          final bytes = File(event.filePath).lengthSync();
+          b.writeln('rec_engine=${engine.name} bytes=$bytes '
+              'stopLatencyMs=$stopMs thumb=${event.thumbnailPath != null}');
+        } on Exception catch (e) {
+          b.writeln('rec_engine=${engine.name} ERROR: $e');
+        } finally {
+          await sub.cancel();
+        }
+      }
       if (front != null) {
         b
           ..writeln('switch_to_front_ms='

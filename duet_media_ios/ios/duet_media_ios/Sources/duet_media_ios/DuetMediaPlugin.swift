@@ -257,8 +257,11 @@ public class DuetMediaPlugin: NSObject, FlutterPlugin, DuetMediaHostApi {
         maxDurationMs: Int64?,
         audioEnabled: Bool?,
         videoCodec: String?,
+        engine: String?,
         completion: @escaping (Result<Void, Error>) -> Void
     ) {
+        // engine is Android's P3.4 knob; AVAssetWriter already provides
+        // per-frame control, so both values behave identically here.
         // Video-only recording ([audioEnabled] false) never touches the
         // microphone, so the audio permission flow (and its prompt) is
         // skipped entirely.
