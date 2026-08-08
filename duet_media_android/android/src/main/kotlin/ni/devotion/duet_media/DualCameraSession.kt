@@ -2571,9 +2571,12 @@ class DualCameraSession(
                     // The recording start may already have been aborted (the
                     // other camera's configuration failed and the previews
                     // were rebuilt): this late session is stale — close it
-                    // and leave the rebuilt preview alone.
+                    // and leave the rebuilt preview alone. A composite
+                    // recording (F3.1) has no per-camera recorders — its
+                    // pipeline is the liveness marker (the abort paths
+                    // clear both).
                     val recorder = if (isPrimary) primaryRecorder else secondaryRecorder
-                    if (recorder == null) {
+                    if (recorder == null && compositePipeline == null) {
                         session.close()
                         return
                     }

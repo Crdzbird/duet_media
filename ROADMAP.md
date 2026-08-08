@@ -123,13 +123,15 @@ control-refresh machinery and capability plumbing:
 
 ### F3. Capture features (new capabilities)
 
-- **F3.1 Composited dual recording (flagship)** — one output file with
-  PiP/side-by-side layout, composited natively (OpenGL/Metal into one
-  encoder surface). Stage 1 (layout API: `DuetCompositeConfig`) and
-  Stage 2 (Android GL compositor on the MediaCodec engine) implemented;
-  DEVICE VALIDATION PENDING (benchmark composite scenario + poster-frame
-  visual check ready in the example). Stage 3 (iOS Metal) stays gated on
-  the iOS hardware batch. | XL, staged
+- **F3.1 Composited dual recording (flagship)** — Stages 1-2 ✅
+  DEVICE-VALIDATED: `DuetCompositeConfig` + Android GL compositor into
+  the MediaCodec engine. Pixel run: one finalized file (6.4 s clip for
+  6.5 s wall), ~30 fps composited render, mid-clip poster shows the
+  front-camera inset (luma-matched to the live preview) over the back
+  canvas. The stale-session guard needed a composite-aware fix (per-
+  camera recorders are null in composite mode). `pipPosition` is in the
+  recorded-canvas frame (documented). Stage 3 (iOS Metal) stays gated
+  on the iOS hardware batch. | XL, staged
 - **F3.2 ✅ timelapse (high-fps still open) Timelapse & high-fps** —
   `startRecording(timelapseSpeed: 8)`: MediaRecorder captureRate /
   MediaCodec+iOS pts scaling; device-verified ~7 s wall → 0.86-0.88 s
