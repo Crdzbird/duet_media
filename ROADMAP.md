@@ -131,14 +131,15 @@ control-refresh machinery and capability plumbing:
 - **F3.2 Timelapse & high-fps** — timelapse = frame-interval capture into
   the writer (needs P3.4); high-fps = 60/120 capture where hardware
   allows (needs F1.5). | M–L
-- **F3.3 HEVC + bitrate/codec config** — H.264-only today; HEVC halves
-  file sizes. Android easy via MediaRecorder profile, better under P3.4;
-  iOS is a writer-settings flag. | S–M
+- **F3.3 ✅ HEVC + bitrate/codec config** — `startRecording(codec: hevc)`
+  (Android MediaRecorder HEVC on API 24+ with H.264 fallback below; iOS
+  writer codec flag). Bitrate was already exposed. | S–M
 - **F3.4 Gallery/MediaStore save + EXIF** — optional save-to-gallery
   (scoped storage / PHPhotoLibrary) and GPS/orientation EXIF enrichment;
   today files land in app dirs only and apps re-implement this. | M
-- **F3.5 Video thumbnails** — return a poster frame path with
-  `VideoFileReady` (both platforms have cheap APIs). | S
+- **F3.5 ✅ Video thumbnails** — `VideoFileReady.thumbnailPath` carries a
+  JPEG poster frame (`<video>.thumb.jpg`; MediaMetadataRetriever /
+  AVAssetImageGenerator, null on failure). | S
 
 ### F4. API ergonomics & adoption (usability)
 

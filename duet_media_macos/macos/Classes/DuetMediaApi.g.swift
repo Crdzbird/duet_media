@@ -867,6 +867,10 @@ struct ApiCaptureEvent {
   var type: String
   var filePath: String? = nil
   var cameraId: String? = nil
+  /// For videoFileReady: path of a JPEG poster frame generated from the
+  /// finalized recording (F3.5). Null when generation failed or the
+  /// platform does not produce one.
+  var thumbnailPath: String? = nil
   var stateName: String? = nil
   var message: String? = nil
   var code: String? = nil
@@ -877,14 +881,16 @@ struct ApiCaptureEvent {
     let type = pigeonVar_list[0] as! String
     let filePath: String? = nilOrValue(pigeonVar_list[1])
     let cameraId: String? = nilOrValue(pigeonVar_list[2])
-    let stateName: String? = nilOrValue(pigeonVar_list[3])
-    let message: String? = nilOrValue(pigeonVar_list[4])
-    let code: String? = nilOrValue(pigeonVar_list[5])
+    let thumbnailPath: String? = nilOrValue(pigeonVar_list[3])
+    let stateName: String? = nilOrValue(pigeonVar_list[4])
+    let message: String? = nilOrValue(pigeonVar_list[5])
+    let code: String? = nilOrValue(pigeonVar_list[6])
 
     return ApiCaptureEvent(
       type: type,
       filePath: filePath,
       cameraId: cameraId,
+      thumbnailPath: thumbnailPath,
       stateName: stateName,
       message: message,
       code: code
@@ -895,6 +901,7 @@ struct ApiCaptureEvent {
       type,
       filePath,
       cameraId,
+      thumbnailPath,
       stateName,
       message,
       code,
@@ -1078,7 +1085,10 @@ protocol DuetMediaHostApi {
   /// [videoBitrate] is bits/second (null = platform default); recording
   /// stops automatically after [maxDurationMs] when set, emitting the usual
   /// file-ready events. [audioEnabled] false records video-only (null=true).
-  func startRecording(outputDirectory: String?, videoBitrate: Int64?, maxDurationMs: Int64?, audioEnabled: Bool?, completion: @escaping (Result<Void, Error>) -> Void)
+  /// [videoCodec] is 'h264' (default) or 'hevc' (F3.3 — roughly half the
+  /// file size at equal quality; Android falls back to H.264 below
+  /// API 24).
+  func startRecording(outputDirectory: String?, videoBitrate: Int64?, maxDurationMs: Int64?, audioEnabled: Bool?, videoCodec: String?, completion: @escaping (Result<Void, Error>) -> Void)
   func pauseRecording(completion: @escaping (Result<Void, Error>) -> Void)
   func resumeRecording(completion: @escaping (Result<Void, Error>) -> Void)
   func stopRecording(completion: @escaping (Result<Void, Error>) -> Void)
@@ -1260,6 +1270,9 @@ class DuetMediaHostApiSetup {
     /// [videoBitrate] is bits/second (null = platform default); recording
     /// stops automatically after [maxDurationMs] when set, emitting the usual
     /// file-ready events. [audioEnabled] false records video-only (null=true).
+    /// [videoCodec] is 'h264' (default) or 'hevc' (F3.3 — roughly half the
+    /// file size at equal quality; Android falls back to H.264 below
+    /// API 24).
     let startRecordingChannel = FlutterBasicMessageChannel(name: "dev.flutter.pigeon.duet_media_platform_interface.DuetMediaHostApi.startRecording\(channelSuffix)", binaryMessenger: binaryMessenger, codec: codec)
     if let api = api {
       startRecordingChannel.setMessageHandler { message, reply in
@@ -1268,7 +1281,8 @@ class DuetMediaHostApiSetup {
         let videoBitrateArg: Int64? = nilOrValue(args[1])
         let maxDurationMsArg: Int64? = nilOrValue(args[2])
         let audioEnabledArg: Bool? = nilOrValue(args[3])
-        api.startRecording(outputDirectory: outputDirectoryArg, videoBitrate: videoBitrateArg, maxDurationMs: maxDurationMsArg, audioEnabled: audioEnabledArg) { result in
+        let videoCodecArg: String? = nilOrValue(args[4])
+        api.startRecording(outputDirectory: outputDirectoryArg, videoBitrate: videoBitrateArg, maxDurationMs: maxDurationMsArg, audioEnabled: audioEnabledArg, videoCodec: videoCodecArg) { result in
           switch result {
           case .success:
             reply(wrapResult(nil))

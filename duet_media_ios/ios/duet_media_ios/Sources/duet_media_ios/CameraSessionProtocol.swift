@@ -266,6 +266,30 @@ func stabilizationMode(
     }
 }
 
+/// Extracts the recording's first frame into `<video>.thumb.jpg`
+/// (F3.5). Nil on any failure — the thumbnail is a convenience, never a
+/// reason to degrade the videoFileReady event. Runs synchronously on the
+/// caller (writer completion queues, post-recording).
+func generateVideoThumbnail(for videoURL: URL) -> String? {
+    let asset = AVAsset(url: videoURL)
+    let generator = AVAssetImageGenerator(asset: asset)
+    generator.appliesPreferredTrackTransform = true
+    guard let cgImage = try? generator.copyCGImage(
+        at: .zero, actualTime: nil
+    ) else { return nil }
+    let image = UIImage(cgImage: cgImage)
+    guard let data = image.jpegData(compressionQuality: 0.8) else {
+        return nil
+    }
+    let thumbURL = URL(fileURLWithPath: videoURL.path + ".thumb.jpg")
+    do {
+        try data.write(to: thumbURL)
+        return thumbURL.path
+    } catch {
+        return nil
+    }
+}
+
 /// Locks or releases [device]'s focus at the current lens position
 /// (F1.3). Best-effort: devices without the mode keep their behavior.
 func applyFocusLock(
@@ -393,7 +417,7 @@ protocol CameraSessionProtocol: AnyObject {
     /// audio because the single microphone routes only to the back file.
     func startRecording(
         outputDirectory: String?, videoBitrate: Int64?, maxDurationMs: Int64?,
-        audioEnabled: Bool?
+        audioEnabled: Bool?, videoCodec: String?
     )
 
     /// Pauses the current recording.

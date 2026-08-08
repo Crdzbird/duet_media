@@ -62,7 +62,8 @@ final class MediaFileWriter {
         height: Int,
         bitrate: Int64? = nil,
         rotationDegrees: Int = 0,
-        includeAudio: Bool = true
+        includeAudio: Bool = true,
+        videoCodec: String? = nil
     ) throws {
         try writerQueue.sync {
             try startWritingLocked(
@@ -71,7 +72,8 @@ final class MediaFileWriter {
                 height: height,
                 bitrate: bitrate,
                 rotationDegrees: rotationDegrees,
-                includeAudio: includeAudio
+                includeAudio: includeAudio,
+                videoCodec: videoCodec
             )
         }
     }
@@ -173,7 +175,7 @@ final class MediaFileWriter {
 
     private func startWritingLocked(
         to url: URL, width: Int, height: Int, bitrate: Int64?,
-        rotationDegrees: Int, includeAudio: Bool
+        rotationDegrees: Int, includeAudio: Bool, videoCodec: String?
     ) throws {
         outputURL = url
         timeOffset = .zero
@@ -184,8 +186,12 @@ final class MediaFileWriter {
 
         let writer = try AVAssetWriter(outputURL: url, fileType: .mp4)
 
+        // HEVC (F3.3) roughly halves the file size at equal quality; H.264
+        // stays the universally-playable default.
+        let codec: AVVideoCodecType =
+            videoCodec == "hevc" ? .hevc : .h264
         var videoSettings: [String: Any] = [
-            AVVideoCodecKey: AVVideoCodecType.h264,
+            AVVideoCodecKey: codec,
             AVVideoWidthKey: width,
             AVVideoHeightKey: height,
         ]

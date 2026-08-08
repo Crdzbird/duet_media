@@ -440,10 +440,12 @@ class DualCameraSession(
         videoBitrate: Long?,
         maxDurationMs: Long?,
         audioEnabled: Boolean?,
+        videoCodec: String?,
     ) {
         runOnPrimaryThread {
             startRecordingOnPrimaryThread(
                 outputDirectory, videoBitrate, maxDurationMs, audioEnabled,
+                videoCodec,
             )
         }
     }
@@ -453,6 +455,7 @@ class DualCameraSession(
         videoBitrate: Long?,
         maxDurationMs: Long?,
         audioEnabled: Boolean?,
+        videoCodec: String? = null,
     ) {
         val primaryDev = primaryDevice ?: run {
             sessionManager.sendError("no_camera", "Primary camera not opened", primaryCameraId)
@@ -491,11 +494,11 @@ class DualCameraSession(
         try {
             primaryRecorder = prepareValidatedRecorder(
                 primaryDev, primaryFile, videoBitrate, isPrimary = true,
-                recordAudio = recordAudio,
+                recordAudio = recordAudio, videoCodec = videoCodec,
             )
             secondaryRecorder = prepareValidatedRecorder(
                 secondaryDev, secondaryFile, videoBitrate, isPrimary = false,
-                recordAudio = recordAudio,
+                recordAudio = recordAudio, videoCodec = videoCodec,
             )
 
             createRecordingSession(primaryDev, primaryRecorder!!.surface, true)
@@ -538,13 +541,17 @@ class DualCameraSession(
         videoBitrate: Long?,
         isPrimary: Boolean,
         recordAudio: Boolean,
+        videoCodec: String? = null,
     ): MediaRecorder {
         val cameraId = if (isPrimary) primaryCameraId else secondaryCameraId
         while (true) {
             val resolution =
                 if (isPrimary) effectivePrimaryResolution else effectiveSecondaryResolution
             val recorder =
-                createMediaRecorder(outputFile, resolution, videoBitrate, cameraId, recordAudio)
+                createMediaRecorder(
+                    outputFile, resolution, videoBitrate, cameraId,
+                    recordAudio, videoCodec,
+                )
             validateSessionConfiguration(device, isPrimary, recorder.surface)
             val settled =
                 if (isPrimary) effectivePrimaryResolution else effectiveSecondaryResolution
@@ -2367,6 +2374,7 @@ class DualCameraSession(
         videoBitrate: Long?,
         cameraId: String,
         recordAudio: Boolean,
+        videoCodec: String? = null,
     ): MediaRecorder {
         val recorder = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
             MediaRecorder(context)
@@ -2388,7 +2396,7 @@ class DualCameraSession(
                 )
                 setVideoFrameRate(30)
                 setVideoSize(resolution.width, resolution.height)
-                setVideoEncoder(MediaRecorder.VideoEncoder.H264)
+                setVideoEncoder(videoEncoderFor(videoCodec))
                 if (recordAudio) {
                     setAudioEncoder(MediaRecorder.AudioEncoder.AAC)
                     setAudioEncodingBitRate(128_000)

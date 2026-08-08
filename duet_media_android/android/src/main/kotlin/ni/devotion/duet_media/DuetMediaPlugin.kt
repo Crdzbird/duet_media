@@ -251,6 +251,7 @@ class DuetMediaPlugin : FlutterPlugin, DuetMediaHostApi {
         videoBitrate: Long?,
         maxDurationMs: Long?,
         audioEnabled: Boolean?,
+        videoCodec: String?,
         callback: (Result<Unit>) -> Unit,
     ) {
         // Recording captures audio unless explicitly disabled; only an
@@ -269,7 +270,10 @@ class DuetMediaPlugin : FlutterPlugin, DuetMediaHostApi {
             return
         }
         runInBackground(callback) { manager ->
-            manager.startRecording(outputDirectory, videoBitrate, maxDurationMs, audioEnabled)
+            manager.startRecording(
+                outputDirectory, videoBitrate, maxDurationMs, audioEnabled,
+                videoCodec,
+            )
         }
     }
 
