@@ -234,6 +234,32 @@ use (see the example app, which downloads
 Any single-input object-detection model with the standard
 boxes/classes/scores/count output signature works.
 
+### Choosing a model
+
+Accepted input formats: **uint8** (fully-quantized, recommended) and
+**float32** ([1,H,W,3]; pixels are fed as `(v - 127.5) / 127.5`, the
+standard SSD/EfficientDet float-export contract). fp16-quantized models
+expose float32 I/O, so they work too. The input size is read from the
+model — any EfficientDet-Lite variant loads unmodified.
+
+Measured on a Pixel 7 Pro (XNNPACK, 4 threads — see
+`baselines/pixel-7-pro.md` for methodology):
+
+| Model | Input | Inference | Notes |
+|-------|-------|-----------|-------|
+| EfficientDet-Lite0 int8 | 320×320 | **~42 ms** | the measured default; ~15 fps analysis single-camera |
+| EfficientDet-Lite1 int8 | 384×384 | not yet measured | expect roughly 1.5–2× Lite0 (scales with input area + depth) |
+| EfficientDet-Lite2 int8 | 448×448 | not yet measured | expect roughly 2.5–3.5× Lite0; pair with `analysisLoadTarget` |
+
+Run the example app's flask-button benchmark with your model to get real
+numbers before committing to a variant — estimates above are
+input-area scaling, not measurements. Related knobs on
+`DuetFrameAnalysisConfig`: `detectionThreshold` (score floor),
+`maxDetections` (1–64 boxes per frame, default 16),
+`analysisLoadTarget` (auto-tunes cadence to a CPU budget), and
+`preferredDelegate` (the auto ladder is XNNPACK → CPU; NNAPI measured
+~10× slower than XNNPACK on Tensor G2 and is opt-in only).
+
 ## Architecture
 
 Federated plugin with 4 packages:

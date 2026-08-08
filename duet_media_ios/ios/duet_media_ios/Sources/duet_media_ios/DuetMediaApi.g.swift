@@ -570,6 +570,11 @@ struct ApiFrameAnalysisConfig {
   /// frame is reported as low-light. Detection models are unreliable in
   /// the dark; callers can surface a warning or switch behavior.
   var lowLightThreshold: Double? = nil
+  /// Maximum detections reported per analyzed frame (bounding boxes and
+  /// the winner scan). Clamped to 1-64 by the platforms; null keeps the
+  /// historical default of 16. The model's own post-process cap (often
+  /// 25) still applies underneath.
+  var maxDetections: Int64? = nil
 
 
   // swift-format-ignore: AlwaysUseLowerCamelCase
@@ -590,6 +595,7 @@ struct ApiFrameAnalysisConfig {
     let preferredDelegate: String? = nilOrValue(pigeonVar_list[13])
     let analysisLoadTarget: Double? = nilOrValue(pigeonVar_list[14])
     let lowLightThreshold: Double? = nilOrValue(pigeonVar_list[15])
+    let maxDetections: Int64? = nilOrValue(pigeonVar_list[16])
 
     return ApiFrameAnalysisConfig(
       skipFrames: skipFrames,
@@ -607,7 +613,8 @@ struct ApiFrameAnalysisConfig {
       consecutiveHits: consecutiveHits,
       preferredDelegate: preferredDelegate,
       analysisLoadTarget: analysisLoadTarget,
-      lowLightThreshold: lowLightThreshold
+      lowLightThreshold: lowLightThreshold,
+      maxDetections: maxDetections
     )
   }
   func toList() -> [Any?] {
@@ -628,6 +635,7 @@ struct ApiFrameAnalysisConfig {
       preferredDelegate,
       analysisLoadTarget,
       lowLightThreshold,
+      maxDetections,
     ]
   }
 }

@@ -150,9 +150,12 @@ typedef struct {
 } Detection;
 
 /// Loads a TFLite object-detection model into `ctx` from `model_path`.
-/// Returns 1 on success, 0 on failure (including when TFLite is not linked on
-/// this platform). The swap is atomic: a previously loaded model keeps
-/// running when the new load fails, so callers may hot-swap mid-analysis.
+/// Accepts uint8 (quantized) and float32 input models ([1,H,W,3]; float
+/// inputs are fed (pixel - 127.5) / 127.5, the standard SSD/EfficientDet
+/// float-export contract). Returns 1 on success, 0 on failure (including
+/// when TFLite is not linked on this platform). The swap is atomic: a
+/// previously loaded model keeps running when the new load fails, so
+/// callers may hot-swap mid-analysis.
 /// `delegate_preference` picks the acceleration rung: 0 = auto ladder
 /// (Android: NNAPI -> XNNPACK -> CPU; other platforms: XNNPACK -> CPU),
 /// 1 = NNAPI only-then-CPU, 2 = XNNPACK only-then-CPU, 3 = plain CPU.

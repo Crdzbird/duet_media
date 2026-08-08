@@ -154,7 +154,8 @@ static jboolean nativeLoadModel(
 static jfloatArray nativeDetectObjects(
     JNIEnv* env, jclass /*cls*/,
     jlong handle, jbyteArray yPlane,
-    jint width, jint height, jint rowStride, jfloat threshold
+    jint width, jint height, jint rowStride, jfloat threshold,
+    jint maxDetections
 ) {
     if (!checkGeometry(env, width, height, rowStride) ||
         !checkPlane(env, yPlane,
@@ -164,12 +165,15 @@ static jfloatArray nativeDetectObjects(
     jbyte* bytes = env->GetByteArrayElements(yPlane, nullptr);
     if (bytes == nullptr) return nullptr;  // OOM pending
 
-    constexpr int32_t kMax = 16;
-    Detection dets[kMax];
+    // maxDetections is clamped to the fixed stack buffer (P2.3 knob).
+    constexpr int32_t kCap = 64;
+    Detection dets[kCap];
+    const int32_t maxOut =
+        maxDetections < 1 ? 1 : (maxDetections > kCap ? kCap : maxDetections);
     const int32_t n = detect_objects(
         asContext(handle),
         reinterpret_cast<const uint8_t*>(bytes),
-        width, height, rowStride, threshold, dets, kMax
+        width, height, rowStride, threshold, dets, maxOut
     );
     env->ReleaseByteArrayElements(yPlane, bytes, JNI_ABORT);
     return detectionsToArray(env, dets, n);
@@ -244,7 +248,7 @@ static jfloatArray nativeDetectObjectsYuv(
     jlong handle, jbyteArray yPlane, jbyteArray uPlane, jbyteArray vPlane,
     jint width, jint height,
     jint yRowStride, jint uvRowStride, jint uvPixelStride,
-    jfloat threshold
+    jfloat threshold, jint maxDetections
 ) {
     if (!checkGeometry(env, width, height, yRowStride)) return nullptr;
     const jint chromaW = width / 2 > 0 ? width / 2 : 1;
@@ -273,8 +277,11 @@ static jfloatArray nativeDetectObjectsYuv(
                            : nullptr;
 
     int32_t n = 0;
-    constexpr int32_t kMax = 16;
-    Detection dets[kMax];
+    // maxDetections is clamped to the fixed stack buffer (P2.3 knob).
+    constexpr int32_t kCap = 64;
+    Detection dets[kCap];
+    const int32_t maxOut =
+        maxDetections < 1 ? 1 : (maxDetections > kCap ? kCap : maxDetections);
     if (yBytes && uBytes && vBytes) {
         n = detect_objects_yuv(
             asContext(handle),
@@ -282,7 +289,7 @@ static jfloatArray nativeDetectObjectsYuv(
             reinterpret_cast<const uint8_t*>(uBytes),
             reinterpret_cast<const uint8_t*>(vBytes),
             width, height, yRowStride, uvRowStride, uvPixelStride,
-            threshold, dets, kMax
+            threshold, dets, maxOut
         );
     }
     if (vBytes) env->ReleaseByteArrayElements(vPlane, vBytes, JNI_ABORT);
@@ -340,12 +347,12 @@ static const JNINativeMethod gMethods[] = {
     },
     {
         "nDetectObjects",
-        "(J[BIIIF)[F",
+        "(J[BIIIFI)[F",
         reinterpret_cast<void*>(nativeDetectObjects)
     },
     {
         "nDetectObjectsYuv",
-        "(J[B[B[BIIIIIF)[F",
+        "(J[B[B[BIIIIIFI)[F",
         reinterpret_cast<void*>(nativeDetectObjectsYuv)
     },
 };
