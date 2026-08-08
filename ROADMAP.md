@@ -118,7 +118,7 @@ control-refresh machinery and capability plumbing:
   allow `{person: record, dog: photo}` maps. | M
 - **F2.5 Model hot-swap** — `setDetectionModel(path)` without restarting
   analysis (the load already lives on the worker thread). | S
-- **F2.6 Overlay polish** — animated box transitions (uses F2.1), per-class
+- **F2.6 ✅ (animated overlay; goldens swapped for deterministic interpolation tests) Overlay polish** — animated box transitions (uses F2.1), per-class
   colors, score-fade; goldens for the painter. | S
 
 ### F3. Capture features (new capabilities)
