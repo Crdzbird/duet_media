@@ -801,6 +801,33 @@ void main() {
       ]);
     });
 
+    test('info events map to CaptureInfo (thermal notices etc.)',
+        () async {
+      final events = <DuetCaptureEvent>[];
+      final sub = platform.captureEventStream.listen(events.add);
+      addTearDown(sub.cancel);
+
+      await sendCaptureEvent(
+        ApiCaptureEvent(
+          type: 'info',
+          message: 'Thermal moderate — analysis skip x2',
+        ),
+      );
+      // A message-less info event is malformed, not silently dropped.
+      await sendCaptureEvent(ApiCaptureEvent(type: 'info'));
+      await pumpEventQueue();
+
+      expect(events, hasLength(2));
+      expect(
+        events.first,
+        const CaptureInfo(message: 'Thermal moderate — analysis skip x2'),
+      );
+      expect(
+        (events.last as CaptureError).code,
+        DuetErrorCode.malformedEvent,
+      );
+    });
+
     test('unknown event types are dropped, not surfaced as errors',
         () async {
       final events = <DuetCaptureEvent>[];

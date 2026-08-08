@@ -105,6 +105,10 @@ extension on ApiCaptureEvent {
         final stateName = this.stateName;
         if (stateName == null) return malformed();
         return StateChanged(stateName: stateName);
+      case 'info':
+        final message = this.message;
+        if (message == null) return malformed();
+        return CaptureInfo(message: message, cameraId: cameraId);
       case 'error':
         return CaptureError(
           message: message ?? 'Unknown error',
@@ -238,6 +242,7 @@ class MethodChannelDuetMedia extends DuetMediaPlatform {
         }
       case VideoFileReady():
       case PhotoCaptured():
+      case CaptureInfo():
         break;
     }
     final controller = _eventController;

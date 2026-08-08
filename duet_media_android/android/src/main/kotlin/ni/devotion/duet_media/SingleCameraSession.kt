@@ -775,10 +775,41 @@ class SingleCameraSession(
             },
         )
         analyzer.configure(config)
+        analyzer.thermalSkipMultiplier =
+            ThermalLadder.analysisSkipMultiplier(thermalStatus)
         frameAnalyzer = analyzer
 
         ensureYuvPipeline()
         return Result.success(Unit)
+    }
+
+    // Thermal degradation (P3.2): the last applied PowerManager thermal
+    // status. Camera-thread confined; late-created analyzers/streamers
+    // inherit it at creation.
+    private var thermalStatus = 0
+
+    override fun onThermalStatusChanged(status: Int) {
+        runOnCameraThread { applyThermalStatusOnCameraThread(status) }
+    }
+
+    /** Applies the [ThermalLadder] for [status]. Camera thread only. */
+    private fun applyThermalStatusOnCameraThread(status: Int) {
+        if (status == thermalStatus) return
+        thermalStatus = status
+        frameAnalyzer?.thermalSkipMultiplier =
+            ThermalLadder.analysisSkipMultiplier(status)
+        frameStreamer?.thermalIntervalMultiplier =
+            ThermalLadder.streamIntervalMultiplier(status)
+        if (ThermalLadder.isEmergency(status)) {
+            // Finalize an in-flight recording FIRST (mirrors the iOS
+            // system-pressure handler): stopping the session around an open
+            // recorder would strand the file without a videoFileReady — and
+            // the already-written footage is exactly what the user wants
+            // from a thermal kill.
+            if (isRecording) stopRecording()
+            stopFrameAnalysis()
+            stopStreaming()
+        }
     }
 
     override fun setDetectionModel(
@@ -1362,6 +1393,8 @@ class SingleCameraSession(
                 releaseYuvPipelineIfIdle()
             },
         )
+        streamer.thermalIntervalMultiplier =
+            ThermalLadder.streamIntervalMultiplier(thermalStatus)
         streamer.start(config, defaultDurationMs)
         frameStreamer = streamer
         ensureYuvPipeline()

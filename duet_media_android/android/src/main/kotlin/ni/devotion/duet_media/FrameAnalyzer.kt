@@ -85,6 +85,15 @@ class FrameAnalyzer(
     private var lastArrivalNs = 0L  // camera-thread only
     @Volatile
     private var effectiveSkip = 3
+
+    /**
+     * Thermal degradation (P3.2): multiplies the effective analysis skip
+     * (fixed or adaptive) so a hot device analyzes fewer frames. 1 = no
+     * degradation. Set by the owning session from the thermal ladder;
+     * read on the camera thread in [shouldAnalyze].
+     */
+    @Volatile
+    var thermalSkipMultiplier = 1
     private var motionThreshold = 0.05f
     private var deadZone = 15
     private var enableHumanDetection = false
@@ -293,7 +302,7 @@ class FrameAnalyzer(
         // Adaptive skip (P2.4): busy fraction = analysisUs/(skip*intervalUs);
         // solve for the skip that puts it at the target. Configured
         // skipFrames is the floor, MAX_ADAPTIVE_SKIP the ceiling.
-        val skip = if (loadTarget > 0.0 &&
+        val baseSkip = if (loadTarget > 0.0 &&
             frameIntervalUsEma > 0.0 && nativeAnalysisUsEma > 0.0
         ) {
             Math.ceil(nativeAnalysisUsEma / (loadTarget * frameIntervalUsEma))
@@ -301,6 +310,10 @@ class FrameAnalyzer(
         } else {
             skipFrames
         }
+        // Thermal degradation multiplies whatever cadence is in effect
+        // (P3.2), capped so even a hot device keeps analyzing occasionally.
+        val skip = (baseSkip * thermalSkipMultiplier)
+            .coerceAtMost(MAX_THERMAL_SKIP)
         effectiveSkip = skip
 
         if (frameCounter >= skip) frameCounter = 0
@@ -536,6 +549,10 @@ class FrameAnalyzer(
         private const val MIN_LOAD_TARGET = 0.05
         private const val MAX_LOAD_TARGET = 0.9
         private const val MAX_ADAPTIVE_SKIP = 30
+
+        // Ceiling on the thermally-multiplied skip (~1 analysis every 2 s
+        // at 30 fps) — degradation never fully stops analysis.
+        private const val MAX_THERMAL_SKIP = 60
 
         // Frame-arrival gaps above this (0.5 s) are treated as stalls and
         // excluded from the cadence EMA.
