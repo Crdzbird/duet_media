@@ -217,6 +217,12 @@ class DuetCameraController extends ValueNotifier<DuetCameraValue> {
   final List<StreamSubscription<void>> _subscriptions = [];
   bool _disposed = false;
 
+  // Last successful initialize() arguments, replayed by [reinitialize]
+  // (the recovery path).
+  DuetCameraMode? _lastMode;
+  DuetResolutionConfig? _lastPrimaryResolution;
+  DuetResolutionConfig? _lastSecondaryResolution;
+
   /// Queries capabilities, initializes the session, and starts mirroring
   /// the platform streams into [value].
   ///
@@ -239,6 +245,9 @@ class DuetCameraController extends ValueNotifier<DuetCameraValue> {
         SingleCameraMode(:final cameraId) => cameraId,
         DualCameraMode(:final backCameraId) => backCameraId,
       };
+      _lastMode = mode;
+      _lastPrimaryResolution = primaryResolution;
+      _lastSecondaryResolution = secondaryResolution;
       _update(
         (v) => v.copyWith(
           isInitialized: true,
@@ -256,6 +265,33 @@ class DuetCameraController extends ValueNotifier<DuetCameraValue> {
       );
       rethrow;
     }
+  }
+
+  /// Tears the native session down and re-runs the last successful
+  /// [initialize] — the hard-recovery step after a fatal camera loss
+  /// (see `DuetCameraRecovery`). The controller stays usable throughout;
+  /// [value] passes through an uninitialized snapshot while the session
+  /// rebuilds. Throws [StateError] when [initialize] never succeeded.
+  Future<void> reinitialize() async {
+    final mode = _lastMode;
+    if (mode == null) {
+      throw StateError('reinitialize() before a successful initialize()');
+    }
+    await media.dispose();
+    _update(
+      (v) => v.copyWith(
+        isInitialized: false,
+        textureIds: null,
+        state: const DuetUninitialized(),
+        isAnalyzing: false,
+        isStreaming: false,
+      ),
+    );
+    await initialize(
+      mode: mode,
+      primaryResolution: _lastPrimaryResolution,
+      secondaryResolution: _lastSecondaryResolution,
+    );
   }
 
   void _listen() {

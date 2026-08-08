@@ -264,6 +264,31 @@ await media.stopPreview();
 await media.dispose(); // release everything; initialize() to reuse
 ```
 
+## Automatic recovery
+
+Cameras die mid-session — unplugged, claimed by another app, or shut
+down by the OS under thermal pressure. The native sessions emit typed
+events for all of these (`camera_disconnected`, `camera_error`,
+`camera_pressure_shutdown`); `DuetCameraRecovery` turns them into the
+documented reaction so your app does not need its own state machine:
+
+```dart
+final recovery = DuetCameraRecovery(
+  controller: controller,
+  onRecovering: (attempt) => showSnack('Reconnecting… ($attempt)'),
+  // Analysis/streaming configs are app-specific, so restart them here.
+  onRecovered: () => controller.startFrameAnalysis(myConfig),
+  onGaveUp: (error) => showError(error.message),
+)..start();
+```
+
+Each attempt tries the **soft** fix first (`startPreview` — sufficient
+for Android disconnects, which drop the session to `initialized`), then
+escalates to a **hard** re-initialize replaying your last `initialize`
+call, with doubling backoff up to `maxAttempts`. iOS
+`camera_interrupted`/`camera_runtime_error` are excluded by default —
+the platform resumes those itself.
+
 ## Model asset setup
 
 The TFLite model is loaded from a **file path**, not a Flutter asset. Either
