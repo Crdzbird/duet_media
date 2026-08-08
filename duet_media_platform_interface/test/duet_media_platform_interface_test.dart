@@ -52,6 +52,7 @@ class DuetMediaMock extends DuetMediaPlatform {
     DuetVideoCodec codec = DuetVideoCodec.h264,
     DuetRecordingEngine engine = DuetRecordingEngine.mediaRecorder,
     double? timelapseSpeed,
+    DuetCompositeConfig? composite,
   }) async {}
 
   @override

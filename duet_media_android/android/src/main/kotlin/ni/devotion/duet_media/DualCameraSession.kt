@@ -95,6 +95,17 @@ class DualCameraSession(
     // leave one recorder running alone. Reset at every recording start, in
     // the failure cleanup, and on stop. Primary-thread-confined (both
     // cameras' session callbacks are delivered on primaryHandler).
+    // Composited recording (F3.1): when non-null the recording is ONE
+    // file via the GL composer + MediaCodec pipeline; the two per-camera
+    // recorders stay null. Primary-thread confined.
+    private var compositePipeline: CompositeRecordingPipeline? = null
+    private var compositeOutputPath: String? = null
+    // The pipeline surface each camera feeds (mapping depends on
+    // frontIsMain); mid-recording session rebuilds must re-target these,
+    // not the null per-camera recorders.
+    private var compositePrimarySurface: Surface? = null
+    private var compositeSecondarySurface: Surface? = null
+
     private var primaryRecordingSessionReady = false
     private var secondaryRecordingSessionReady = false
 
@@ -443,9 +454,10 @@ class DualCameraSession(
         videoCodec: String?,
         engine: String?,
         timelapseSpeed: Double?,
+        composite: ApiCompositeConfig?,
     ) {
         runOnPrimaryThread {
-            if (engine == "mediaCodec") {
+            if (engine == "mediaCodec" && composite == null) {
                 // The spike engine is single-camera only; record anyway on
                 // the production engine rather than failing the command.
                 sessionManager.sendCaptureEvent(
@@ -458,7 +470,7 @@ class DualCameraSession(
             }
             startRecordingOnPrimaryThread(
                 outputDirectory, videoBitrate, maxDurationMs, audioEnabled,
-                videoCodec, timelapseSpeed,
+                videoCodec, timelapseSpeed, composite,
             )
         }
     }
@@ -470,6 +482,7 @@ class DualCameraSession(
         audioEnabled: Boolean?,
         videoCodec: String? = null,
         timelapseSpeed: Double? = null,
+        composite: ApiCompositeConfig? = null,
     ) {
         // Timelapse (F3.2) is video-only by nature; the capture-rate path
         // requires no audio source.
@@ -508,6 +521,14 @@ class DualCameraSession(
         secondaryRecordingSessionReady = false
 
         val recordAudio = audioEnabled != false
+        if (composite != null) {
+            startCompositeRecording(
+                composite, primaryDev, secondaryDev, dir, timestamp,
+                videoBitrate, videoCodec, timelapseSpeed, maxDurationMs,
+                recordAudio,
+            )
+            return
+        }
         try {
             primaryRecorder = prepareValidatedRecorder(
                 primaryDev, primaryFile, videoBitrate, isPrimary = true,
@@ -589,6 +610,7 @@ class DualCameraSession(
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.N) {
                 primaryRecorder?.pause()
                 secondaryRecorder?.pause()
+                compositePipeline?.pause()
                 // Freeze the auto-stop: capture the remaining time, then
                 // cancel the wall-clock timer so the paused recording is not
                 // killed when the window elapses. isPaused is set first so
@@ -610,6 +632,7 @@ class DualCameraSession(
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.N) {
                 primaryRecorder?.resume()
                 secondaryRecorder?.resume()
+                compositePipeline?.resume()
                 isPaused = false
                 // Shift the detection hard-cap anchor by the paused duration
                 // so the cap measures recorded time, then re-arm the auto-stop
@@ -642,6 +665,28 @@ class DualCameraSession(
             // it aborted so maybeStartRecorders tears it down instead of
             // starting a recording nothing will ever stop.
             if (recordingStartPending) recordingStartAborted = true
+            return
+        }
+
+        // Composited recording: one pipeline, one file, one event.
+        compositePipeline?.let { pipeline ->
+            val stopped = pipeline.stopAndRelease()
+            compositePipeline = null
+            compositePrimarySurface = null
+            compositeSecondarySurface = null
+            primaryRecordingSessionReady = false
+            secondaryRecordingSessionReady = false
+            isRecording = false
+            isPaused = false
+            if (stopped) {
+                compositeOutputPath?.let {
+                    sessionManager.sendVideoFileReady(it, primaryCameraId)
+                }
+            }
+            compositeOutputPath = null
+            sessionManager.sendStateChanged("previewing")
+            primaryDevice?.let { createPreviewSession(it, true) }
+            secondaryDevice?.let { createPreviewSession(it, false) }
             return
         }
 
@@ -1515,6 +1560,11 @@ class DualCameraSession(
             stopRecorder(secondaryRecorder)
             primaryRecorder = null
             secondaryRecorder = null
+            compositePipeline?.stopAndRelease()
+            compositePipeline = null
+            compositePrimarySurface = null
+            compositeSecondarySurface = null
+            compositeOutputPath = null
             primaryRecordingSessionReady = false
             secondaryRecordingSessionReady = false
             isRecording = false
@@ -1582,8 +1632,13 @@ class DualCameraSession(
         // During a live recording the rebuilt session must keep feeding the
         // recorder surface — a preview-only session would starve the
         // MediaRecorder and corrupt the file (stop() would throw "no data").
+        // A composite recording (F3.1) feeds the composer surface instead;
+        // dropping it would freeze that camera's half of the composition.
+        val compositeSurface = compositePrimarySurface
         val recorder = primaryRecorder
-        if (isRecording && recorder != null) {
+        if (isRecording && compositeSurface != null) {
+            createRecordingSession(device, compositeSurface, true)
+        } else if (isRecording && recorder != null) {
             createRecordingSession(device, recorder.surface, true)
         } else {
             createPreviewSession(device, true)
@@ -1592,8 +1647,11 @@ class DualCameraSession(
 
     /** Secondary-camera twin of [rebuildPrimaryPreviewSession]. */
     private fun rebuildSecondaryPreviewSession(device: CameraDevice) {
+        val compositeSurface = compositeSecondarySurface
         val recorder = secondaryRecorder
-        if (isRecording && recorder != null) {
+        if (isRecording && compositeSurface != null) {
+            createRecordingSession(device, compositeSurface, false)
+        } else if (isRecording && recorder != null) {
             createRecordingSession(device, recorder.surface, false)
         } else {
             createPreviewSession(device, false)
@@ -2568,6 +2626,107 @@ class DualCameraSession(
      * once recording is live. If either start() throws, the whole recording
      * aborts — never one camera recording alone.
      */
+    /**
+     * Composited recording start (F3.1): one MediaCodec encoder, both
+     * cameras rendered into it by the GL composer. The two recording
+     * capture sessions target the composer's per-camera surfaces exactly
+     * where the two MediaRecorder surfaces would go, so all the
+     * double-ready gating, abort and auto-stop machinery is shared.
+     */
+    private fun startCompositeRecording(
+        composite: ApiCompositeConfig,
+        primaryDev: CameraDevice,
+        secondaryDev: CameraDevice,
+        dir: File,
+        timestamp: String,
+        videoBitrate: Long?,
+        videoCodec: String?,
+        timelapseSpeed: Double?,
+        maxDurationMs: Long?,
+        recordAudio: Boolean,
+    ) {
+        if (recordAudio && timelapseSpeed == null) {
+            sessionManager.sendCaptureEvent(
+                ApiCaptureEvent(
+                    type = "info",
+                    message = "Composite recording is video-only " +
+                        "(MediaCodec engine): recording without audio",
+                ),
+            )
+        }
+        // The single output replaces the two per-camera paths.
+        val outputFile = File(dir, "VID_${timestamp}_composite.mp4")
+        compositeOutputPath = outputFile.absolutePath
+        primaryOutputPath = null
+        secondaryOutputPath = null
+
+        val mainIsPrimary = composite.frontIsMain != true
+        val mainCameraId =
+            if (mainIsPrimary) primaryCameraId else secondaryCameraId
+        val mainRes =
+            if (mainIsPrimary) primaryResolution else secondaryResolution
+        val insetRes =
+            if (mainIsPrimary) secondaryResolution else primaryResolution
+        // Relative sensor rotation composes the inset upright against the
+        // main camera (back/front sensors typically differ by 180°).
+        val relativeRotation = (
+            (
+                sensorOrientation(
+                    if (mainIsPrimary) secondaryCameraId else primaryCameraId,
+                ) - sensorOrientation(mainCameraId)
+                ).toInt() % 360 + 360
+            ) % 360
+
+        try {
+            val pipeline = CompositeRecordingPipeline(
+                outputPath = outputFile.absolutePath,
+                canvasWidth = mainRes.width,
+                canvasHeight = mainRes.height,
+                mainCameraWidth = mainRes.width,
+                mainCameraHeight = mainRes.height,
+                insetCameraWidth = insetRes.width,
+                insetCameraHeight = insetRes.height,
+                bitrate = videoBitrate
+                    ?.coerceIn(MIN_VIDEO_BITRATE, Int.MAX_VALUE.toLong())
+                    ?.toInt()
+                    ?: DEFAULT_VIDEO_BITRATE,
+                videoCodec = videoCodec,
+                orientationHintDegrees = captureOrientationDegrees(mainCameraId),
+                timelapseSpeed = timelapseSpeed?.takeIf { it > 1.0 },
+                layout = composite.layout,
+                pipPosition = composite.pipPosition ?: "bottomRight",
+                pipFraction = (composite.pipFraction ?: 0.3)
+                    .toFloat().coerceIn(0.15f, 0.5f),
+                insetRelativeRotationDegrees = relativeRotation,
+            )
+            compositePipeline = pipeline
+            compositePrimarySurface =
+                if (mainIsPrimary) pipeline.primarySurface
+                else pipeline.secondarySurface
+            compositeSecondarySurface =
+                if (mainIsPrimary) pipeline.secondarySurface
+                else pipeline.primarySurface
+            createRecordingSession(primaryDev, compositePrimarySurface!!, true)
+            createRecordingSession(
+                secondaryDev, compositeSecondarySurface!!, false,
+            )
+            maxDurationMs?.let { scheduleRecordingAutoStop(it) }
+        } catch (e: Exception) {
+            recordingStartPending = false
+            recordingStartAborted = false
+            compositePipeline?.abandonAndRelease()
+            compositePipeline = null
+            compositePrimarySurface = null
+            compositeSecondarySurface = null
+            compositeOutputPath?.let { File(it).delete() }
+            compositeOutputPath = null
+            sessionManager.sendError(
+                "recording_error",
+                "Failed to start composite recording: ${e.message}",
+            )
+        }
+    }
+
     private fun maybeStartRecorders() {
         if (recordingStartAborted) {
             // stopRecording arrived while the sessions were configuring:
@@ -2581,6 +2740,15 @@ class DualCameraSession(
         }
         if (!primaryRecordingSessionReady || !secondaryRecordingSessionReady) return
         if (isRecording) return
+        if (compositePipeline != null) {
+            // The pipeline's encoder is already live; frames only started
+            // flowing when the recording sessions configured, so the file
+            // begins here for practical purposes.
+            isRecording = true
+            recordingStartPending = false
+            sessionManager.sendStateChanged("recording")
+            return
+        }
         val primary = primaryRecorder ?: return
         val secondary = secondaryRecorder ?: return
         try {
@@ -2609,6 +2777,12 @@ class DualCameraSession(
         stopRecorder(secondaryRecorder)
         primaryRecorder = null
         secondaryRecorder = null
+        compositePipeline?.abandonAndRelease()
+        compositePipeline = null
+        compositePrimarySurface = null
+        compositeSecondarySurface = null
+        compositeOutputPath?.let { File(it).delete() }
+        compositeOutputPath = null
         primaryOutputPath?.let { File(it).delete() }
         secondaryOutputPath?.let { File(it).delete() }
         primaryOutputPath = null
@@ -2634,6 +2808,11 @@ class DualCameraSession(
         stopRecorder(secondaryRecorder)
         primaryRecorder = null
         secondaryRecorder = null
+        compositePipeline?.abandonAndRelease()
+        compositePipeline = null
+        compositePrimarySurface = null
+        compositeSecondarySurface = null
+        compositeOutputPath = null
         isRecording = false
         primaryOutputPath = null
         secondaryOutputPath = null

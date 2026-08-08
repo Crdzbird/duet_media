@@ -115,6 +115,12 @@ class DuetMedia {
   /// [videoBitrate] is bits/second (null = platform default). When
   /// [maxDuration] is set, recording stops automatically after that long.
   /// Pass [audioEnabled] false to record video-only.
+  /// [composite] (dual mode, Android) records BOTH cameras into one
+  /// composited file — picture-in-picture or side-by-side — via the
+  /// MediaCodec engine (video-only). One `videoFileReady` fires for the
+  /// single output. iOS rejects with `unsupported` until the Metal
+  /// compositor lands.
+  ///
   /// [timelapseSpeed] (>= 1.0) records a timelapse: playback runs that
   /// many times faster than wall time (8.0 turns 8 minutes of capture
   /// into a 1-minute clip). Timelapse recordings are video-only —
@@ -127,6 +133,7 @@ class DuetMedia {
     DuetVideoCodec codec = DuetVideoCodec.h264,
     DuetRecordingEngine engine = DuetRecordingEngine.mediaRecorder,
     double? timelapseSpeed,
+    DuetCompositeConfig? composite,
   }) =>
       _platform.startRecording(
         outputDirectory: outputDirectory,
@@ -136,6 +143,7 @@ class DuetMedia {
         codec: codec,
         engine: engine,
         timelapseSpeed: timelapseSpeed,
+        composite: composite,
       );
 
   /// Pauses the current recording.

@@ -383,7 +383,16 @@ class SingleCameraSession(
         videoCodec: String?,
         engine: String?,
         timelapseSpeed: Double?,
+        composite: ApiCompositeConfig?,
     ) {
+        if (composite != null) {
+            sessionManager.sendError(
+                "unsupported",
+                "Composite recording requires a dual-camera session",
+                cameraId,
+            )
+            return
+        }
         runOnCameraThread {
             startRecordingOnCameraThread(
                 outputDirectory, videoBitrate, maxDurationMs, audioEnabled,

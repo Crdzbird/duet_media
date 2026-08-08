@@ -62,6 +62,9 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
   bool _isSwitchingCamera = false;
   int _frameCount = 0;
   int _displayRotation = 0;
+  // Poster frame of the most recent recording (F3.5), shown as a small
+  // preview — the visual check for composited layouts (F3.1).
+  String? _lastVideoThumbPath;
 
   // Perf overlay (roadmap P0): 1 Hz polling of the plugin's always-on
   // analysis counters while enabled.
@@ -270,6 +273,32 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
         );
         await sample('dual_model_both_skip1');
         await _media.stopFrameAnalysis();
+        // Composited dual recording (F3.1): 6 s PiP clip — ONE file, one
+        // videoFileReady; the thumbnail preview shows the layout.
+        {
+          final ready = Completer<VideoFileReady>();
+          final sub = _media.captureEventStream.listen((e) {
+            if (e is VideoFileReady && !ready.isCompleted) ready.complete(e);
+          });
+          try {
+            await _media.startRecording(
+              videoBitrate: 6000000,
+              audioEnabled: false,
+              composite: const DuetCompositeConfig(),
+            );
+            await Future<void>.delayed(const Duration(seconds: 6));
+            await _media.stopRecording();
+            final event =
+                await ready.future.timeout(const Duration(seconds: 10));
+            final bytes = File(event.filePath).lengthSync();
+            b.writeln('rec_composite_pip bytes=$bytes '
+                'thumb=${event.thumbnailPath != null}');
+          } on Exception catch (e) {
+            b.writeln('rec_composite_pip ERROR: $e');
+          } finally {
+            await sub.cancel();
+          }
+        }
         await _media.stopPreview();
         await _media.dispose();
       }
@@ -494,7 +523,14 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
     unawaited(_eventSubscription?.cancel());
     _eventSubscription = _media.captureEventStream.listen((event) {
       switch (event) {
-        case VideoFileReady(:final filePath, :final cameraId):
+        case VideoFileReady(
+            :final filePath,
+            :final cameraId,
+            :final thumbnailPath
+          ):
+          if (thumbnailPath != null) {
+            setState(() => _lastVideoThumbPath = thumbnailPath);
+          }
           _setStatus('Video saved (cam $cameraId): $filePath');
         case PhotoCaptured(:final filePath, :final cameraId):
           _setStatus('Photo (cam $cameraId): $filePath');
@@ -955,6 +991,35 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
               ],
             ),
           ),
+          if (_lastVideoThumbPath != null)
+            Padding(
+              padding: const EdgeInsets.symmetric(horizontal: 8),
+              child: Row(
+                children: [
+                  ClipRRect(
+                    borderRadius: BorderRadius.circular(6),
+                    child: Image.file(
+                      File(_lastVideoThumbPath!),
+                      key: ValueKey(_lastVideoThumbPath),
+                      height: 72,
+                      fit: BoxFit.contain,
+                    ),
+                  ),
+                  const SizedBox(width: 8),
+                  const Expanded(
+                    child: Text(
+                      'Last recording poster frame',
+                      style: TextStyle(fontSize: 11, color: Colors.white54),
+                    ),
+                  ),
+                  IconButton(
+                    icon: const Icon(Icons.close, size: 16),
+                    onPressed: () =>
+                        setState(() => _lastVideoThumbPath = null),
+                  ),
+                ],
+              ),
+            ),
           _StatusBar(message: _statusMessage),
           _buildControls(),
         ],

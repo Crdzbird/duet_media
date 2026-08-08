@@ -214,8 +214,17 @@ public class DuetMediaPlugin: NSObject, FlutterPlugin, DuetMediaHostApi {
         videoCodec: String?,
         engine: String?,
         timelapseSpeed: Double?,
+        composite: ApiCompositeConfig?,
         completion: @escaping (Result<Void, Error>) -> Void
     ) {
+        guard composite == nil else {
+            completion(.failure(PigeonError(
+                code: "unsupported",
+                message: "Composite recording is not supported on macOS",
+                details: nil
+            )))
+            return
+        }
         // Video-only recording ([audioEnabled] false) never touches the
         // microphone, so the audio permission flow (and its prompt) is
         // skipped entirely.

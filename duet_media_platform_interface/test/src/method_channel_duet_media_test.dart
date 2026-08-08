@@ -54,11 +54,15 @@ class _RecordingHostApi extends DuetMediaHostApi {
     String? videoCodec,
     String? engine,
     double? timelapseSpeed,
+    ApiCompositeConfig? composite,
   ) async {
     recordingArgs = [outputDirectory, videoBitrate, maxDurationMs,
         audioEnabled, videoCodec, engine, timelapseSpeed];
+    compositeArg = composite;
     _record('startRecording');
   }
+
+  ApiCompositeConfig? compositeArg;
 
   @override
   Future<void> pauseRecording() async => _record('pauseRecording');
@@ -421,11 +425,22 @@ void main() {
         codec: DuetVideoCodec.hevc,
         engine: DuetRecordingEngine.mediaCodec,
         timelapseSpeed: 8,
+        composite: const DuetCompositeConfig(
+          layout: DuetCompositeLayout.sideBySide,
+          pipPosition: DuetPipPosition.topLeft,
+          pipFraction: 0.25,
+          frontIsMain: true,
+        ),
       );
       expect(
         hostApi.recordingArgs,
         ['/videos', 1000000, 30000, false, 'hevc', 'mediaCodec', 8.0],
       );
+      final composite = hostApi.compositeArg!;
+      expect(composite.layout, 'sideBySide');
+      expect(composite.pipPosition, 'topLeft');
+      expect(composite.pipFraction, 0.25);
+      expect(composite.frontIsMain, isTrue);
     });
   });
 

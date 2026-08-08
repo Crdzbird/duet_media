@@ -99,6 +99,7 @@ sealed interface CameraSession {
         videoCodec: String? = null,
         engine: String? = null,
         timelapseSpeed: Double? = null,
+        composite: ApiCompositeConfig? = null,
     )
     fun pauseRecording()
     fun resumeRecording()
