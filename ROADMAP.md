@@ -154,9 +154,10 @@ control-refresh machinery and capability plumbing:
   UIs rebuild off one listenable. The raw streams stay for power users.
   This also fixes the example's hand-rolled `_isRecording` bookkeeping
   class of bugs (review D1). | M
-- **F4.2 Recovery helper** — documented auto-recovery flow for
-  `camera_disconnected`/pressure shutdown (the events exist; apps
-  shouldn't each reinvent the state machine). | S
+- **F4.2 ✅ Recovery helper** — `DuetCameraRecovery`: soft
+  (startPreview) → hard (controller.reinitialize replaying the last
+  init) with doubling backoff; iOS self-recovering codes excluded by
+  default. | S
 - **F4.3 Docs & cookbook** — task-oriented guides (selfie recorder,
   security cam, dual vlog, detection doorbell) + dartdoc pass; the README
   is good but single-page. | M
