@@ -129,6 +129,12 @@ class SingleCameraSession(
     // Its photoJpegQuality applies only to detection-triggered auto-photos;
     // manual takePicture passes its own quality (null = platform default).
     private var detectionActions: ApiDetectionActionConfig? = null
+
+    // Per-class action overrides (F2.4): winning class id -> its action
+    // set; classes without an entry use [detectionActions]. Lifecycle
+    // mirrors [detectionActions] exactly.
+    private var detectionClassActions: Map<Long, ApiDetectionActionConfig> =
+        emptyMap()
     private var detectionStreamConfig: ApiStreamConfig? = null
 
     // Auto-photo interval gate. When the action config sets photoIntervalMs,
@@ -341,6 +347,7 @@ class SingleCameraSession(
         cancelRecordingAutoStop()
         isDetectionRecording = false
         detectionActions = null
+        detectionClassActions = emptyMap()
         detectionStreamConfig = null
 
         photoReader?.close()
@@ -747,6 +754,8 @@ class SingleCameraSession(
         }
 
         detectionActions = config.actions
+        detectionClassActions = config.classActions
+            ?.associate { it.classId to it.actions } ?: emptyMap()
         detectionStreamConfig = config.stream
         lastAutoPhotoMs = 0L
 
@@ -758,7 +767,9 @@ class SingleCameraSession(
         // handler needs camera-thread confinement, so it is posted.
         val analyzer = FrameAnalyzer(
             flutterApi, cameraId, lens,
-            onDetectionEvent = { runOnCameraThread { handleDetectionEvent() } },
+            onDetectionEvent = { classId ->
+                runOnCameraThread { handleDetectionEvent(classId) }
+            },
             onModelLoadError = { message ->
                 sessionManager.sendError("model_load_failed", message, cameraId)
             },
@@ -788,6 +799,7 @@ class SingleCameraSession(
                 stopRecording()
             }
             detectionActions = null
+            detectionClassActions = emptyMap()
             detectionStreamConfig = null
 
             // Keep the YUV reader alive if a streamer still consumes it.
@@ -1137,6 +1149,7 @@ class SingleCameraSession(
         cancelRecordingAutoStop()
         isDetectionRecording = false
         detectionActions = null
+        detectionClassActions = emptyMap()
         detectionStreamConfig = null
         stopAnalyzer(frameAnalyzer)
         frameAnalyzer = null
@@ -1201,10 +1214,13 @@ class SingleCameraSession(
     /**
      * Executes every enabled detection action for one debounced detection
      * event. Runs on the camera callback thread ([cameraHandler]) via
-     * [FrameAnalyzer]'s event callback.
+     * [FrameAnalyzer]'s event callback. The winning [classId] picks its
+     * per-class action override when one exists (F2.4); otherwise the
+     * config-level default set applies.
      */
-    private fun handleDetectionEvent() {
-        val actions = detectionActions ?: return
+    private fun handleDetectionEvent(classId: Long) {
+        val actions =
+            detectionClassActions[classId] ?: detectionActions ?: return
 
         if (actions.takePhoto == true) {
             // photoIntervalMs gates photo cadence below the event debounce;

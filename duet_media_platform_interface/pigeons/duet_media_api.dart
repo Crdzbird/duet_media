@@ -88,6 +88,25 @@ class ApiDetectionActionConfig {
   final int? videoBitrate;
 }
 
+/// Binds one raw model class id to its own action set (F2.4). Carried in
+/// [ApiFrameAnalysisConfig.classActions]; when the winning detection's
+/// class has an entry, that entry's [actions] replace the config-level
+/// default for the event.
+class ApiClassActionOverride {
+  ApiClassActionOverride({
+    required this.classId,
+    required this.actions,
+  });
+
+  /// Raw model class id (COCO 90-slot index) this override applies to.
+  final int classId;
+
+  /// Actions to run when this class wins a detection event. An all-false
+  /// set silences the class (no event fires for it) even when the default
+  /// actions would have triggered.
+  final ApiDetectionActionConfig actions;
+}
+
 /// Which camera stream(s) frame analysis runs on.
 ///
 /// In single mode, analysis runs only when the active camera's lens matches
@@ -300,8 +319,15 @@ class ApiFrameAnalysisConfig {
   final double? detectionThreshold;
 
   /// Actions to auto-trigger when an object is detected. Null or all-false
-  /// triggers nothing (analysis results still stream to Dart).
+  /// triggers nothing (analysis results still stream to Dart). Classes
+  /// listed in [classActions] use their override instead of this set.
   final ApiDetectionActionConfig? actions;
+
+  /// Per-class action overrides (F2.4): the winning detection's class id
+  /// picks its entry here, falling back to [actions] when absent — e.g.
+  /// "person records, dog takes a photo". The event debounce stays global
+  /// across classes. Null or empty applies [actions] to every class.
+  final List<ApiClassActionOverride>? classActions;
 
   /// Minimum interval between auto-triggered action events (default 3000ms).
   final int? debounceMs;

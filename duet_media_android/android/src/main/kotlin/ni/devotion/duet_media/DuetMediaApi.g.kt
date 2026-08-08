@@ -192,6 +192,40 @@ data class ApiDetectionActionConfig (
   }
 }
 
+/**
+ * Binds one raw model class id to its own action set (F2.4). Carried in
+ * [ApiFrameAnalysisConfig.classActions]; when the winning detection's
+ * class has an entry, that entry's [actions] replace the config-level
+ * default for the event.
+ *
+ * Generated class from Pigeon that represents data sent in messages.
+ */
+data class ApiClassActionOverride (
+  /** Raw model class id (COCO 90-slot index) this override applies to. */
+  val classId: Long,
+  /**
+   * Actions to run when this class wins a detection event. An all-false
+   * set silences the class (no event fires for it) even when the default
+   * actions would have triggered.
+   */
+  val actions: ApiDetectionActionConfig
+)
+ {
+  companion object {
+    fun fromList(pigeonVar_list: List<Any?>): ApiClassActionOverride {
+      val classId = pigeonVar_list[0] as Long
+      val actions = pigeonVar_list[1] as ApiDetectionActionConfig
+      return ApiClassActionOverride(classId, actions)
+    }
+  }
+  fun toList(): List<Any?> {
+    return listOf(
+      classId,
+      actions,
+    )
+  }
+}
+
 /** Generated class from Pigeon that represents data sent in messages. */
 data class ApiCameraDescription (
   val id: String,
@@ -485,9 +519,17 @@ data class ApiFrameAnalysisConfig (
   val detectionThreshold: Double? = null,
   /**
    * Actions to auto-trigger when an object is detected. Null or all-false
-   * triggers nothing (analysis results still stream to Dart).
+   * triggers nothing (analysis results still stream to Dart). Classes
+   * listed in [classActions] use their override instead of this set.
    */
   val actions: ApiDetectionActionConfig? = null,
+  /**
+   * Per-class action overrides (F2.4): the winning detection's class id
+   * picks its entry here, falling back to [actions] when absent — e.g.
+   * "person records, dog takes a photo". The event debounce stays global
+   * across classes. Null or empty applies [actions] to every class.
+   */
+  val classActions: List<ApiClassActionOverride>? = null,
   /** Minimum interval between auto-triggered action events (default 3000ms). */
   val debounceMs: Long? = null,
   /** Streaming parameters used when [actions] enables `startStreaming`. */
@@ -539,15 +581,16 @@ data class ApiFrameAnalysisConfig (
       val modelPath = pigeonVar_list[4] as String?
       val detectionThreshold = pigeonVar_list[5] as Double?
       val actions = pigeonVar_list[6] as ApiDetectionActionConfig?
-      val debounceMs = pigeonVar_list[7] as Long?
-      val stream = pigeonVar_list[8] as ApiStreamConfig?
-      val camera = pigeonVar_list[9] as ApiDetectionCamera?
-      val allowedClassIds = pigeonVar_list[10] as List<Long>?
-      val consecutiveHits = pigeonVar_list[11] as Long?
-      val preferredDelegate = pigeonVar_list[12] as String?
-      val analysisLoadTarget = pigeonVar_list[13] as Double?
-      val lowLightThreshold = pigeonVar_list[14] as Double?
-      return ApiFrameAnalysisConfig(skipFrames, enableHumanDetection, motionThreshold, motionDeadZone, modelPath, detectionThreshold, actions, debounceMs, stream, camera, allowedClassIds, consecutiveHits, preferredDelegate, analysisLoadTarget, lowLightThreshold)
+      val classActions = pigeonVar_list[7] as List<ApiClassActionOverride>?
+      val debounceMs = pigeonVar_list[8] as Long?
+      val stream = pigeonVar_list[9] as ApiStreamConfig?
+      val camera = pigeonVar_list[10] as ApiDetectionCamera?
+      val allowedClassIds = pigeonVar_list[11] as List<Long>?
+      val consecutiveHits = pigeonVar_list[12] as Long?
+      val preferredDelegate = pigeonVar_list[13] as String?
+      val analysisLoadTarget = pigeonVar_list[14] as Double?
+      val lowLightThreshold = pigeonVar_list[15] as Double?
+      return ApiFrameAnalysisConfig(skipFrames, enableHumanDetection, motionThreshold, motionDeadZone, modelPath, detectionThreshold, actions, classActions, debounceMs, stream, camera, allowedClassIds, consecutiveHits, preferredDelegate, analysisLoadTarget, lowLightThreshold)
     }
   }
   fun toList(): List<Any?> {
@@ -559,6 +602,7 @@ data class ApiFrameAnalysisConfig (
       modelPath,
       detectionThreshold,
       actions,
+      classActions,
       debounceMs,
       stream,
       camera,
@@ -813,65 +857,70 @@ private open class DuetMediaApiPigeonCodec : StandardMessageCodec() {
       }
       135.toByte() -> {
         return (readValue(buffer) as? List<Any?>)?.let {
-          ApiCameraDescription.fromList(it)
+          ApiClassActionOverride.fromList(it)
         }
       }
       136.toByte() -> {
         return (readValue(buffer) as? List<Any?>)?.let {
-          ApiCameraMode.fromList(it)
+          ApiCameraDescription.fromList(it)
         }
       }
       137.toByte() -> {
         return (readValue(buffer) as? List<Any?>)?.let {
-          ApiResolutionConfig.fromList(it)
+          ApiCameraMode.fromList(it)
         }
       }
       138.toByte() -> {
         return (readValue(buffer) as? List<Any?>)?.let {
-          ApiDeviceCapabilities.fromList(it)
+          ApiResolutionConfig.fromList(it)
         }
       }
       139.toByte() -> {
         return (readValue(buffer) as? List<Any?>)?.let {
-          ApiTextureIds.fromList(it)
+          ApiDeviceCapabilities.fromList(it)
         }
       }
       140.toByte() -> {
         return (readValue(buffer) as? List<Any?>)?.let {
-          ApiAutoCaptureConfig.fromList(it)
+          ApiTextureIds.fromList(it)
         }
       }
       141.toByte() -> {
         return (readValue(buffer) as? List<Any?>)?.let {
-          ApiStreamConfig.fromList(it)
+          ApiAutoCaptureConfig.fromList(it)
         }
       }
       142.toByte() -> {
         return (readValue(buffer) as? List<Any?>)?.let {
-          ApiStreamFrame.fromList(it)
+          ApiStreamConfig.fromList(it)
         }
       }
       143.toByte() -> {
         return (readValue(buffer) as? List<Any?>)?.let {
-          ApiFrameAnalysisConfig.fromList(it)
+          ApiStreamFrame.fromList(it)
         }
       }
       144.toByte() -> {
         return (readValue(buffer) as? List<Any?>)?.let {
-          ApiDetectionBox.fromList(it)
+          ApiFrameAnalysisConfig.fromList(it)
         }
       }
       145.toByte() -> {
         return (readValue(buffer) as? List<Any?>)?.let {
-          ApiAnalysisResult.fromList(it)
+          ApiDetectionBox.fromList(it)
         }
       }
       146.toByte() -> {
         return (readValue(buffer) as? List<Any?>)?.let {
-          ApiCameraPerfStats.fromList(it)
+          ApiAnalysisResult.fromList(it)
         }
       }
       147.toByte() -> {
+        return (readValue(buffer) as? List<Any?>)?.let {
+          ApiCameraPerfStats.fromList(it)
+        }
+      }
+      148.toByte() -> {
         return (readValue(buffer) as? List<Any?>)?.let {
           ApiCaptureEvent.fromList(it)
         }
@@ -905,56 +954,60 @@ private open class DuetMediaApiPigeonCodec : StandardMessageCodec() {
         stream.write(134)
         writeValue(stream, value.toList())
       }
-      is ApiCameraDescription -> {
+      is ApiClassActionOverride -> {
         stream.write(135)
         writeValue(stream, value.toList())
       }
-      is ApiCameraMode -> {
+      is ApiCameraDescription -> {
         stream.write(136)
         writeValue(stream, value.toList())
       }
-      is ApiResolutionConfig -> {
+      is ApiCameraMode -> {
         stream.write(137)
         writeValue(stream, value.toList())
       }
-      is ApiDeviceCapabilities -> {
+      is ApiResolutionConfig -> {
         stream.write(138)
         writeValue(stream, value.toList())
       }
-      is ApiTextureIds -> {
+      is ApiDeviceCapabilities -> {
         stream.write(139)
         writeValue(stream, value.toList())
       }
-      is ApiAutoCaptureConfig -> {
+      is ApiTextureIds -> {
         stream.write(140)
         writeValue(stream, value.toList())
       }
-      is ApiStreamConfig -> {
+      is ApiAutoCaptureConfig -> {
         stream.write(141)
         writeValue(stream, value.toList())
       }
-      is ApiStreamFrame -> {
+      is ApiStreamConfig -> {
         stream.write(142)
         writeValue(stream, value.toList())
       }
-      is ApiFrameAnalysisConfig -> {
+      is ApiStreamFrame -> {
         stream.write(143)
         writeValue(stream, value.toList())
       }
-      is ApiDetectionBox -> {
+      is ApiFrameAnalysisConfig -> {
         stream.write(144)
         writeValue(stream, value.toList())
       }
-      is ApiAnalysisResult -> {
+      is ApiDetectionBox -> {
         stream.write(145)
         writeValue(stream, value.toList())
       }
-      is ApiCameraPerfStats -> {
+      is ApiAnalysisResult -> {
         stream.write(146)
         writeValue(stream, value.toList())
       }
-      is ApiCaptureEvent -> {
+      is ApiCameraPerfStats -> {
         stream.write(147)
+        writeValue(stream, value.toList())
+      }
+      is ApiCaptureEvent -> {
+        stream.write(148)
         writeValue(stream, value.toList())
       }
       else -> super.writeValue(stream, value)

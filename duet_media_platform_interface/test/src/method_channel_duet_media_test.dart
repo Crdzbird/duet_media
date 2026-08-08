@@ -196,6 +196,14 @@ void main() {
           lowLightThreshold: 0.25,
           preferredDelegate: 'xnnpack',
           analysisLoadTarget: 0.5,
+          perClassActions: {
+            DuetDetectedObject.person:
+                DuetDetectionActions(startRecording: true),
+            DuetDetectedObject.dog: DuetDetectionActions(
+              takePhoto: true,
+              photoJpegQuality: 70,
+            ),
+          },
         ),
       );
 
@@ -213,6 +221,16 @@ void main() {
       expect(api.lowLightThreshold, 0.25);
       expect(api.preferredDelegate, 'xnnpack');
       expect(api.analysisLoadTarget, 0.5);
+
+      // Per-class overrides (F2.4): person (0) records, dog (17) photos.
+      final overrides = {
+        for (final o in api.classActions!) o.classId: o.actions,
+      };
+      expect(overrides.keys, unorderedEquals(<int>[0, 17]));
+      expect(overrides[0]!.startRecording, isTrue);
+      expect(overrides[0]!.takePhoto, isFalse);
+      expect(overrides[17]!.takePhoto, isTrue);
+      expect(overrides[17]!.photoJpegQuality, 70);
 
       final actions = api.actions!;
       expect(actions.takePhoto, isTrue);
@@ -251,6 +269,7 @@ void main() {
       expect(api.lowLightThreshold, 0.15);
       expect(api.preferredDelegate, isNull);
       expect(api.analysisLoadTarget, isNull);
+      expect(api.classActions, isEmpty);
       // Default actions trigger nothing.
       expect(api.actions!.takePhoto, isFalse);
       expect(api.actions!.startRecording, isFalse);

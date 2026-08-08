@@ -20,6 +20,7 @@ final class DuetFrameAnalysisConfig extends Equatable {
     this.modelPath,
     this.detectionThreshold = 0.5,
     this.actions = const DuetDetectionActions(),
+    this.perClassActions = const {},
     this.debounce = const Duration(seconds: 3),
     this.stream = const DuetStreamConfig(),
     this.camera = DuetDetectionCamera.back,
@@ -51,8 +52,20 @@ final class DuetFrameAnalysisConfig extends Equatable {
   final double detectionThreshold;
 
   /// Actions to auto-trigger when an object is detected. The default
-  /// triggers nothing (analysis results still stream to Dart).
+  /// triggers nothing (analysis results still stream to Dart). Categories
+  /// listed in [perClassActions] use their override instead of this set.
   final DuetDetectionActions actions;
+
+  /// Per-category action overrides: when the winning detection's category
+  /// has an entry here, that entry replaces [actions] for the event —
+  /// e.g. `{person: DuetDetectionActions(startRecording: true),
+  /// dog: DuetDetectionActions(takePhoto: true)}`. Categories without an
+  /// entry fall back to [actions]; an entry that enables nothing silences
+  /// its category. The [debounce] window stays global across categories.
+  /// [DuetDetectedObject.unknown] never matches a real detection, so an
+  /// entry for it is inert. Empty (the default) applies [actions] to
+  /// every category.
+  final Map<DuetDetectedObject, DuetDetectionActions> perClassActions;
 
   /// Minimum interval between auto-triggered action events.
   final Duration debounce;
@@ -109,6 +122,7 @@ final class DuetFrameAnalysisConfig extends Equatable {
         modelPath,
         detectionThreshold,
         actions,
+        perClassActions,
         debounce,
         stream,
         camera,

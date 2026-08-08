@@ -512,6 +512,14 @@ extension on DuetFrameAnalysisConfig {
         modelPath: modelPath,
         detectionThreshold: detectionThreshold,
         actions: actions.toApi(),
+        classActions: perClassActions.entries
+            .map(
+              (e) => ApiClassActionOverride(
+                classId: e.key.classId,
+                actions: e.value.toApi(),
+              ),
+            )
+            .toList(),
         debounceMs: debounce.inMilliseconds,
         stream: stream.toApi(),
         camera: ApiDetectionCamera.values.byName(camera.name),

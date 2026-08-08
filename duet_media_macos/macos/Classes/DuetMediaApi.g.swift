@@ -178,6 +178,39 @@ struct ApiDetectionActionConfig {
   }
 }
 
+/// Binds one raw model class id to its own action set (F2.4). Carried in
+/// [ApiFrameAnalysisConfig.classActions]; when the winning detection's
+/// class has an entry, that entry's [actions] replace the config-level
+/// default for the event.
+///
+/// Generated class from Pigeon that represents data sent in messages.
+struct ApiClassActionOverride {
+  /// Raw model class id (COCO 90-slot index) this override applies to.
+  var classId: Int64
+  /// Actions to run when this class wins a detection event. An all-false
+  /// set silences the class (no event fires for it) even when the default
+  /// actions would have triggered.
+  var actions: ApiDetectionActionConfig
+
+
+  // swift-format-ignore: AlwaysUseLowerCamelCase
+  static func fromList(_ pigeonVar_list: [Any?]) -> ApiClassActionOverride? {
+    let classId = pigeonVar_list[0] as! Int64
+    let actions = pigeonVar_list[1] as! ApiDetectionActionConfig
+
+    return ApiClassActionOverride(
+      classId: classId,
+      actions: actions
+    )
+  }
+  func toList() -> [Any?] {
+    return [
+      classId,
+      actions,
+    ]
+  }
+}
+
 /// Generated class from Pigeon that represents data sent in messages.
 struct ApiCameraDescription {
   var id: String
@@ -499,8 +532,14 @@ struct ApiFrameAnalysisConfig {
   /// Minimum detection score (0.0–1.0, default 0.5) to report/act on.
   var detectionThreshold: Double? = nil
   /// Actions to auto-trigger when an object is detected. Null or all-false
-  /// triggers nothing (analysis results still stream to Dart).
+  /// triggers nothing (analysis results still stream to Dart). Classes
+  /// listed in [classActions] use their override instead of this set.
   var actions: ApiDetectionActionConfig? = nil
+  /// Per-class action overrides (F2.4): the winning detection's class id
+  /// picks its entry here, falling back to [actions] when absent — e.g.
+  /// "person records, dog takes a photo". The event debounce stays global
+  /// across classes. Null or empty applies [actions] to every class.
+  var classActions: [ApiClassActionOverride]? = nil
   /// Minimum interval between auto-triggered action events (default 3000ms).
   var debounceMs: Int64? = nil
   /// Streaming parameters used when [actions] enables `startStreaming`.
@@ -542,14 +581,15 @@ struct ApiFrameAnalysisConfig {
     let modelPath: String? = nilOrValue(pigeonVar_list[4])
     let detectionThreshold: Double? = nilOrValue(pigeonVar_list[5])
     let actions: ApiDetectionActionConfig? = nilOrValue(pigeonVar_list[6])
-    let debounceMs: Int64? = nilOrValue(pigeonVar_list[7])
-    let stream: ApiStreamConfig? = nilOrValue(pigeonVar_list[8])
-    let camera: ApiDetectionCamera? = nilOrValue(pigeonVar_list[9])
-    let allowedClassIds: [Int64]? = nilOrValue(pigeonVar_list[10])
-    let consecutiveHits: Int64? = nilOrValue(pigeonVar_list[11])
-    let preferredDelegate: String? = nilOrValue(pigeonVar_list[12])
-    let analysisLoadTarget: Double? = nilOrValue(pigeonVar_list[13])
-    let lowLightThreshold: Double? = nilOrValue(pigeonVar_list[14])
+    let classActions: [ApiClassActionOverride]? = nilOrValue(pigeonVar_list[7])
+    let debounceMs: Int64? = nilOrValue(pigeonVar_list[8])
+    let stream: ApiStreamConfig? = nilOrValue(pigeonVar_list[9])
+    let camera: ApiDetectionCamera? = nilOrValue(pigeonVar_list[10])
+    let allowedClassIds: [Int64]? = nilOrValue(pigeonVar_list[11])
+    let consecutiveHits: Int64? = nilOrValue(pigeonVar_list[12])
+    let preferredDelegate: String? = nilOrValue(pigeonVar_list[13])
+    let analysisLoadTarget: Double? = nilOrValue(pigeonVar_list[14])
+    let lowLightThreshold: Double? = nilOrValue(pigeonVar_list[15])
 
     return ApiFrameAnalysisConfig(
       skipFrames: skipFrames,
@@ -559,6 +599,7 @@ struct ApiFrameAnalysisConfig {
       modelPath: modelPath,
       detectionThreshold: detectionThreshold,
       actions: actions,
+      classActions: classActions,
       debounceMs: debounceMs,
       stream: stream,
       camera: camera,
@@ -578,6 +619,7 @@ struct ApiFrameAnalysisConfig {
       modelPath,
       detectionThreshold,
       actions,
+      classActions,
       debounceMs,
       stream,
       camera,
@@ -854,30 +896,32 @@ private class DuetMediaApiPigeonCodecReader: FlutterStandardReader {
     case 134:
       return ApiDetectionActionConfig.fromList(self.readValue() as! [Any?])
     case 135:
-      return ApiCameraDescription.fromList(self.readValue() as! [Any?])
+      return ApiClassActionOverride.fromList(self.readValue() as! [Any?])
     case 136:
-      return ApiCameraMode.fromList(self.readValue() as! [Any?])
+      return ApiCameraDescription.fromList(self.readValue() as! [Any?])
     case 137:
-      return ApiResolutionConfig.fromList(self.readValue() as! [Any?])
+      return ApiCameraMode.fromList(self.readValue() as! [Any?])
     case 138:
-      return ApiDeviceCapabilities.fromList(self.readValue() as! [Any?])
+      return ApiResolutionConfig.fromList(self.readValue() as! [Any?])
     case 139:
-      return ApiTextureIds.fromList(self.readValue() as! [Any?])
+      return ApiDeviceCapabilities.fromList(self.readValue() as! [Any?])
     case 140:
-      return ApiAutoCaptureConfig.fromList(self.readValue() as! [Any?])
+      return ApiTextureIds.fromList(self.readValue() as! [Any?])
     case 141:
-      return ApiStreamConfig.fromList(self.readValue() as! [Any?])
+      return ApiAutoCaptureConfig.fromList(self.readValue() as! [Any?])
     case 142:
-      return ApiStreamFrame.fromList(self.readValue() as! [Any?])
+      return ApiStreamConfig.fromList(self.readValue() as! [Any?])
     case 143:
-      return ApiFrameAnalysisConfig.fromList(self.readValue() as! [Any?])
+      return ApiStreamFrame.fromList(self.readValue() as! [Any?])
     case 144:
-      return ApiDetectionBox.fromList(self.readValue() as! [Any?])
+      return ApiFrameAnalysisConfig.fromList(self.readValue() as! [Any?])
     case 145:
-      return ApiAnalysisResult.fromList(self.readValue() as! [Any?])
+      return ApiDetectionBox.fromList(self.readValue() as! [Any?])
     case 146:
-      return ApiCameraPerfStats.fromList(self.readValue() as! [Any?])
+      return ApiAnalysisResult.fromList(self.readValue() as! [Any?])
     case 147:
+      return ApiCameraPerfStats.fromList(self.readValue() as! [Any?])
+    case 148:
       return ApiCaptureEvent.fromList(self.readValue() as! [Any?])
     default:
       return super.readValue(ofType: type)
@@ -905,44 +949,47 @@ private class DuetMediaApiPigeonCodecWriter: FlutterStandardWriter {
     } else if let value = value as? ApiDetectionActionConfig {
       super.writeByte(134)
       super.writeValue(value.toList())
-    } else if let value = value as? ApiCameraDescription {
+    } else if let value = value as? ApiClassActionOverride {
       super.writeByte(135)
       super.writeValue(value.toList())
-    } else if let value = value as? ApiCameraMode {
+    } else if let value = value as? ApiCameraDescription {
       super.writeByte(136)
       super.writeValue(value.toList())
-    } else if let value = value as? ApiResolutionConfig {
+    } else if let value = value as? ApiCameraMode {
       super.writeByte(137)
       super.writeValue(value.toList())
-    } else if let value = value as? ApiDeviceCapabilities {
+    } else if let value = value as? ApiResolutionConfig {
       super.writeByte(138)
       super.writeValue(value.toList())
-    } else if let value = value as? ApiTextureIds {
+    } else if let value = value as? ApiDeviceCapabilities {
       super.writeByte(139)
       super.writeValue(value.toList())
-    } else if let value = value as? ApiAutoCaptureConfig {
+    } else if let value = value as? ApiTextureIds {
       super.writeByte(140)
       super.writeValue(value.toList())
-    } else if let value = value as? ApiStreamConfig {
+    } else if let value = value as? ApiAutoCaptureConfig {
       super.writeByte(141)
       super.writeValue(value.toList())
-    } else if let value = value as? ApiStreamFrame {
+    } else if let value = value as? ApiStreamConfig {
       super.writeByte(142)
       super.writeValue(value.toList())
-    } else if let value = value as? ApiFrameAnalysisConfig {
+    } else if let value = value as? ApiStreamFrame {
       super.writeByte(143)
       super.writeValue(value.toList())
-    } else if let value = value as? ApiDetectionBox {
+    } else if let value = value as? ApiFrameAnalysisConfig {
       super.writeByte(144)
       super.writeValue(value.toList())
-    } else if let value = value as? ApiAnalysisResult {
+    } else if let value = value as? ApiDetectionBox {
       super.writeByte(145)
       super.writeValue(value.toList())
-    } else if let value = value as? ApiCameraPerfStats {
+    } else if let value = value as? ApiAnalysisResult {
       super.writeByte(146)
       super.writeValue(value.toList())
-    } else if let value = value as? ApiCaptureEvent {
+    } else if let value = value as? ApiCameraPerfStats {
       super.writeByte(147)
+      super.writeValue(value.toList())
+    } else if let value = value as? ApiCaptureEvent {
+      super.writeByte(148)
       super.writeValue(value.toList())
     } else {
       super.writeValue(value)
