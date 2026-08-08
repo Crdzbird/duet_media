@@ -107,6 +107,8 @@ class FrameAnalyzer(
     // so a hot-swapped model lands on the same rung the config asked for.
     private var delegatePref = 0
     private var detectionThreshold = 0.5f
+    // Max detections reported per analyzed frame (P2.3 knob; 1..64).
+    private var maxDetections = DEFAULT_MAX_DETECTIONS
     // Whether the config's DEFAULT action set enables at least one action,
     // plus the per-class enablement overrides (F2.4) — together they gate
     // the debounced event so sessions are only poked when the winning
@@ -180,6 +182,8 @@ class FrameAnalyzer(
         lowLightThreshold =
             (config.lowLightThreshold ?: DEFAULT_LOW_LIGHT_THRESHOLD).coerceIn(0.0, 1.0)
         detectionThreshold = (config.detectionThreshold ?: 0.5).toFloat()
+        maxDetections = (config.maxDetections ?: DEFAULT_MAX_DETECTIONS)
+            .toInt().coerceIn(1, MAX_MAX_DETECTIONS)
         actionsEnabled = config.actions?.enablesAnything() ?: false
         classActionsEnabled = config.classActions
             ?.associate { it.classId to it.actions.enablesAnything() }
@@ -440,6 +444,7 @@ class FrameAnalyzer(
             val dets = detector.detectObjectsYuv(
                 yPlane, uPlane, vPlane, width, height,
                 yRowStride, uvRowStride, uvPixelStride, detectionThreshold,
+                maxDetections,
             )
             // Every above-threshold detection crosses to Dart as a bounding
             // box (overlays want all of them, not just the top winner).
@@ -537,6 +542,9 @@ class FrameAnalyzer(
         private fun ApiDetectionActionConfig.enablesAnything(): Boolean =
             takePhoto == true || startRecording == true ||
                 startStreaming == true
+
+        private const val DEFAULT_MAX_DETECTIONS = 16
+        private const val MAX_MAX_DETECTIONS = 64
 
         private const val DEFAULT_DEBOUNCE_MS = 3000L
         private const val DEFAULT_LOW_LIGHT_THRESHOLD = 0.15

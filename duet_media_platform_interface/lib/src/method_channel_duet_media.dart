@@ -538,6 +538,7 @@ extension on DuetFrameAnalysisConfig {
         preferredDelegate: preferredDelegate,
         analysisLoadTarget: analysisLoadTarget,
         lowLightThreshold: lowLightThreshold,
+        maxDetections: maxDetections,
       );
 }
 

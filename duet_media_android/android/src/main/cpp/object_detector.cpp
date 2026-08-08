@@ -75,6 +75,13 @@ struct TfState {
     void (*xnnpack_delete)(TfLiteDelegate*) = nullptr;
     // Which ladder rung the interpreter actually runs on.
     const char* delegate_name = "cpu";
+    // Float-input models (P2.3): the resample loops write uint8 RGB into
+    // this staging buffer instead of the tensor, and run_and_parse
+    // converts it to normalized float32 ((v - 127.5) / 127.5, the
+    // standard SSD/EfficientDet float-export contract) right before
+    // invoke. Empty for uint8 models, whose tensors are written directly.
+    bool input_is_float = false;
+    std::vector<uint8_t> float_staging;
     // Tap tables are cached across frames (see resample.h): camera
     // dimensions are fixed for a session, so rebuilding ~1.3k entries of
     // float math per frame is pure waste.
@@ -114,6 +121,10 @@ void destroy(TfState* st) {
 /// re-allocation. nullptr on failure (recorded in ctx->last_error).
 uint8_t* input_buffer(DetectorContext* ctx) {
     auto* st = static_cast<TfState*>(ctx->object_detector);
+    // Float-input models stage as uint8 here; run_and_parse converts into
+    // the tensor right before invoke. Keeps every resample loop and its
+    // differential tests byte-identical across model input types.
+    if (st->input_is_float) return st->float_staging.data();
     TfLiteTensor* input = TfLiteInterpreterGetInputTensor(st->interpreter, 0);
     void* data = input ? TfLiteTensorData(input) : nullptr;
     if (data == nullptr) {
@@ -139,6 +150,22 @@ int32_t run_and_parse(
     if (!(threshold >= 0.0f)) threshold = 0.0f;
     if (threshold > 1.0f) threshold = 1.0f;
 
+    if (st->input_is_float) {
+        TfLiteTensor* input =
+            TfLiteInterpreterGetInputTensor(st->interpreter, 0);
+        auto* dst = input == nullptr
+            ? nullptr : static_cast<float*>(TfLiteTensorData(input));
+        if (dst == nullptr) {
+            set_error(ctx, "input tensor buffer unavailable");
+            return 0;
+        }
+        const uint8_t* src = st->float_staging.data();
+        const size_t n = st->float_staging.size();
+        constexpr float kInvHalf = 1.0f / 127.5f;
+        for (size_t i = 0; i < n; ++i) {
+            dst[i] = (static_cast<float>(src[i]) - 127.5f) * kInvHalf;
+        }
+    }
     if (TfLiteInterpreterInvoke(st->interpreter) != kTfLiteOk) {
         set_error(ctx, "TfLiteInterpreterInvoke failed");
         return 0;
@@ -352,14 +379,25 @@ bool object_detector_load(DetectorContext* ctx, const char* model_path,
         destroy(st);
         return false;
     }
-    if (TfLiteTensorType(in_t) != kTfLiteUInt8) {
-        set_error(ctx, "input tensor type %d is not uint8 (quantized models "
-                       "only)", static_cast<int>(TfLiteTensorType(in_t)));
+    if (TfLiteTensorType(in_t) == kTfLiteUInt8) {
+        st->input_is_float = false;
+    } else if (TfLiteTensorType(in_t) == kTfLiteFloat32) {
+        // Float-input models (P2.3). Note fp16-QUANTIZED models still
+        // expose float32 I/O, so they land here too; only a raw float16
+        // input tensor is rejected below.
+        st->input_is_float = true;
+    } else {
+        set_error(ctx, "input tensor type %d is not uint8 or float32",
+                  static_cast<int>(TfLiteTensorType(in_t)));
         destroy(st);
         return false;
     }
     st->input_h = TfLiteTensorDim(in_t, 1);
     st->input_w = TfLiteTensorDim(in_t, 2);
+    if (st->input_is_float) {
+        st->float_staging.resize(
+            static_cast<size_t>(st->input_w) * st->input_h * 3);
+    }
 
     // TFLite_Detection_PostProcess emits exactly 4 outputs in fixed order:
     // 0 = boxes [1,N,4], 1 = classes [1,N], 2 = scores [1,N], 3 = count [1].

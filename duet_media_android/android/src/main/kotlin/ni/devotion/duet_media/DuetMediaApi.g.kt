@@ -569,7 +569,14 @@ data class ApiFrameAnalysisConfig (
    * frame is reported as low-light. Detection models are unreliable in
    * the dark; callers can surface a warning or switch behavior.
    */
-  val lowLightThreshold: Double? = null
+  val lowLightThreshold: Double? = null,
+  /**
+   * Maximum detections reported per analyzed frame (bounding boxes and
+   * the winner scan). Clamped to 1-64 by the platforms; null keeps the
+   * historical default of 16. The model's own post-process cap (often
+   * 25) still applies underneath.
+   */
+  val maxDetections: Long? = null
 )
  {
   companion object {
@@ -590,7 +597,8 @@ data class ApiFrameAnalysisConfig (
       val preferredDelegate = pigeonVar_list[13] as String?
       val analysisLoadTarget = pigeonVar_list[14] as Double?
       val lowLightThreshold = pigeonVar_list[15] as Double?
-      return ApiFrameAnalysisConfig(skipFrames, enableHumanDetection, motionThreshold, motionDeadZone, modelPath, detectionThreshold, actions, classActions, debounceMs, stream, camera, allowedClassIds, consecutiveHits, preferredDelegate, analysisLoadTarget, lowLightThreshold)
+      val maxDetections = pigeonVar_list[16] as Long?
+      return ApiFrameAnalysisConfig(skipFrames, enableHumanDetection, motionThreshold, motionDeadZone, modelPath, detectionThreshold, actions, classActions, debounceMs, stream, camera, allowedClassIds, consecutiveHits, preferredDelegate, analysisLoadTarget, lowLightThreshold, maxDetections)
     }
   }
   fun toList(): List<Any?> {
@@ -611,6 +619,7 @@ data class ApiFrameAnalysisConfig (
       preferredDelegate,
       analysisLoadTarget,
       lowLightThreshold,
+      maxDetections,
     )
   }
 }

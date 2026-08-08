@@ -128,7 +128,8 @@ final class FrameAnalyzer {
     private var classActionsEnabled: [Int64: Bool] = [:]
     private var lastActionUptime: TimeInterval = 0
     private var actionDebounceSeconds: TimeInterval = 3.0
-    private static let maxDetections = 16
+    /// Max detections reported per analyzed frame (P2.3 knob; 1...64).
+    private var maxDetections = 16
 
     /// Classes eligible to win a frame. Empty accepts every class.
     private var allowedClassIds: Set<Int32> = []
@@ -180,6 +181,7 @@ final class FrameAnalyzer {
         enableHumanDetection = config.enableHumanDetection ?? false
         lowLightThreshold = min(max(config.lowLightThreshold ?? 0.15, 0.0), 1.0)
         detectionThreshold = config.detectionThreshold.map { Float($0) } ?? 0.5
+        maxDetections = min(64, max(1, config.maxDetections.map { Int($0) } ?? 16))
         let actions = config.actions
         actionsEnabled = Self.enablesAnything(actions)
         classActionsEnabled = Dictionary(
@@ -500,7 +502,7 @@ final class FrameAnalyzer {
         bgra: UnsafePointer<UInt8>, width: Int, height: Int, bytesPerRow: Int
     ) -> (winner: Detection?, boxes: [ApiDetectionBox]?) {
         var detections = [Detection](
-            repeating: Detection(), count: Self.maxDetections
+            repeating: Detection(), count: maxDetections
         )
         let count = detections.withUnsafeMutableBufferPointer { buf -> Int32 in
             detect_objects_bgra(
@@ -511,7 +513,7 @@ final class FrameAnalyzer {
                 Int32(bytesPerRow),
                 detectionThreshold,
                 buf.baseAddress,
-                Int32(Self.maxDetections)
+                Int32(buf.count)
             )
         }
         guard count > 0 else { return (nil, nil) }

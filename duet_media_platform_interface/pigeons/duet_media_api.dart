@@ -366,6 +366,12 @@ class ApiFrameAnalysisConfig {
   /// frame is reported as low-light. Detection models are unreliable in
   /// the dark; callers can surface a warning or switch behavior.
   final double? lowLightThreshold;
+
+  /// Maximum detections reported per analyzed frame (bounding boxes and
+  /// the winner scan). Clamped to 1-64 by the platforms; null keeps the
+  /// historical default of 16. The model's own post-process cap (often
+  /// 25) still applies underneath.
+  final int? maxDetections;
 }
 
 /// One detected object with its bounding box.

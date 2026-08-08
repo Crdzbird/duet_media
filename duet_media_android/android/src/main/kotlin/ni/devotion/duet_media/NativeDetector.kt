@@ -96,7 +96,10 @@ class NativeDetector : AutoCloseable {
         height: Int,
         rowStride: Int,
         threshold: Float,
-    ): FloatArray = nDetectObjects(handle, yPlane, width, height, rowStride, threshold)
+        maxDetections: Int = 16,
+    ): FloatArray = nDetectObjects(
+        handle, yPlane, width, height, rowStride, threshold, maxDetections,
+    )
 
     /**
      * Full-color variant of [detectObjects]: runs detection on a complete
@@ -115,9 +118,11 @@ class NativeDetector : AutoCloseable {
         uvRowStride: Int,
         uvPixelStride: Int,
         threshold: Float,
+        maxDetections: Int = 16,
     ): FloatArray = nDetectObjectsYuv(
         handle, yPlane, uPlane, vPlane,
         width, height, yRowStride, uvRowStride, uvPixelStride, threshold,
+        maxDetections,
     )
 
     /** Frees the native context. Idempotent. */
@@ -181,6 +186,7 @@ class NativeDetector : AutoCloseable {
             height: Int,
             rowStride: Int,
             threshold: Float,
+            maxDetections: Int,
         ): FloatArray
 
         @JvmStatic
@@ -195,6 +201,7 @@ class NativeDetector : AutoCloseable {
             uvRowStride: Int,
             uvPixelStride: Int,
             threshold: Float,
+            maxDetections: Int,
         ): FloatArray
     }
 }

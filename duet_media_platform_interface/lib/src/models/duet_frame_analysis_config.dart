@@ -29,6 +29,7 @@ final class DuetFrameAnalysisConfig extends Equatable {
     this.lowLightThreshold = 0.15,
     this.preferredDelegate,
     this.analysisLoadTarget,
+    this.maxDetections = 16,
   });
 
   /// Process every Nth frame (default 3 = ~10fps at 30fps capture).
@@ -113,6 +114,12 @@ final class DuetFrameAnalysisConfig extends Equatable {
   /// [skipFrames] cadence.
   final double? analysisLoadTarget;
 
+  /// Maximum detections reported per analyzed frame (bounding boxes and
+  /// the winner scan). Clamped to 1-64 by the platforms; the model's own
+  /// post-process cap (often 25) still applies underneath. Raise it for
+  /// crowded scenes, lower it to trim per-frame result payloads.
+  final int maxDetections;
+
   @override
   List<Object?> get props => [
         skipFrames,
@@ -131,5 +138,6 @@ final class DuetFrameAnalysisConfig extends Equatable {
         lowLightThreshold,
         preferredDelegate,
         analysisLoadTarget,
+        maxDetections,
       ];
 }

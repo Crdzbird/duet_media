@@ -536,6 +536,7 @@ class ApiFrameAnalysisConfig {
     this.preferredDelegate,
     this.analysisLoadTarget,
     this.lowLightThreshold,
+    this.maxDetections,
   });
 
   /// Process every Nth frame (default 3 = ~10fps at 30fps capture).
@@ -606,6 +607,12 @@ class ApiFrameAnalysisConfig {
   /// the dark; callers can surface a warning or switch behavior.
   double? lowLightThreshold;
 
+  /// Maximum detections reported per analyzed frame (bounding boxes and
+  /// the winner scan). Clamped to 1-64 by the platforms; null keeps the
+  /// historical default of 16. The model's own post-process cap (often
+  /// 25) still applies underneath.
+  int? maxDetections;
+
   Object encode() {
     return <Object?>[
       skipFrames,
@@ -624,6 +631,7 @@ class ApiFrameAnalysisConfig {
       preferredDelegate,
       analysisLoadTarget,
       lowLightThreshold,
+      maxDetections,
     ];
   }
 
@@ -646,6 +654,7 @@ class ApiFrameAnalysisConfig {
       preferredDelegate: result[13] as String?,
       analysisLoadTarget: result[14] as double?,
       lowLightThreshold: result[15] as double?,
+      maxDetections: result[16] as int?,
     );
   }
 }
