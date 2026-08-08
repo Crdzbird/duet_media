@@ -357,6 +357,39 @@ class DuetMediaPlugin : FlutterPlugin, DuetMediaHostApi {
     // once that hop is queued (runInBackground), and any in-hop failure
     // surfaces through the capture-event channel as before.
 
+    override fun saveToGallery(
+        filePath: String,
+        album: String?,
+        latitude: Double?,
+        longitude: Double?,
+        callback: (Result<String>) -> Unit,
+    ) {
+        val ctx = applicationContext ?: run {
+            callback(
+                Result.failure(
+                    FlutterError("no_engine", "Plugin not attached to engine"),
+                ),
+            )
+            return
+        }
+        // File copy + MediaStore I/O off the platform thread.
+        executor.execute {
+            val result = try {
+                Result.success(
+                    GallerySaver.save(ctx, filePath, album, latitude, longitude),
+                )
+            } catch (e: Exception) {
+                Result.failure(
+                    FlutterError(
+                        "gallery_save_failed",
+                        e.message ?: "Failed to save to gallery",
+                    ),
+                )
+            }
+            mainHandler.post { callback(result) }
+        }
+    }
+
     override fun setDetectionModel(
         modelPath: String,
         callback: (Result<Unit>) -> Unit,

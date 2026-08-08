@@ -210,6 +210,29 @@ class DuetMedia {
   /// Stops native-side frame analysis.
   Future<void> stopFrameAnalysis() => _platform.stopFrameAnalysis();
 
+  /// Copies a finished capture (photo or video) into the device gallery
+  /// and returns the gallery identifier (Android content URI / iOS
+  /// PHAsset localIdentifier). The source file is left in place.
+  ///
+  /// Android inserts via scoped MediaStore into `Pictures/<album>` or
+  /// `Movies/<album>` (no permission needed on API 29+). iOS adds to the
+  /// photo library — declare `NSPhotoLibraryAddUsageDescription`.
+  /// [latitude]/[longitude] write GPS EXIF into photos (Android) and
+  /// attach a PhotoKit location to photos and videos (iOS); pass them
+  /// from your own location source — the plugin never touches location
+  /// permissions. Not supported on macOS.
+  Future<String> saveToGallery(
+    String filePath, {
+    String? album,
+    double? latitude,
+    double? longitude,
+  }) => _platform.saveToGallery(
+    filePath,
+    album: album,
+    latitude: latitude,
+    longitude: longitude,
+  );
+
   /// Hot-swaps the object-detection model on every active analyzer
   /// without restarting analysis (or the preview, or motion detection).
   ///

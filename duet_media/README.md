@@ -304,6 +304,28 @@ Task-oriented guides with complete, working snippets:
   person detection with snapshots, event-driven JPEG streaming, per-class
   actions and model hot-swap.
 
+## Saving to the gallery
+
+Captures land in app-private directories; `saveToGallery` copies a
+finished photo or video into the device gallery and returns its
+identifier:
+
+```dart
+final id = await media.saveToGallery(
+  path,
+  album: 'DuetMedia',            // Pictures/<album> or Movies/<album>
+  latitude: lat, longitude: lng, // optional — from YOUR location source
+);
+```
+
+- **Android**: scoped MediaStore insert — no permission on API 29+
+  (below 29 the app must hold `WRITE_EXTERNAL_STORAGE`). Coordinates are
+  written into the photo's EXIF GPS tags.
+- **iOS**: photo-library add — declare `NSPhotoLibraryAddUsageDescription`;
+  coordinates attach as the asset's PhotoKit location (photos and
+  videos). The album parameter shapes Android's folder layout only.
+- Not supported on macOS.
+
 ## Model asset setup
 
 The TFLite model is loaded from a **file path**, not a Flutter asset. Either

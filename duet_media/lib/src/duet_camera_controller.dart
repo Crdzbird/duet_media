@@ -427,6 +427,20 @@ class DuetCameraController extends ValueNotifier<DuetCameraValue> {
     _update((v) => v.copyWith(isAnalyzing: false));
   }
 
+  /// Saves a finished capture to the device gallery; see
+  /// [DuetMedia.saveToGallery].
+  Future<String> saveToGallery(
+    String filePath, {
+    String? album,
+    double? latitude,
+    double? longitude,
+  }) => media.saveToGallery(
+    filePath,
+    album: album,
+    latitude: latitude,
+    longitude: longitude,
+  );
+
   /// Hot-swaps the detection model; see [DuetMedia.setDetectionModel].
   Future<void> setDetectionModel(String modelPath) =>
       media.setDetectionModel(modelPath);

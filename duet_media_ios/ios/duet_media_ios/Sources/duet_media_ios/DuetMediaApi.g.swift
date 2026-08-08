@@ -1168,6 +1168,16 @@ protocol DuetMediaHostApi {
   func startFrameAnalysis(config: ApiFrameAnalysisConfig, completion: @escaping (Result<Void, Error>) -> Void)
   /// Stops native-side frame analysis.
   func stopFrameAnalysis(completion: @escaping (Result<Void, Error>) -> Void)
+  /// Copies a finished capture into the device gallery (F3.4):
+  /// Android inserts into MediaStore (Pictures/<album> or
+  /// Movies/<album>, scoped storage — no permission needed on API 29+),
+  /// iOS adds to the photo library (requires
+  /// NSPhotoLibraryAddUsageDescription). Photos get GPS EXIF written
+  /// when [latitude]/[longitude] are provided; on iOS the location is
+  /// attached at the PhotoKit level for videos too. Returns the gallery
+  /// identifier (content URI / PHAsset localIdentifier). The source
+  /// file is left in place.
+  func saveToGallery(filePath: String, album: String?, latitude: Double?, longitude: Double?, completion: @escaping (Result<String, Error>) -> Void)
   /// Hot-swaps the object-detection model on every active analyzer without
   /// restarting analysis (F2.5). The load runs on the analyzer's worker
   /// thread; motion detection and frame delivery continue on the old model
@@ -1529,6 +1539,35 @@ class DuetMediaHostApiSetup {
       }
     } else {
       stopFrameAnalysisChannel.setMessageHandler(nil)
+    }
+    /// Copies a finished capture into the device gallery (F3.4):
+    /// Android inserts into MediaStore (Pictures/<album> or
+    /// Movies/<album>, scoped storage — no permission needed on API 29+),
+    /// iOS adds to the photo library (requires
+    /// NSPhotoLibraryAddUsageDescription). Photos get GPS EXIF written
+    /// when [latitude]/[longitude] are provided; on iOS the location is
+    /// attached at the PhotoKit level for videos too. Returns the gallery
+    /// identifier (content URI / PHAsset localIdentifier). The source
+    /// file is left in place.
+    let saveToGalleryChannel = FlutterBasicMessageChannel(name: "dev.flutter.pigeon.duet_media_platform_interface.DuetMediaHostApi.saveToGallery\(channelSuffix)", binaryMessenger: binaryMessenger, codec: codec)
+    if let api = api {
+      saveToGalleryChannel.setMessageHandler { message, reply in
+        let args = message as! [Any?]
+        let filePathArg = args[0] as! String
+        let albumArg: String? = nilOrValue(args[1])
+        let latitudeArg: Double? = nilOrValue(args[2])
+        let longitudeArg: Double? = nilOrValue(args[3])
+        api.saveToGallery(filePath: filePathArg, album: albumArg, latitude: latitudeArg, longitude: longitudeArg) { result in
+          switch result {
+          case .success(let res):
+            reply(wrapResult(res))
+          case .failure(let error):
+            reply(wrapError(error))
+          }
+        }
+      }
+    } else {
+      saveToGalleryChannel.setMessageHandler(nil)
     }
     /// Hot-swaps the object-detection model on every active analyzer without
     /// restarting analysis (F2.5). The load runs on the analyzer's worker

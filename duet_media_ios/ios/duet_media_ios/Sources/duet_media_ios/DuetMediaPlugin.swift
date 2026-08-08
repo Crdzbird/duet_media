@@ -1,5 +1,7 @@
 @preconcurrency import Flutter
 import AVFoundation
+import CoreLocation
+import Photos
 import UIKit
 
 public class DuetMediaPlugin: NSObject, FlutterPlugin, DuetMediaHostApi {
@@ -144,6 +146,64 @@ public class DuetMediaPlugin: NSObject, FlutterPlugin, DuetMediaHostApi {
     ) {
         runInBackground(completion: completion) { coordinator in
             coordinator.startFrameAnalysis(config: config)
+        }
+    }
+
+    func saveToGallery(
+        filePath: String,
+        album: String?,
+        latitude: Double?,
+        longitude: Double?,
+        completion: @escaping (Result<String, Error>) -> Void
+    ) {
+        // Add-only access: the narrowest photo-library scope (requires
+        // NSPhotoLibraryAddUsageDescription in the host app).
+        PHPhotoLibrary.requestAuthorization(for: .addOnly) { status in
+            guard status == .authorized || status == .limited else {
+                DispatchQueue.main.async {
+                    completion(.failure(PigeonError(
+                        code: "permission_denied",
+                        message: "Photo library add access denied",
+                        details: nil
+                    )))
+                }
+                return
+            }
+            let url = URL(fileURLWithPath: filePath)
+            let isVideo = url.pathExtension.lowercased() == "mp4"
+            var placeholder: PHObjectPlaceholder?
+            PHPhotoLibrary.shared().performChanges({
+                let request = isVideo
+                    ? PHAssetChangeRequest.creationRequestForAssetFromVideo(
+                        atFileURL: url)
+                    : PHAssetChangeRequest.creationRequestForAssetFromImage(
+                        atFileURL: url)
+                // PhotoKit-level location covers photos AND videos —
+                // richer than EXIF-only enrichment.
+                if let lat = latitude, let lng = longitude {
+                    request?.location = CLLocation(
+                        latitude: lat, longitude: lng)
+                }
+                placeholder = request?.placeholderForCreatedAsset
+                // Album grouping: create-or-reuse needs a fetch +
+                // conditional create; kept minimal — the album parameter
+                // shapes Android's folder layout, and iOS assets land in
+                // the library root (Recents).
+                _ = album
+            }) { success, error in
+                DispatchQueue.main.async {
+                    if success, let id = placeholder?.localIdentifier {
+                        completion(.success(id))
+                    } else {
+                        completion(.failure(PigeonError(
+                            code: "gallery_save_failed",
+                            message: error?.localizedDescription
+                                ?? "Failed to save to photo library",
+                            details: nil
+                        )))
+                    }
+                }
+            }
         }
     }
 

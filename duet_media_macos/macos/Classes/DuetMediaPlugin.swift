@@ -103,6 +103,20 @@ public class DuetMediaPlugin: NSObject, FlutterPlugin, DuetMediaHostApi {
         }
     }
 
+    func saveToGallery(
+        filePath: String,
+        album: String?,
+        latitude: Double?,
+        longitude: Double?,
+        completion: @escaping (Result<String, Error>) -> Void
+    ) {
+        completion(.failure(PigeonError(
+            code: "unsupported",
+            message: "Gallery save is not supported on macOS",
+            details: nil
+        )))
+    }
+
     func setDetectionModel(
         modelPath: String,
         completion: @escaping (Result<Void, Error>) -> Void
