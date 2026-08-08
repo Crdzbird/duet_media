@@ -183,6 +183,7 @@ internal class MediaCodecRecorder(
                     trackIndex = muxer.addTrack(encoder.outputFormat)
                     muxer.start()
                     muxerStarted = true
+                    android.util.Log.i("DuetMedia", "codec muxer started")
                 }
                 index >= 0 -> {
                     val buffer = encoder.getOutputBuffer(index) ?: run {
@@ -211,6 +212,11 @@ internal class MediaCodecRecorder(
                         muxer.writeSampleData(trackIndex, buffer, info)
                         lastWrittenPtsUs = pts
                         framesWritten++
+                        if (framesWritten == 1L) {
+                            android.util.Log.i(
+                                "DuetMedia", "codec first frame written",
+                            )
+                        }
                     }
                     val eos =
                         info.flags and MediaCodec.BUFFER_FLAG_END_OF_STREAM != 0

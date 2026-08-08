@@ -478,14 +478,19 @@ class CameraSessionManager(
             retriever.setDataSource(videoPath)
             // Diagnostic only: the finalized clip's duration, invaluable
             // for validating timelapse compression from logcat.
-            retriever.extractMetadata(
+            val durationMs = retriever.extractMetadata(
                 android.media.MediaMetadataRetriever.METADATA_KEY_DURATION,
-            )?.let {
+            )?.toLongOrNull()
+            durationMs?.let {
                 android.util.Log.i(
                     "DuetMedia", "finalized $videoPath durationMs=$it",
                 )
             }
-            val frame = retriever.getFrameAtTime(0)
+            // Mid-clip poster: the first frames of a recording are often
+            // exposure-settling (and a composite's inset may not have
+            // latched yet at t=0) — the middle represents the clip.
+            val posterUs = (durationMs ?: 0L) * 1000L / 2L
+            val frame = retriever.getFrameAtTime(posterUs)
             if (frame == null) {
                 null
             } else {

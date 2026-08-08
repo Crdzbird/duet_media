@@ -90,6 +90,7 @@ internal class GlComposer(
     private val insetFrameAvailable = AtomicBoolean(false)
     private val released = AtomicBoolean(false)
     private var insetEverLatched = false
+    private var framesRendered = 0L
 
     init {
         val ready = CountDownLatch(1)
@@ -204,6 +205,14 @@ internal class GlComposer(
     /** GL thread only; one main-camera frame -> one composited frame. */
     private fun renderFrame() {
         if (released.get()) return
+        // Diagnostic: proves camera frames reach the composer and swaps
+        // reach the encoder (first frame + every 100th).
+        if (framesRendered == 0L || framesRendered % 100 == 0L) {
+            android.util.Log.i(
+                "DuetMedia", "GlComposer frame $framesRendered",
+            )
+        }
+        framesRendered++
         mainTexture.updateTexImage()
         if (insetFrameAvailable.getAndSet(false)) {
             insetTexture.updateTexImage()

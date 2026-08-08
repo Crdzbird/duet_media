@@ -116,6 +116,26 @@ written frame — the same mechanism as its gapless pause. iOS scales pts
 in the shared writer (hardware-gated validation pending with the rest
 of the iOS batch).
 
+## Composited dual recording (2026-08-08, roadmap F3.1 stages 1-2)
+
+Scripted adb-driven run (dual 720p, PiP default layout, ~6.5 s):
+
+```
+GlComposer frame 0 -> frame 100 in 3.35 s        (~30 fps composited render)
+codec muxer started / first frame written        (encoder chain live)
+finalized VID_..._composite.mp4 durationMs=6360  (one file, one videoFileReady)
+poster 3x3 luma grid: inset cell 106 vs canvas ~6 (= front preview's 106.4)
+```
+
+The mid-clip poster shows the front-camera inset composited over the
+back-camera canvas — luma-matched to the live previews, so both quads
+carry real camera content. Found and fixed on device: the recording
+session's stale-start guard closed freshly configured sessions during
+composite starts (per-camera recorders are null in composite mode; the
+pipeline is now the liveness marker). First frames encode ~2 s after
+the record tap (session reconfiguration), matching the MediaCodec
+engine's single-camera behavior.
+
 ## Readings
 
 - **Inference is the budget: ~42 ms/frame** (XNNPACK CPU). Motion+human

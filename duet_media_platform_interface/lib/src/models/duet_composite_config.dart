@@ -45,6 +45,11 @@ final class DuetCompositeConfig extends Equatable {
   final DuetCompositeLayout layout;
 
   /// Inset corner for [DuetCompositeLayout.pictureInPicture].
+  ///
+  /// Positions are in the RECORDED CANVAS frame (the sensor-oriented
+  /// video the orientation hint later rotates for playback): on a
+  /// portrait-held phone, `bottomRight` plays back at the upright
+  /// bottom-LEFT. Pick the corner for how the clip will be viewed.
   final DuetPipPosition pipPosition;
 
   /// Inset width as a fraction of the canvas width (clamped 0.15-0.5
