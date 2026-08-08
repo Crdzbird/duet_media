@@ -303,7 +303,7 @@ class ApiStreamConfig {
   final int? maxWidth;
 
   /// For detection-triggered streaming: stop this long after the last
-  /// triggering detection. Null streams until [stopStreaming] (default 10s).
+  /// triggering detection. Null streams until `stopStreaming` (default 10s).
   final int? durationMs;
 
   /// For MANUAL streaming: which camera(s) to stream (default back).
@@ -430,7 +430,7 @@ class ApiFrameAnalysisConfig {
 
 /// One detected object with its bounding box.
 ///
-/// Box coordinates are normalized to [0,1] relative to the analyzed frame
+/// Box coordinates are normalized to `[0,1]` relative to the analyzed frame
 /// in sensor orientation (the same space the preview texture is rendered
 /// from), ymin/xmin top-left, ymax/xmax bottom-right. An overlay drawn in
 /// texture space — inside the preview's rotation/mirror transform — can use

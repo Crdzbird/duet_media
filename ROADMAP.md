@@ -158,9 +158,11 @@ control-refresh machinery and capability plumbing:
   (startPreview) → hard (controller.reinitialize replaying the last
   init) with doubling backoff; iOS self-recovering codes excluded by
   default. | S
-- **F4.3 Docs & cookbook** — task-oriented guides (selfie recorder,
-  security cam, dual vlog, detection doorbell) + dartdoc pass; the README
-  is good but single-page. | M
+- **F4.3 ✅ Docs & cookbook** — four task-oriented guides
+  (doc/cookbook/: selfie recorder, security cam, dual vlog, detection
+  doorbell) linked from the README; dartdoc builds warning-free on both
+  Dart packages (public_member_api_docs already enforced full
+  coverage). | M
 - **F4.4 ✅ Publishing readiness** — publish_to removed, hosted
   constraints + pubspec_overrides.yaml monorepo wiring, pana 150/160
   (94% — homepage check pends on the repo going public), dry-runs
