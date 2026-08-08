@@ -52,19 +52,27 @@ class CameraSessionManager(
     /**
      * Creates texture entries on the current thread (must be main thread).
      *
-     * Call this from the main thread before dispatching [initializeSession]
-     * to a background thread.
+     * Tears any previous session down asynchronously (P3.1 — the old
+     * synchronous path joined the session thread for up to ~2.3 s on the
+     * caller), then creates fresh producers on the main thread and fires
+     * [onReady] there. Dispatch [initializeSession] to a background
+     * thread from [onReady].
      */
-    fun createTextures(isDual: Boolean) {
-        dispose()
-        primarySurfaceProducer = textureRegistry.createSurfaceProducer().apply {
-            setCallback(surfaceLifecycleCallback(isPrimary = true))
-        }
-        if (isDual) {
-            secondarySurfaceProducer =
+    fun prepareTextures(isDual: Boolean, onReady: () -> Unit) {
+        dispose {
+            // dispose() completes on the main thread — the TextureRegistry
+            // contract for createSurfaceProducer.
+            primarySurfaceProducer =
                 textureRegistry.createSurfaceProducer().apply {
-                    setCallback(surfaceLifecycleCallback(isPrimary = false))
+                    setCallback(surfaceLifecycleCallback(isPrimary = true))
                 }
+            if (isDual) {
+                secondarySurfaceProducer =
+                    textureRegistry.createSurfaceProducer().apply {
+                        setCallback(surfaceLifecycleCallback(isPrimary = false))
+                    }
+            }
+            onReady()
         }
     }
 
@@ -106,7 +114,7 @@ class CameraSessionManager(
 
     /**
      * Sets up the camera session. Safe to call from a background thread
-     * after [createTextures] has been called on the main thread.
+     * after [prepareTextures] has completed on the main thread.
      */
     fun initializeSession(
         mode: ApiCameraMode,
@@ -275,25 +283,37 @@ class CameraSessionManager(
         block(session)
     }
 
-    fun dispose() {
-        activeSession?.release()
+    /**
+     * Tears the active session down asynchronously and releases the
+     * surface producers once it has finished (P3.1). [onDone] fires on
+     * the MAIN thread after both — session resources freed, producers
+     * released — so callers can chain re-initialization without ever
+     * blocking.
+     */
+    fun dispose(onDone: () -> Unit = {}) {
+        val session = activeSession
         activeSession = null
-        // TextureRegistry APIs (SurfaceProducer.release) are @UiThread-only
-        // — Android 16 enforces it, and disposeCamera reaches here from the
-        // plugin's background executor. The session teardown above already
-        // stopped all frame production, so releasing the producers
-        // asynchronously on main is safe; createTextures (main-thread-only
-        // by contract) re-running first is also safe because it creates
-        // fresh producers rather than reusing these.
         val primary = primarySurfaceProducer
         val secondary = secondarySurfaceProducer
         primarySurfaceProducer = null
         secondarySurfaceProducer = null
-        if (primary != null || secondary != null) {
+        // TextureRegistry APIs (SurfaceProducer.release) are @UiThread-only
+        // — Android 16 enforces it. Producer release waits for the session
+        // teardown completion: only then has all frame production stopped
+        // targeting these surfaces. prepareTextures re-running first is
+        // safe because it creates fresh producers rather than reusing
+        // these.
+        val finishOnMain = {
             runOnMain {
                 primary?.release()
                 secondary?.release()
+                onDone()
             }
+        }
+        if (session != null) {
+            session.release { finishOnMain() }
+        } else {
+            finishOnMain()
         }
     }
 
