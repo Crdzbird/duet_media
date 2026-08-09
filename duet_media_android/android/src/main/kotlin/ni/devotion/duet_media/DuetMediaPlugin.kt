@@ -163,6 +163,7 @@ class DuetMediaPlugin : FlutterPlugin, DuetMediaHostApi {
         mode: ApiCameraMode,
         primaryResolution: ApiResolutionConfig?,
         secondaryResolution: ApiResolutionConfig?,
+        previewEnabled: Boolean?,
         callback: (Result<ApiTextureIds>) -> Unit,
     ) {
         val manager = sessionManager
@@ -197,6 +198,7 @@ class DuetMediaPlugin : FlutterPlugin, DuetMediaHostApi {
                 try {
                     val ids = manager.initializeSession(
                         mode, primaryResolution, secondaryResolution,
+                        previewEnabled ?: true,
                     )
                     mainHandler.post { callback(Result.success(ids)) }
                 } catch (e: Exception) {

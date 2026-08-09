@@ -477,7 +477,24 @@ pipeline. Prefer a single lens unless you genuinely need both.
 encoder work versus 30. Leave `fps` at 30 unless the output calls for
 more, and prefer 720p analysis-heavy sessions over 1080p.
 
-**7. Stop what you are not using.** `stopFrameAnalysis()` and
+**7. Skip the preview stream entirely.** A detection-only session — a
+background monitor with no camera UI — still drives a full preview
+stream into a texture nobody looks at. `previewEnabled: false` stops the
+camera producing those frames at all, leaving only the analysis stream:
+
+```dart
+await media.initialize(
+  mode: SingleCameraMode(cameraId: back.id),
+  previewEnabled: false,
+);
+```
+
+Android single-camera only. iOS feeds preview and analysis from one
+`AVCaptureVideoDataOutput`, so there is no separate stream to switch off
+and the flag does nothing there. The texture id is still returned but
+stays black — do not render it.
+
+**8. Stop what you are not using.** `stopFrameAnalysis()` and
 `stopStreaming()` when the UI is not showing results; JPEG frame
 streaming encodes every delivered frame.
 

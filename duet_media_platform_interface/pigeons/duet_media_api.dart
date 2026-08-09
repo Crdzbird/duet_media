@@ -674,11 +674,17 @@ abstract class DuetMediaHostApi {
   @async
   ApiDeviceCapabilities queryDeviceCapabilities();
 
+  /// [previewEnabled] false builds an analysis-only session: the capture
+  /// session never targets the preview surface, so the camera produces
+  /// only the analysis stream (roadmap P5.6). Android single-camera
+  /// only — iOS feeds preview and analysis from one video output, so
+  /// there is nothing to switch off there.
   @async
   ApiTextureIds initialize(
     ApiCameraMode mode,
     ApiResolutionConfig? primaryResolution,
     ApiResolutionConfig? secondaryResolution,
+    bool? previewEnabled,
   );
 
   @async

@@ -15,6 +15,7 @@ class DuetMediaMock extends DuetMediaPlatform {
     required DuetCameraMode mode,
     DuetResolutionConfig? primaryResolution,
     DuetResolutionConfig? secondaryResolution,
+    bool previewEnabled = true,
   }) async => const DuetTextureIds(primary: 1);
 
   @override

@@ -1273,7 +1273,14 @@ interface DuetMediaHostApi {
    * drop preview frames when queried while previewing.
    */
   fun queryDeviceCapabilities(callback: (Result<ApiDeviceCapabilities>) -> Unit)
-  fun initialize(mode: ApiCameraMode, primaryResolution: ApiResolutionConfig?, secondaryResolution: ApiResolutionConfig?, callback: (Result<ApiTextureIds>) -> Unit)
+  /**
+   * [previewEnabled] false builds an analysis-only session: the capture
+   * session never targets the preview surface, so the camera produces
+   * only the analysis stream (roadmap P5.6). Android single-camera
+   * only — iOS feeds preview and analysis from one video output, so
+   * there is nothing to switch off there.
+   */
+  fun initialize(mode: ApiCameraMode, primaryResolution: ApiResolutionConfig?, secondaryResolution: ApiResolutionConfig?, previewEnabled: Boolean?, callback: (Result<ApiTextureIds>) -> Unit)
   fun startPreview(callback: (Result<Unit>) -> Unit)
   /**
    * Switches a single-camera session to [cameraId] in place: the texture,
@@ -1468,7 +1475,8 @@ interface DuetMediaHostApi {
             val modeArg = args[0] as ApiCameraMode
             val primaryResolutionArg = args[1] as ApiResolutionConfig?
             val secondaryResolutionArg = args[2] as ApiResolutionConfig?
-            api.initialize(modeArg, primaryResolutionArg, secondaryResolutionArg) { result: Result<ApiTextureIds> ->
+            val previewEnabledArg = args[3] as Boolean?
+            api.initialize(modeArg, primaryResolutionArg, secondaryResolutionArg, previewEnabledArg) { result: Result<ApiTextureIds> ->
               val error = result.exceptionOrNull()
               if (error != null) {
                 reply.reply(wrapError(error))
