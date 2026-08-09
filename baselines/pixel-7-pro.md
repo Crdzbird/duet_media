@@ -396,6 +396,45 @@ wanting 640x480 or more — this measurement should be repeated, because
 4x the pixels moves it to ~1.6% and a bigger model would shift the
 ratio again.
 
+## Power profiles confirmed (2026-08-09, roadmap P5.2)
+
+Same scene, one run, device at `Thermal Status: 2` (moderate) — so the
+ladder is already multiplying skip and absolute figures sit above the
+cool run. `model_skip1` is effectively the *performance* profile (every
+frame, no cap), which makes these rows a within-run comparison of the
+whole trade:
+
+| Scenario | cpu_cores | analysed fps | skip | vs performance |
+|---|---|---|---|---|
+| `model_skip1` (= performance) | 0.53 | 7.5 | 2 | — |
+| `model_profile_balanced` | 0.37 | 3.7 | 4 | **-30%** |
+| `model_profile_eco` | 0.20 | 1.8 | 8 | **-62%** |
+| `model_gated_static` (gating only) | 0.23 | 7.5 | 2 | -57% |
+| `motion_human_skip1` (no model) | 0.23 | 7.5 | 2 | -57% |
+
+- **eco cuts analysis CPU 62%** and lands at 0.20 cores — below the
+  no-model floor, because it both gates the model AND analyses fewer
+  frames.
+- **balanced sits between, as designed** (-30%), its `loadTarget: 0.5`
+  visible as `skip=4` against the baseline's 2.
+- **The cost is cadence**: eco analysed 1.8 fps against performance's
+  7.5. On a still scene that costs nothing real — there is nothing to
+  detect — but it is the honest trade on a scene that moves.
+
+**Nuance worth knowing: on a STATIC scene, motion gating alone (0.23)
+is within noise of full eco (0.20), at 4x the analysed cadence.**
+Gating has already removed the inference, so eco's extra cadence
+reduction buys little more power while costing responsiveness. Eco earns
+its keep on scenes that MOVE, where the gate passes and the load target
+is what caps the work. For a tripod pointed at a quiet room, prefer
+`modelOnMotionOnly` alone.
+
+Not isolated by this run: eco's proactive thermal bias. Its `skip=8` vs
+balanced's `skip=4` at the same thermal status is consistent with the
+one-rung shift (x4 vs x2), but the two profiles also carry different
+load targets (0.2 vs 0.5), which alone moves the adaptive multiplier —
+so this measures the profiles as shipped, not the bias in isolation.
+
 ## Readings
 
 - **Inference is the budget: ~42 ms/frame** (XNNPACK CPU). Motion+human
