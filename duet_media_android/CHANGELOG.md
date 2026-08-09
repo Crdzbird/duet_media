@@ -1,5 +1,12 @@
 # 0.3.0
 
+- Dual-camera analysis now serializes both analyzers onto one worker
+  thread instead of running two 4-thread XNNPACK pools against 8 cores.
+  Measured on a Pixel 7 Pro: per-inference latency in dual dropped from
+  4.9x single-camera to 2.3x — the floor for two cameras taking turns —
+  and dropped frames fell from ~19% to 3-9%. Each camera keeps its own
+  detector context, since motion detection compares consecutive frames
+  of the same camera.
 - Background recording: a `camera|microphone` foreground service keeps a
   recording alive while the app is backgrounded (Android denies camera
   access to background apps). It starts with the recording — API 31+
