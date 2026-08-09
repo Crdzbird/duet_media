@@ -1,3 +1,11 @@
+# 0.3.0
+
+- Recordings are finalized when the app enters the background: iOS
+  suspends capture with no exemption available, and a writer left open
+  across the suspension produces an unplayable file. Reported as a
+  `recording_finalized_in_background` info event alongside the usual
+  `VideoFileReady`.
+
 # 0.2.0
 
 First published release; consolidates all pre-release work.
@@ -11,11 +19,6 @@ First published release; consolidates all pre-release work.
   compiled with the pod, linking the `TensorFlowLiteC` pod resolved by
   CocoaPods — with per-camera analysis, class allowlist, consecutive-hit
   filtering, and detection auto-actions.
-- Recordings are finalized when the app enters the background: iOS
-  suspends capture with no exemption available, and a writer left open
-  across the suspension produces an unplayable file. Reported as a
-  `recording_finalized_in_background` info event alongside the usual
-  `VideoFileReady`.
 - `saveToGallery`: PhotoKit add-only authorization
   (`NSPhotoLibraryAddUsageDescription`) with the capture location
   attached to photos and videos alike.
