@@ -481,6 +481,9 @@ protocol CameraSessionProtocol: AnyObject {
     /// Stops frame analysis.
     func stopFrameAnalysis()
 
+    /// Suspends/resumes analysis without unloading the model (P5.5).
+    func setAnalysisSuspended(_ suspended: Bool)
+
     /// Starts (or replaces) JPEG frame streaming with the given configuration,
     /// independent of detection. Works without frame analysis being active.
     func startStreaming(config: ApiStreamConfig)

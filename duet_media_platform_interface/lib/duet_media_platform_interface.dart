@@ -227,6 +227,9 @@ abstract class DuetMediaPlatform extends PlatformInterface {
   /// Stream of frame analysis results (motion/human detection).
   Stream<DuetAnalysisResult> get analysisStream;
 
+  /// Suspends or resumes analysis without unloading the model.
+  Future<void> setAnalysisSuspended({required bool suspended});
+
   /// Stream of JPEG frames emitted while streaming is active.
   Stream<DuetStreamFrame> get streamFrameStream;
 

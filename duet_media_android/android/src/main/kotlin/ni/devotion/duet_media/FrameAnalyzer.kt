@@ -108,6 +108,15 @@ class FrameAnalyzer(
     // last detection set is replayed — the scene did not move, so it is
     // still the best estimate, and overlays/trackers stay steady rather
     // than flickering objects out and back in.
+    /**
+     * Suspended analysis (roadmap P5.5): frames are dropped at the
+     * cheapest gate while the model and analyzer state stay loaded, so
+     * resuming costs nothing. Written from the platform thread, read per
+     * frame — @Volatile rather than confined, since it crosses threads.
+     */
+    @Volatile
+    var suspended = false
+
     // Duty-cycled analysis (roadmap P5.4): analyse for dutyOnMs, rest for
     // dutyOffMs. dutyOffMs <= 0 analyses continuously.
     private var dutyOnMs = 0L
@@ -359,7 +368,7 @@ class FrameAnalyzer(
      * the [android.media.Image], so skipped frames cost nothing.
      */
     fun shouldAnalyze(): Boolean {
-        if (!isAnalyzing) return false
+        if (!isAnalyzing || suspended) return false
         // Duty cycle (P5.4): checked before the arrival-cadence bookkeeping
         // below and before any staging copy, so an idle span costs a
         // modulo. The camera keeps streaming; only analysis rests.

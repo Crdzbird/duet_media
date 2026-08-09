@@ -167,6 +167,11 @@ class CameraSessionManager(
     fun perfStats(): Map<String, AnalyzerPerfStats> =
         activeSession?.perfStats() ?: emptyMap()
 
+    /** See [CameraSession.setAnalysisSuspended]. */
+    fun setAnalysisSuspended(suspended: Boolean) {
+        activeSession?.setAnalysisSuspended(suspended)
+    }
+
     /** See [CameraSession.switchCamera]. */
     fun switchCamera(cameraId: String, onResult: (Result<Unit>) -> Unit) {
         val session = activeSession ?: run {

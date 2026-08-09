@@ -37,6 +37,7 @@ final class DuetFrameAnalysisConfig extends Equatable {
     this.modelKeepAlive = const Duration(seconds: 5),
     this.powerProfile,
     this.analysisDutyCycle,
+    this.suspendWhenIdle = false,
   });
 
   /// Builds a configuration from a [DuetPowerProfile], which picks the
@@ -74,6 +75,7 @@ final class DuetFrameAnalysisConfig extends Equatable {
     int? analysisThreads,
     Duration? modelKeepAlive,
     DuetAnalysisDutyCycle? analysisDutyCycle,
+    bool suspendWhenIdle = false,
   }) {
     // Eco leans on the two effects that measured largest: motion gating
     // (~68% of analysis CPU on a static scene) and a low load target.
@@ -108,6 +110,7 @@ final class DuetFrameAnalysisConfig extends Equatable {
       modelKeepAlive: modelKeepAlive ?? const Duration(seconds: 5),
       powerProfile: profile,
       analysisDutyCycle: analysisDutyCycle,
+      suspendWhenIdle: suspendWhenIdle,
     );
   }
 
@@ -253,6 +256,26 @@ final class DuetFrameAnalysisConfig extends Equatable {
   /// [DuetAnalysisDutyCycle.ratio], and the blind spans are real — use
   /// it where a periodic check is genuinely enough.
   final DuetAnalysisDutyCycle? analysisDutyCycle;
+
+  /// Suspends analysis while nothing can observe it (roadmap P5.5):
+  /// no listener on `analysisStream` and no auto-actions configured.
+  ///
+  /// Off by default, because "nothing is listening" is a judgement about
+  /// the app's intent, not the plugin's. Turn it on when a screen may
+  /// navigate away without calling `stopFrameAnalysis` — the model stays
+  /// loaded, so resuming on the next subscribe is immediate rather than
+  /// paying a re-load.
+  final bool suspendWhenIdle;
+
+  /// Whether the active configuration triggers platform-side actions,
+  /// which must keep running whether or not Dart is listening.
+  bool get hasAutoActions =>
+      actions.takePhoto ||
+      actions.startRecording ||
+      actions.startStreaming ||
+      perClassActions.values.any(
+        (a) => a.takePhoto || a.startRecording || a.startStreaming,
+      );
 
   @override
   List<Object?> get props => [

@@ -148,6 +148,9 @@ sealed interface CameraSession {
         onReady: (Result<Unit>) -> Unit,
     )
     fun stopFrameAnalysis()
+
+    /** Suspends/resumes analysis without unloading the model (P5.5). */
+    fun setAnalysisSuspended(suspended: Boolean)
     /**
      * Hot-swaps the detection model on every analyzer this session runs
      * (F2.5) without restarting analysis. [onDone] resolves once the load

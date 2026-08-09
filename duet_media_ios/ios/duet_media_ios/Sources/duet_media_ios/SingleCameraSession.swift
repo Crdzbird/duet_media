@@ -665,6 +665,10 @@ final class SingleCameraSession: NSObject, CameraSessionProtocol {
         frameAnalyzer = analyzer
     }
 
+    func setAnalysisSuspended(_ suspended: Bool) {
+        frameAnalyzer?.suspended = suspended
+    }
+
     func stopFrameAnalysis() {
         sessionQueue.async { [weak self] in
             self?.stopFrameAnalysisOnSessionQueue()

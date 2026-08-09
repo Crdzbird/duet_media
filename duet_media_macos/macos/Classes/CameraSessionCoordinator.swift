@@ -216,6 +216,11 @@ final class CameraSessionCoordinator {
         activeSession?.stopFrameAnalysis()
     }
 
+    /// Suspends/resumes analysis without unloading the model (P5.5).
+    func setAnalysisSuspended(_ suspended: Bool) {
+        activeSession?.setAnalysisSuspended(suspended)
+    }
+
     func startStreaming(config: ApiStreamConfig) {
         activeSession?.startStreaming(config: config)
     }

@@ -1139,6 +1139,11 @@ class DualCameraSession(
         }
     }
 
+    override fun setAnalysisSuspended(suspended: Boolean) {
+        frameAnalyzer?.suspended = suspended
+        secondaryFrameAnalyzer?.suspended = suspended
+    }
+
     override fun stopFrameAnalysis() {
         runOnPrimaryThread {
             stopAnalyzer(frameAnalyzer, primaryHandler)

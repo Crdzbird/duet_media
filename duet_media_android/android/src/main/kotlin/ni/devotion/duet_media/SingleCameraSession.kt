@@ -930,6 +930,10 @@ class SingleCameraSession(
         }
     }
 
+    override fun setAnalysisSuspended(suspended: Boolean) {
+        frameAnalyzer?.suspended = suspended
+    }
+
     override fun stopFrameAnalysis() {
         runOnCameraThread {
             stopAnalyzer(frameAnalyzer)

@@ -174,7 +174,10 @@ class MethodChannelDuetMedia extends DuetMediaPlatform {
       _eventController ??= StreamController<DuetCaptureEvent>.broadcast();
 
   StreamController<DuetAnalysisResult> get _analysis =>
-      _analysisController ??= StreamController<DuetAnalysisResult>.broadcast();
+      _analysisController ??= StreamController<DuetAnalysisResult>.broadcast(
+        onListen: _syncAnalysisSuspension,
+        onCancel: _syncAnalysisSuspension,
+      );
 
   StreamController<DuetStreamFrame> get _streamFrames =>
       _streamFrameController ??= StreamController<DuetStreamFrame>.broadcast();
@@ -494,8 +497,35 @@ class MethodChannelDuetMedia extends DuetMediaPlatform {
     DuetFrameAnalysisConfig config = const DuetFrameAnalysisConfig(),
   ]) async {
     _ensureFlutterApiSetUp();
+    // Remembered so idle-suspension can tell "nobody is watching" from
+    // "nobody is watching but the platform still acts on detections".
+    _analysisHasSideEffects = config.hasAutoActions;
+    _analysisSuspendWhenIdle = config.suspendWhenIdle;
+    _analysisSuspended = false;
     await _hostApi.startFrameAnalysis(config.toApi());
+    _syncAnalysisSuspension();
   }
+
+  /// True when the active analysis configuration triggers platform-side
+  /// actions, which must keep running whether or not Dart is listening.
+  bool _analysisHasSideEffects = false;
+  bool _analysisSuspendWhenIdle = false;
+  bool _analysisSuspended = false;
+
+  /// Suspends analysis when nothing can observe it — no listener on
+  /// [analysisStream] and no auto-actions — and resumes on subscribe.
+  void _syncAnalysisSuspension() {
+    if (!_analysisSuspendWhenIdle) return;
+    final idle = !(_analysisController?.hasListener ?? false) &&
+        !_analysisHasSideEffects;
+    if (idle == _analysisSuspended) return;
+    _analysisSuspended = idle;
+    unawaited(setAnalysisSuspended(suspended: idle));
+  }
+
+  @override
+  Future<void> setAnalysisSuspended({required bool suspended}) =>
+      _hostApi.setAnalysisSuspended(suspended);
 
   @override
   Future<String> saveToGallery(

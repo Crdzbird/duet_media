@@ -1294,6 +1294,10 @@ protocol DuetMediaHostApi {
   func startFrameAnalysis(config: ApiFrameAnalysisConfig, completion: @escaping (Result<Void, Error>) -> Void)
   /// Stops native-side frame analysis.
   func stopFrameAnalysis(completion: @escaping (Result<Void, Error>) -> Void)
+  /// Suspends or resumes frame analysis without discarding the loaded
+  /// model or analyzer state (roadmap P5.5). A suspended analyzer drops
+  /// frames at the cheapest possible gate; resuming is immediate.
+  func setAnalysisSuspended(suspended: Bool, completion: @escaping (Result<Void, Error>) -> Void)
   /// Copies a finished capture into the device gallery (F3.4):
   /// Android inserts into MediaStore (Pictures/<album> or
   /// Movies/<album>, scoped storage — no permission needed on API 29+),
@@ -1670,6 +1674,26 @@ class DuetMediaHostApiSetup {
       }
     } else {
       stopFrameAnalysisChannel.setMessageHandler(nil)
+    }
+    /// Suspends or resumes frame analysis without discarding the loaded
+    /// model or analyzer state (roadmap P5.5). A suspended analyzer drops
+    /// frames at the cheapest possible gate; resuming is immediate.
+    let setAnalysisSuspendedChannel = FlutterBasicMessageChannel(name: "dev.flutter.pigeon.duet_media_platform_interface.DuetMediaHostApi.setAnalysisSuspended\(channelSuffix)", binaryMessenger: binaryMessenger, codec: codec)
+    if let api = api {
+      setAnalysisSuspendedChannel.setMessageHandler { message, reply in
+        let args = message as! [Any?]
+        let suspendedArg = args[0] as! Bool
+        api.setAnalysisSuspended(suspended: suspendedArg) { result in
+          switch result {
+          case .success:
+            reply(wrapResult(nil))
+          case .failure(let error):
+            reply(wrapError(error))
+          }
+        }
+      }
+    } else {
+      setAnalysisSuspendedChannel.setMessageHandler(nil)
     }
     /// Copies a finished capture into the device gallery (F3.4):
     /// Android inserts into MediaStore (Pictures/<album> or

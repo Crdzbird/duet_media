@@ -281,6 +281,15 @@ class DuetMediaPlugin : FlutterPlugin, DuetMediaHostApi {
         }
     }
 
+    override fun setAnalysisSuspended(
+        suspended: Boolean,
+        callback: (Result<Unit>) -> Unit,
+    ) {
+        runInBackground(callback) { manager ->
+            manager.setAnalysisSuspended(suspended)
+        }
+    }
+
     override fun pauseRecording(callback: (Result<Unit>) -> Unit) {
         runInBackground(callback) { manager -> manager.pauseRecording() }
     }
