@@ -1,9 +1,5 @@
-# 0.3.0
+# 0.4.0
 
-- Background-recording contract: `DuetBackgroundRecording` (notification
-  title/text/icon) on `startRecording`, plus the
-  `background_recording_unavailable` and
-  `recording_finalized_in_background` error codes.
 - `DuetPowerProfile` + `DuetFrameAnalysisConfig.forProfile(...)`, and a
   `powerProfile` field carried to the platform (only `eco` changes
   native behavior: it biases the thermal ladder).
@@ -11,6 +7,20 @@
   inference on motion.
 - `DuetFrameAnalysisConfig.analysisThreads` caps the inference thread
   pool; null keeps the platform auto policy.
+- `DuetFrameAnalysisConfig.analysisDutyCycle` (`DuetAnalysisDutyCycle`)
+  runs analysis in bursts; `suspendWhenIdle` plus `setAnalysisSuspended`
+  suspend it while nothing observes the results.
+- `initialize(previewEnabled:)` for analysis-only sessions.
+
+  **Breaking for platform implementations**: `initialize` takes an extra
+  `previewEnabled` argument and the contract adds `setAnalysisSuspended`.
+
+# 0.3.0
+
+- Background-recording contract: `DuetBackgroundRecording` (notification
+  title/text/icon) on `startRecording`, plus the
+  `background_recording_unavailable` and
+  `recording_finalized_in_background` error codes.
 - `startPreview` no longer overwrites a `DuetRecording`/`DuetPaused`
   state with `DuetPreviewing` — a recording that outlives a
   backgrounding stays reported as recording.

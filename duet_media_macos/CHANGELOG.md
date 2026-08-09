@@ -1,3 +1,8 @@
+# 0.4.0
+
+- Idle analysis suspension is implemented; the remaining power knobs are
+  Android-specific. Released in lockstep with the federated packages.
+
 # 0.3.0
 
 - No functional changes; released in lockstep with the federated
