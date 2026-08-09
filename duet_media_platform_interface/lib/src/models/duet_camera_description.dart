@@ -14,6 +14,8 @@ final class DuetCameraDescription extends Equatable {
     this.maxExposureOffset,
     this.exposureOffsetStep,
     this.hasFlash,
+    this.maxFps,
+    this.maxHighSpeedFps,
   });
 
   /// Opaque platform-specific camera identifier.
@@ -52,6 +54,24 @@ final class DuetCameraDescription extends Equatable {
   /// Whether the camera has a flash unit (one-shot photo flash + torch).
   final bool? hasFlash;
 
+  /// Highest frame rate this camera sustains in a normal capture session
+  /// — the ceiling for `DuetResolutionConfig.fps`. Requesting more is not
+  /// an error: the platform simply keeps the rate it can deliver, so read
+  /// this before offering a 60 fps option. Null when the platform did not
+  /// report frame-rate ranges.
+  final int? maxFps;
+
+  /// Highest frame rate this camera reaches through the platform's
+  /// dedicated high-speed (slow-motion) capture path. Null when it has
+  /// none.
+  ///
+  /// Recording at these rates is NOT supported by this plugin — they
+  /// require a separate capture session type that cannot run the
+  /// analysis stream. The value is reported so an app can tell "this
+  /// device cannot do 240 fps" apart from "this plugin stops at
+  /// [maxFps]".
+  final int? maxHighSpeedFps;
+
   @override
   List<Object?> get props => [
     id,
@@ -63,5 +83,7 @@ final class DuetCameraDescription extends Equatable {
     maxExposureOffset,
     exposureOffsetStep,
     hasFlash,
+    maxFps,
+    maxHighSpeedFps,
   ];
 }

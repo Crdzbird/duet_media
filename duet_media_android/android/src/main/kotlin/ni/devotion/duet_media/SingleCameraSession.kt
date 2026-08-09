@@ -48,6 +48,15 @@ class SingleCameraSession(
     // thread-confined like every other session field.
     private var cameraId: String = initialCameraId
 
+    /**
+     * Frame rate the encoders declare (F3.2). The configured [targetFps]
+     * is what the AE target range pins the sensor to, so recordings must
+     * be muxed at the same rate — a 60 fps session written as 30 plays
+     * back at half speed. Falls back to 30 when no fps was configured.
+     */
+    private val recordingFps: Double
+        get() = (targetFps ?: DEFAULT_RECORDING_FPS).toDouble()
+
     // ALL mutable session state below is confined to the camera thread
     // (cameraThread): every public mutator hops onto it via
     // [runOnCameraThread], and Camera2 callbacks, ImageReader listeners,
@@ -470,6 +479,7 @@ class SingleCameraSession(
                     videoCodec = videoCodec,
                     orientationHintDegrees = captureOrientationDegrees(),
                     timelapseSpeed = speed,
+                    frameRate = recordingFps.toInt(),
                 )
             } else {
                 setupMediaRecorder(
@@ -1815,11 +1825,15 @@ class SingleCameraSession(
                     ?.toInt()
                     ?: DEFAULT_VIDEO_BITRATE,
             )
-            setVideoFrameRate(30)
-            // Timelapse (F3.2): capture at 30/speed fps, play at 30 —
+            // Encode at the rate the sensor is actually delivering (F3.2):
+            // declaring 30 while a 60 fps session feeds the surface makes
+            // the muxed track claim half its real rate, so players show a
+            // 2x-slow clip.
+            setVideoFrameRate(recordingFps.toInt())
+            // Timelapse (F3.2): capture at fps/speed, play at fps —
             // MediaRecorder's native timelapse path (audio-free by
             // contract; the caller already dropped the audio source).
-            timelapseSpeed?.let { setCaptureRate(30.0 / it) }
+            timelapseSpeed?.let { setCaptureRate(recordingFps / it) }
             setVideoSize(resolution.width, resolution.height)
             setVideoEncoder(videoEncoderFor(videoCodec))
             if (recordAudio) {
@@ -2056,6 +2070,10 @@ class SingleCameraSession(
          * frame before its Dart future is failed.
          */
         private const val SWITCH_TIMEOUT_MS = 4_000L
+
+        // Encoder frame rate when the session was initialized without an
+        // explicit fps (F3.2).
+        private const val DEFAULT_RECORDING_FPS = 30
 
         /**
          * On LIMITED/EXTERNAL hardware the photo reader is capped to this

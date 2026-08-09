@@ -78,11 +78,27 @@ object DeviceCapabilityChecker {
             val hasCompensation = compStep > 0.0 && compRange != null &&
                 (compRange.lower != 0 || compRange.upper != 0)
 
+            // Frame-rate ceilings (F3.2). The AE target ranges are what a
+            // NORMAL capture session can sustain — the ceiling for
+            // ApiResolutionConfig.fps. High-speed (slow-motion) rates live
+            // in a separate table and need a constrained high-speed
+            // session, which this plugin does not create; they are
+            // reported so apps can distinguish "the device can't" from
+            // "the plugin doesn't".
+            val maxFps = characteristics.get(
+                CameraCharacteristics.CONTROL_AE_AVAILABLE_TARGET_FPS_RANGES,
+            )?.maxOfOrNull { it.upper }
+            val maxHighSpeedFps = characteristics.get(
+                CameraCharacteristics.SCALER_STREAM_CONFIGURATION_MAP,
+            )?.highSpeedVideoFpsRanges?.maxOfOrNull { it.upper }
+
             cameras.add(
                 ApiCameraDescription(
                     id = id,
                     lensDirection = lensDirection(facing),
                     sensorOrientation = orientation.toLong(),
+                    maxFps = maxFps?.toLong(),
+                    maxHighSpeedFps = maxHighSpeedFps?.toLong(),
                     minZoom = minZoom,
                     maxZoom = maxZoom,
                     minExposureOffset =

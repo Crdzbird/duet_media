@@ -70,7 +70,8 @@ final class MediaFileWriter {
         rotationDegrees: Int = 0,
         includeAudio: Bool = true,
         videoCodec: String? = nil,
-        timelapseSpeed: Double? = nil
+        timelapseSpeed: Double? = nil,
+        frameRate: Int? = nil
     ) throws {
         try writerQueue.sync {
             self.timelapseSpeed =
@@ -83,7 +84,8 @@ final class MediaFileWriter {
                 bitrate: bitrate,
                 rotationDegrees: rotationDegrees,
                 includeAudio: includeAudio,
-                videoCodec: videoCodec
+                videoCodec: videoCodec,
+                frameRate: frameRate
             )
         }
     }
@@ -185,7 +187,8 @@ final class MediaFileWriter {
 
     private func startWritingLocked(
         to url: URL, width: Int, height: Int, bitrate: Int64?,
-        rotationDegrees: Int, includeAudio: Bool, videoCodec: String?
+        rotationDegrees: Int, includeAudio: Bool, videoCodec: String?,
+        frameRate: Int?
     ) throws {
         outputURL = url
         timeOffset = .zero
@@ -205,11 +208,21 @@ final class MediaFileWriter {
             AVVideoWidthKey: width,
             AVVideoHeightKey: height,
         ]
+        // Compression properties: the bitrate cap and, when the session
+        // runs above the default cadence (F3.2), the expected source frame
+        // rate — the encoder sizes its rate control and keyframe spacing
+        // from it, and without it a 60 fps feed is rate-controlled as if it
+        // were 30.
+        var compression: [String: Any] = [:]
         if let bitrate = bitrate {
-            videoSettings[AVVideoCompressionPropertiesKey] = [
-                AVVideoAverageBitRateKey:
-                    max(bitrate, Self.minimumVideoBitrate),
-            ]
+            compression[AVVideoAverageBitRateKey] =
+                max(bitrate, Self.minimumVideoBitrate)
+        }
+        if let frameRate = frameRate, frameRate > 0 {
+            compression[AVVideoExpectedSourceFrameRateKey] = frameRate
+        }
+        if !compression.isEmpty {
+            videoSettings[AVVideoCompressionPropertiesKey] = compression
         }
         let vInput = AVAssetWriterInput(mediaType: .video, outputSettings: videoSettings)
         vInput.expectsMediaDataInRealTime = true

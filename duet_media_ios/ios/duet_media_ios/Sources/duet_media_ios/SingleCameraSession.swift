@@ -225,7 +225,8 @@ final class SingleCameraSession: NSObject, CameraSessionProtocol {
                 maxDurationMs: maxDurationMs,
                 audioEnabled: audioEnabled,
                 videoCodec: videoCodec,
-                timelapseSpeed: timelapseSpeed
+                timelapseSpeed: timelapseSpeed,
+                frameRate: targetFps
             )
         }
     }
@@ -259,7 +260,8 @@ final class SingleCameraSession: NSObject, CameraSessionProtocol {
                 includeAudio: (audioEnabled ?? true)
                     && (timelapseSpeed ?? 0) <= 1.0,
                 videoCodec: videoCodec,
-                timelapseSpeed: timelapseSpeed
+                timelapseSpeed: timelapseSpeed,
+                frameRate: targetFps
             )
             mediaWriter = writer
             isRecording = true

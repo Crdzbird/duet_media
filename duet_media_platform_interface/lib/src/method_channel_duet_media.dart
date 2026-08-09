@@ -64,6 +64,8 @@ extension on ApiCameraDescription {
     maxExposureOffset: maxExposureOffset,
     exposureOffsetStep: exposureOffsetStep,
     hasFlash: hasFlash,
+    maxFps: maxFps,
+    maxHighSpeedFps: maxHighSpeedFps,
   );
 }
 

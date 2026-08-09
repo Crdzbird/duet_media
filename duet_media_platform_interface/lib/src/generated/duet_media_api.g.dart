@@ -238,6 +238,8 @@ class ApiCameraDescription {
     this.maxExposureOffset,
     this.exposureOffsetStep,
     this.hasFlash,
+    this.maxFps,
+    this.maxHighSpeedFps,
   });
 
   String id;
@@ -271,6 +273,19 @@ class ApiCameraDescription {
   /// Whether the camera has a flash unit usable for stills and torch.
   bool? hasFlash;
 
+  /// Highest frame rate the camera sustains in a normal capture session
+  /// (F3.2) — the ceiling for `ApiResolutionConfig.fps`. Null when the
+  /// platform did not report frame-rate ranges.
+  int? maxFps;
+
+  /// Highest frame rate reachable through the platform's dedicated
+  /// high-speed (slow-motion) capture path — Android's constrained
+  /// high-speed session, iOS's high-frame-rate formats. Null when the
+  /// camera has none. Not selectable through this plugin: reported so
+  /// apps can tell "this device cannot" from "this plugin caps at
+  /// [maxFps]".
+  int? maxHighSpeedFps;
+
   Object encode() {
     return <Object?>[
       id,
@@ -282,6 +297,8 @@ class ApiCameraDescription {
       maxExposureOffset,
       exposureOffsetStep,
       hasFlash,
+      maxFps,
+      maxHighSpeedFps,
     ];
   }
 
@@ -297,6 +314,8 @@ class ApiCameraDescription {
       maxExposureOffset: result[6] as double?,
       exposureOffsetStep: result[7] as double?,
       hasFlash: result[8] as bool?,
+      maxFps: result[9] as int?,
+      maxHighSpeedFps: result[10] as int?,
     );
   }
 }

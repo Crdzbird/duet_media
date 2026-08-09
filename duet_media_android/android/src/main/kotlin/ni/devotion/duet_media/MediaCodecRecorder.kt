@@ -41,6 +41,12 @@ internal class MediaCodecRecorder(
     orientationHintDegrees: Int,
     /** Timelapse factor (F3.2, > 1.0): output pts run this much faster. */
     private val timelapseSpeed: Double? = null,
+    /**
+     * Frame rate declared on the encoder format (F3.2). Must match what
+     * the camera actually feeds the input surface — the muxed track's
+     * declared rate is what players use for playback speed.
+     */
+    frameRate: Int = 30,
 ) : RecordingEngine {
 
     private val mime = if (videoCodec == "hevc") {
@@ -78,7 +84,7 @@ internal class MediaCodecRecorder(
                 android.media.MediaCodecInfo.CodecCapabilities.COLOR_FormatSurface,
             )
             setInteger(MediaFormat.KEY_BIT_RATE, bitrate)
-            setInteger(MediaFormat.KEY_FRAME_RATE, 30)
+            setInteger(MediaFormat.KEY_FRAME_RATE, frameRate)
             setInteger(MediaFormat.KEY_I_FRAME_INTERVAL, 1)
         }
         encoder.configure(

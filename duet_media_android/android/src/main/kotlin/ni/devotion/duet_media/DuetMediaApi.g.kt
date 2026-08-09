@@ -310,7 +310,22 @@ data class ApiCameraDescription (
    */
   val exposureOffsetStep: Double? = null,
   /** Whether the camera has a flash unit usable for stills and torch. */
-  val hasFlash: Boolean? = null
+  val hasFlash: Boolean? = null,
+  /**
+   * Highest frame rate the camera sustains in a normal capture session
+   * (F3.2) — the ceiling for `ApiResolutionConfig.fps`. Null when the
+   * platform did not report frame-rate ranges.
+   */
+  val maxFps: Long? = null,
+  /**
+   * Highest frame rate reachable through the platform's dedicated
+   * high-speed (slow-motion) capture path — Android's constrained
+   * high-speed session, iOS's high-frame-rate formats. Null when the
+   * camera has none. Not selectable through this plugin: reported so
+   * apps can tell "this device cannot" from "this plugin caps at
+   * [maxFps]".
+   */
+  val maxHighSpeedFps: Long? = null
 )
  {
   companion object {
@@ -324,7 +339,9 @@ data class ApiCameraDescription (
       val maxExposureOffset = pigeonVar_list[6] as Double?
       val exposureOffsetStep = pigeonVar_list[7] as Double?
       val hasFlash = pigeonVar_list[8] as Boolean?
-      return ApiCameraDescription(id, lensDirection, sensorOrientation, minZoom, maxZoom, minExposureOffset, maxExposureOffset, exposureOffsetStep, hasFlash)
+      val maxFps = pigeonVar_list[9] as Long?
+      val maxHighSpeedFps = pigeonVar_list[10] as Long?
+      return ApiCameraDescription(id, lensDirection, sensorOrientation, minZoom, maxZoom, minExposureOffset, maxExposureOffset, exposureOffsetStep, hasFlash, maxFps, maxHighSpeedFps)
     }
   }
   fun toList(): List<Any?> {
@@ -338,6 +355,8 @@ data class ApiCameraDescription (
       maxExposureOffset,
       exposureOffsetStep,
       hasFlash,
+      maxFps,
+      maxHighSpeedFps,
     )
   }
 }

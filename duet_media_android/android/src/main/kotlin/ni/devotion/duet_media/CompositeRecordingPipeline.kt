@@ -35,6 +35,11 @@ internal class CompositeRecordingPipeline(
     pipPosition: String,
     pipFraction: Float,
     insetRelativeRotationDegrees: Int,
+    /**
+     * Frame rate declared on the encoder (F3.2). The composited clock is
+     * driven by the MAIN camera's frames, so this is that camera's rate.
+     */
+    frameRate: Int = 30,
 ) {
 
     private val recorder = MediaCodecRecorder(
@@ -45,6 +50,7 @@ internal class CompositeRecordingPipeline(
         videoCodec = videoCodec,
         orientationHintDegrees = orientationHintDegrees,
         timelapseSpeed = timelapseSpeed,
+        frameRate = frameRate,
     )
 
     private val composer: GlComposer

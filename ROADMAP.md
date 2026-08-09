@@ -132,10 +132,15 @@ control-refresh machinery and capability plumbing:
   camera recorders are null in composite mode). `pipPosition` is in the
   recorded-canvas frame (documented). Stage 3 (iOS Metal) stays gated
   on the iOS hardware batch. | XL, staged
-- **F3.2 ✅ timelapse (high-fps still open) Timelapse & high-fps** —
-  `startRecording(timelapseSpeed: 8)`: MediaRecorder captureRate /
-  MediaCodec+iOS pts scaling; device-verified ~7 s wall → 0.86-0.88 s
-  clips on both Android engines. High-fps 60/120 capture remains. | M–L
+- **F3.2 ✅ Timelapse & high-fps** — `startRecording(timelapseSpeed: 8)`:
+  MediaRecorder captureRate / MediaCodec+iOS pts scaling; device-verified
+  ~7 s wall → 0.86-0.88 s clips on both Android engines. High-fps:
+  `fps` now reaches the encoders (they hardcoded 30, which muxed a 60 fps
+  feed at half speed), and `maxFps`/`maxHighSpeedFps` are reported per
+  camera. Device-verified 60 fps end-to-end (ffprobe: 59.94 declared,
+  59.5 actual; 30 fps control unchanged). 120/240 stay out of scope —
+  they need a constrained high-speed session that cannot carry the
+  analysis stream, so they are reported, not offered. | M–L
 - **F3.3 ✅ HEVC + bitrate/codec config** — `startRecording(codec: hevc)`
   (Android MediaRecorder HEVC on API 24+ with H.264 fallback below; iOS
   writer codec flag). Bitrate was already exposed. | S–M
