@@ -120,6 +120,17 @@ Future<void> runBenchmark({
       );
       await sample('model_gated_static');
       await media.stopFrameAnalysis();
+      // Power profiles (P5.2): the same scene through each preset.
+      // `model_skip1` above is effectively the performance profile
+      // (every frame, no cap), so these three lines are the whole
+      // responsiveness/heat trade in one comparison.
+      for (final profile in [DuetPowerProfile.eco, DuetPowerProfile.balanced]) {
+        await media.startFrameAnalysis(
+          DuetFrameAnalysisConfig.forProfile(profile, modelPath: m),
+        );
+        await sample('model_profile_${profile.name}');
+        await media.stopFrameAnalysis();
+      }
       // Delegate A/B (P2.2): the auto ladder above vs each pinned rung,
       // same scene, so `dg=` + `analyze=` decide the ladder order.
       for (final delegate in ['nnapi', 'xnnpack', 'cpu']) {
