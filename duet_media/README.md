@@ -406,11 +406,40 @@ budget; `performance` caps nothing and is roughly the configuration that
 gets devices hot, which is fine for short interactive sessions. Any
 derived knob can be overridden by naming it explicitly.
 
+#### Which to pick: it depends on whether your scene moves
+
+Measured on a Pixel 7 Pro, one run, one scene, one thermal state
+(`cpu_cores` is process CPU divided by wall time — cores busy):
+
+| Setting | CPU | Analysed fps | vs `performance` |
+|---|---|---|---|
+| `performance` | 0.53 | 7.5 | — |
+| `balanced` | 0.37 | 3.7 | −30% |
+| `eco` | 0.20 | 1.8 | **−62%** |
+| `modelOnMotionOnly` alone | 0.23 | **7.5** | −57% |
+
+Note the last two rows. **On a scene that is mostly still, motion gating
+alone costs the same as full `eco` while analysing four times as many
+frames.** Gating has already removed the inference; `eco`'s extra
+cadence reduction then buys almost no further power and only costs
+responsiveness. So:
+
+- **Mostly-still scene** (tripod, doorbell, a phone watching a room) —
+  use `modelOnMotionOnly: true` on its own. Same power as `eco`, far
+  quicker to react when something finally happens.
+- **Scene that moves** (handheld, a busy street, anything where the
+  gate passes often) — use `eco`. Here the gate stops helping and the
+  load target is what caps the work, which is exactly what `eco` adds.
+- **Short interactive session** — `performance` is fine. Heat is a
+  sustained-use problem.
+
 The individual levers, in measured order of effect:
 
 **1. Run the model only when something moves.** Motion detection costs
 well under a millisecond; inference costs tens of milliseconds. A camera
 watching a still scene otherwise pays full inference to find nothing.
+This is the single biggest lever, and on a still scene it is the ONLY
+one you need (see the table above).
 
 ```dart
 await media.startFrameAnalysis(
