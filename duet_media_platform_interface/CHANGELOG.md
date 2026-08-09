@@ -1,5 +1,7 @@
 # 0.4.0
 
+- `DuetDeviceCapabilities.backCamera` / `.frontCamera` /
+  `.cameraFacing()` / `.cameraById()` / `.hasFrontCamera`.
 - `DuetPowerProfile` + `DuetFrameAnalysisConfig.forProfile(...)`, and a
   `powerProfile` field carried to the platform (only `eco` changes
   native behavior: it biases the thermal ladder).

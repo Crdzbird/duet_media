@@ -131,6 +131,57 @@ LiteRT: it is where TensorFlow Lite's Android releases continue.
 
 ## Quick start
 
+The shortest thing that works — a live camera on screen:
+
+```dart
+import 'package:duet_media/duet_media.dart';
+
+final controller = DuetCameraController();
+await controller.start();   // back camera, initialized and previewing
+
+// in build():
+ValueListenableBuilder<DuetCameraValue>(
+  valueListenable: controller,
+  builder: (context, value, _) => value.textureIds == null
+      ? const SizedBox.shrink()
+      : DuetCameraPreview(
+          media: controller.media,
+          textureIds: value.textureIds!,
+        ),
+);
+```
+
+`start()` resolves the camera for you. `start(lens: DuetLensDirection.front)`
+opens the selfie camera; `startDual()` opens both at once — it throws a
+`StateError` on devices that cannot, so check
+`capabilities.supportsDualCamera` when that is a real possibility.
+
+Then the three things most apps do next:
+
+```dart
+// A photo.
+final path = await controller.takePicture();
+
+// A 10-second clip, with the finished file (not just a "stopped" ack).
+final video = await controller.media.recordFor(const Duration(seconds: 10));
+await controller.media.saveToGallery(video.filePath);
+
+// Detection, tuned so the device stays cool. See "Reducing heat and power".
+await controller.media.startFrameAnalysis(
+  DuetFrameAnalysisConfig.forProfile(DuetPowerProfile.eco, modelPath: model),
+);
+controller.media.detectionStream.listen((r) => print(r.objectClassId));
+```
+
+Listen to `errorStream` even in a prototype — camera loss, denied
+permissions and thermal shutdowns all arrive there:
+
+```dart
+controller.media.errorStream.listen((e) => debugPrint('${e.code}: ${e.message}'));
+```
+
+Everything below is the detail behind those calls.
+
 ### With DuetCameraController (recommended)
 
 `DuetCameraController` is a `ValueListenable<DuetCameraValue>` that
@@ -178,9 +229,7 @@ final media = DuetMedia();
 
 // 1. Discover cameras and dual-camera support.
 final caps = await media.queryDeviceCapabilities();
-final back = caps.cameras.firstWhere(
-  (c) => c.lensDirection == DuetLensDirection.back,
-);
+final back = caps.backCamera!;          // also: frontCamera, cameraById(id)
 
 // 2. Initialize (single camera here; see below for dual).
 final textures = await media.initialize(
@@ -213,13 +262,20 @@ if (caps.supportsDualCamera) {
 ### Recording and photos
 
 ```dart
+// Fixed-length clip, resolved to the finished file.
+final video = await media.recordFor(const Duration(seconds: 10));
+
+// Or drive it manually. stopRecording() returns when the platform
+// accepts the stop; the file arrives later, once the container is
+// finalized — stopRecordingAndAwaitFile() waits for it.
 await media.startRecording(
   videoBitrate: 8_000_000,            // optional, bits/second
   maxDuration: const Duration(minutes: 5), // optional auto-stop
 );
 await media.pauseRecording();
 await media.resumeRecording();
-await media.stopRecording(); // emits VideoFileReady on captureEventStream
+final finished = await media.stopRecordingAndAwaitFile();
+print(finished.filePath);
 
 final photoPath = await media.takePicture(jpegQuality: 90);
 
@@ -229,6 +285,13 @@ await media.startAutoCapture(
 );
 await media.stopAutoCapture();
 
+// Typed streams for the common cases — no filtering by hand:
+media.videoFileStream.listen((v) => print(v.filePath));
+media.photoStream.listen((p) => print(p.filePath));
+media.errorStream.listen((e) => print('${e.code}: ${e.message}'));
+media.infoStream.listen((i) => print(i.message));   // thermal, downgrades
+
+// Or handle everything in one place:
 media.captureEventStream.listen((event) {
   switch (event) {
     case VideoFileReady(:final filePath):  // saved video

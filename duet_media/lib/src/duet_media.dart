@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:ui' show Offset;
 
 import 'package:duet_media_platform_interface/duet_media_platform_interface.dart';
@@ -43,6 +44,34 @@ class DuetMedia {
   /// [CaptureError] events.
   Stream<DuetCaptureEvent> get captureEventStream =>
       _platform.captureEventStream;
+
+  /// Finished recordings only — the common case, without the
+  /// `where`/`cast` dance over [captureEventStream].
+  ///
+  /// ```dart
+  /// media.videoFileStream.listen((v) => gallery.add(v.filePath));
+  /// ```
+  Stream<VideoFileReady> get videoFileStream =>
+      captureEventStream.where((e) => e is VideoFileReady).cast();
+
+  /// Captured photos only.
+  Stream<PhotoCaptured> get photoStream =>
+      captureEventStream.where((e) => e is PhotoCaptured).cast();
+
+  /// Errors only. Worth listening to even in a prototype: camera loss,
+  /// permission and thermal shutdowns all arrive here.
+  Stream<CaptureError> get errorStream =>
+      captureEventStream.where((e) => e is CaptureError).cast();
+
+  /// Informational events (thermal degradation, quality downgrades,
+  /// background finalization) — never fatal.
+  Stream<CaptureInfo> get infoStream =>
+      captureEventStream.where((e) => e is CaptureInfo).cast();
+
+  /// Detections only: analysis results where the model actually matched
+  /// something, so a UI does not have to filter empty frames itself.
+  Stream<DuetAnalysisResult> get detectionStream =>
+      analysisStream.where((r) => r.objectDetected);
 
   /// Queries the device for camera capabilities.
   ///
@@ -159,6 +188,51 @@ class DuetMedia {
     composite: composite,
     background: background,
   );
+
+  /// Stops recording and completes with the finished file.
+  ///
+  /// [stopRecording] returns as soon as the platform accepts the stop;
+  /// the file itself arrives later on [captureEventStream], because
+  /// finalizing a container takes time. This waits for that event, which
+  /// is what callers who want the path almost always need:
+  ///
+  /// ```dart
+  /// final video = await media.stopRecordingAndAwaitFile();
+  /// await media.saveToGallery(video.filePath);
+  /// ```
+  ///
+  /// Throws [TimeoutException] if no file arrives within [timeout] — a
+  /// recording that produced nothing playable never emits one.
+  Future<VideoFileReady> stopRecordingAndAwaitFile({
+    Duration timeout = const Duration(seconds: 10),
+  }) async {
+    // Subscribe BEFORE stopping: the event can land before the await.
+    final ready = videoFileStream.first.timeout(timeout);
+    await stopRecording();
+    return ready;
+  }
+
+  /// Records for [duration], then stops and returns the finished file.
+  ///
+  /// Convenience for fixed-length clips; see [startRecording] for the
+  /// parameters.
+  Future<VideoFileReady> recordFor(
+    Duration duration, {
+    String? outputDirectory,
+    int? videoBitrate,
+    bool audioEnabled = true,
+    DuetVideoCodec codec = DuetVideoCodec.h264,
+    Duration fileTimeout = const Duration(seconds: 10),
+  }) async {
+    await startRecording(
+      outputDirectory: outputDirectory,
+      videoBitrate: videoBitrate,
+      audioEnabled: audioEnabled,
+      codec: codec,
+    );
+    await Future<void>.delayed(duration);
+    return stopRecordingAndAwaitFile(timeout: fileTimeout);
+  }
 
   /// Pauses the current recording.
   Future<void> pauseRecording() => _platform.pauseRecording();
