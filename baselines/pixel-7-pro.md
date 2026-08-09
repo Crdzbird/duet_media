@@ -359,6 +359,43 @@ each analyzer keeps its own detector context — motion detection compares
 consecutive frames of the SAME camera, so a shared context would report
 motion on every frame.
 
+## Frame-path copies: measured and rejected (2026-08-09, P5.7)
+
+P1.1/P1.2 proposed removing the double plane copy and adding
+direct-ByteBuffer JNI entry points, predicting "0.5-1.5 ms/frame" and
+"~1-2 MB/frame saved". Both estimates assumed full-resolution frames.
+**The analysis stream is a fixed 320x240 YUV_420_888 reader — 112 KB per
+frame**, deliberately small, so the premise does not hold on this
+pipeline.
+
+Measured staging-copy time (`copy=` in every scenario of the cool run):
+
+```
+median 82 us/frame (range 49-231 across 8 scenarios)
+  -> at 15.1 analyzed fps: 1.2 milli-cores = 0.16% of the 0.76-core
+     analysis budget
+  -> inference is 41190 us/frame, i.e. 505x one copy
+  -> removing BOTH copies, best case: ~163 us of 41190 = 0.40%
+```
+
+**Verdict: not worth doing.** The prediction was ~10x high, and the
+whole optimization is worth under half a percent of per-frame analysis
+cost — against the risk of rewriting buffer ownership in the frame path,
+where the current arrangement (reusable arrays confined to the camera
+thread, released before the listener returns) is what makes the reuse
+safe in the first place.
+
+The JNI array copy (P1.2) is not separately visible, but it is inside
+the 41.2 ms `analyze=` figure, and XNNPACK inference alone accounts for
+~40 ms of it — so there is no room there for a copy large enough to
+change this conclusion.
+
+**When to revisit**: the copies scale linearly with analysis pixels. If
+the analysis resolution ever becomes configurable — a larger model
+wanting 640x480 or more — this measurement should be repeated, because
+4x the pixels moves it to ~1.6% and a bigger model would shift the
+ratio again.
+
 ## Readings
 
 - **Inference is the budget: ~42 ms/frame** (XNNPACK CPU). Motion+human
