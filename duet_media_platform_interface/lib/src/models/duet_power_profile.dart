@@ -17,6 +17,11 @@ enum DuetPowerProfile {
   /// give up is fast reaction to changes motion detection cannot see
   /// (a subject already in frame that never moves), bounded by the
   /// keep-alive.
+  ///
+  /// Best suited to scenes that MOVE. On a mostly-still scene,
+  /// `modelOnMotionOnly` on its own measured the same power at four
+  /// times the analysed cadence — gating removes the inference, after
+  /// which eco's extra cadence reduction only costs responsiveness.
   eco,
 
   /// Middle ground: every frame is a detection candidate, but analysis
