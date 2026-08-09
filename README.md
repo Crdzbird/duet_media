@@ -43,7 +43,7 @@ A Flutter federated plugin for single and dual-camera video capture with photo c
 | Dual camera | API 30+ (device-dependent) | iOS 15+ (A12 Bionic+) | — |
 | Default dual resolution | 720p @ 30fps | 1080p @ 30fps | — |
 | Photo during recording | Yes | Yes | Yes |
-| TFLite detection + streaming | Yes | Yes | motion/human only |
+| Object detection + streaming | Yes (LiteRT) | Yes (TensorFlowLiteC) | motion/human only |
 | Torch / zoom / focus point | Yes | Yes | — |
 
 ## Installation
@@ -331,6 +331,19 @@ Always check `queryDeviceCapabilities().supportsDualCamera` before using `DualCa
 
 The frame-analysis C++ (motion, human heuristic, TFLite object detection)
 is embedded in the platform packages and compiled automatically by the
-plugin's own build — CMake/NDK on Android, the CocoaPods target (with a
-`TensorFlowLiteC` dependency) on iOS. Adding `duet_media` as a dependency
-is the entire setup; there is nothing native to install or configure.
+plugin's own build — CMake/NDK on Android, the CocoaPods target on iOS.
+Adding `duet_media` as a dependency is the entire setup; there is nothing
+native to install or configure.
+
+The TensorFlow Lite runtime it links against comes from each platform's
+package manager rather than being vendored here: the
+`com.google.ai.edge.litert:litert` AAR on Android (Gradle unpacks its
+headers and native libs for the CMake build, while the `implementation`
+dependency packages the runtime into your APK) and the `TensorFlowLiteC`
+pod on iOS. Same C API and XNNPACK delegate on both — only the packaging
+differs, since Google publishes no LiteRT CocoaPod. macOS builds without
+TFLite and reports detection as unavailable.
+
+See [duet_media/README.md](duet_media/README.md#detection-runtime-litert--tensorflow-lite)
+for version pinning, per-ABI size, and what to do when an app already
+depends on another TFLite copy.

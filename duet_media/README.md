@@ -33,7 +33,7 @@ This is the app-facing package of the federated `duet_media` plugin.
 | Single camera | API 24+ | iOS 15+ |
 | Dual camera | API 30+ (device must support `getConcurrentCameraIds()`) | iOS 15+ (`AVCaptureMultiCamSession.isMultiCamSupported`, A12 Bionic+ — iPhone XS/XR and newer) |
 | Default dual resolution | 720p @ 30fps | 1080p @ 30fps |
-| TFLite detection | Yes (XNNPACK-accelerated) | Yes (XNNPACK-accelerated) |
+| Object detection | Yes — LiteRT, XNNPACK-accelerated | Yes — TensorFlowLiteC, XNNPACK-accelerated |
 
 Always check `queryDeviceCapabilities().supportsDualCamera` before using
 `DualCameraMode` — the plugin throws a `PlatformException` with code
@@ -60,6 +60,74 @@ Add usage descriptions to your `Info.plist`:
 <key>NSMicrophoneUsageDescription</key>
 <string>Microphone access is required for audio recording.</string>
 ```
+
+### Detection runtime (LiteRT / TensorFlow Lite)
+
+**No setup required** — the runtime resolves automatically on both
+platforms. This section is for when you need to control its version, its
+size, or resolve a conflict.
+
+Object detection runs on the TensorFlow Lite C API. Each platform pulls
+the maintained distribution from its own package manager; nothing is
+vendored into this repo:
+
+| Platform | Artifact | Resolved by |
+|---|---|---|
+| Android | `com.google.ai.edge.litert:litert:1.4.2` (LiteRT — TFLite's current distribution) | Gradle, from `google()` |
+| iOS | `TensorFlowLiteC` `~> 2.17` | CocoaPods, from the trunk |
+| macOS | none — detection APIs report "TFLite is not linked on this platform" | — |
+
+Both are the same TFLite C API and the same XNNPACK delegate; only the
+packaging differs, because Google publishes no LiteRT CocoaPod.
+
+**Android.** The `google()` repository must be present in your app's
+repositories (Flutter's default template already has it). The AAR is
+consumed twice on purpose: the `implementation` dependency packages
+`libtensorflowlite_jni.so` for every ABI into your APK, and an
+`unpackLiteRt` Gradle task extracts the same AAR's headers and native
+libs so CMake can compile and link the detector against them. That means
+one copy of the runtime ships, not two.
+
+To pin a different version, set the property from your app's root
+Gradle file — `subprojects { }` is evaluated before the plugin, and the
+plugin only supplies its default when the property is absent:
+
+```kotlin
+// android/build.gradle.kts
+subprojects {
+    extra["litertVersion"] = "1.4.2"
+}
+```
+
+```gradle
+// android/build.gradle (Groovy)
+subprojects {
+    project.ext.litertVersion = '1.4.2'
+}
+```
+
+Verify with
+`./gradlew :duet_media_android:dependencies --configuration litertNative`.
+
+Stay on LiteRT **1.x**. The 2.x line is a different runtime
+(`libLiteRt.so`) with a new API — it does not expose the TFLite C API this
+plugin links against, so it is a rewrite, not an upgrade.
+
+**iOS.** `pod install` handles it. The pod is declared
+`static_framework` so its C symbols link directly into the plugin's
+framework; a dynamic framework cannot transitively depend on a static
+binary under `use_frameworks!`.
+
+**App size.** The runtime is the plugin's dominant size contribution —
+roughly 4.3 MB (arm64-v8a) and 2.5 MB (armeabi-v7a) per ABI on Android.
+Ship an app bundle (`flutter build appbundle`) so Play delivers one ABI
+per device, or set `ndk.abiFilters` if you distribute APKs directly.
+
+**If your app already depends on TFLite** (`org.tensorflow:tensorflow-lite`,
+`tflite_flutter`, ML Kit's bundled variants) two runtimes can land in one
+APK and the second `System.loadLibrary` wins — usually surfacing as a
+missing-symbol crash at model load. Align on a single artifact, and prefer
+LiteRT: it is where TensorFlow Lite's Android releases continue.
 
 ## Quick start
 

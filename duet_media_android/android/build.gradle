@@ -20,7 +20,12 @@ allprojects {
 // headers/ and jni/ payload can be unpacked for the CMake build; the
 // `implementation` dependency below is what actually packages the runtime
 // into consuming APKs.
-ext.litertVersion = '1.4.2'
+// Overridable by consumers: an app that must align this with its own
+// TFLite dependency can set `project.ext.litertVersion` from its
+// `subprojects { }` block, which is evaluated before this file.
+if (!project.hasProperty('litertVersion')) {
+    ext.litertVersion = '1.4.2'
+}
 
 configurations {
     litertNative
