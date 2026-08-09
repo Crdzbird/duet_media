@@ -1,5 +1,8 @@
 # 0.3.0
 
+- The `eco` power profile biases the thermal ladder one rung earlier
+  (analysis cadence and stream fps), degrading while the device warms
+  rather than once it is hot.
 - Dual-camera analysis now serializes both analyzers onto one worker
   thread instead of running two 4-thread XNNPACK pools against 8 cores.
   Measured on a Pixel 7 Pro: per-inference latency in dual dropped from

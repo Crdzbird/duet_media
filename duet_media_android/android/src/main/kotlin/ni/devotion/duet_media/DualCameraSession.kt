@@ -168,6 +168,12 @@ class DualCameraSession(
     // thread while the primary thread (owner) writes them.
     private var analysisReader: ImageReader? = null
     private var frameAnalyzer: FrameAnalyzer? = null
+
+    // Eco power profile (roadmap P5.2): biases the thermal ladder one
+    // rung earlier so cadence is shed while the device is warming
+    // rather than after it is hot. Set from the analysis config.
+    private var thermalEcoBias = false
+
     private var secondaryAnalysisReader: ImageReader? = null
     @Volatile // written on the primary thread, read by the secondary YUV listener
     private var secondaryFrameAnalyzer: FrameAnalyzer? = null
@@ -951,6 +957,7 @@ class DualCameraSession(
         flutterApi: DuetMediaFlutterApi,
         onReady: (Result<Unit>) -> Unit,
     ) {
+        thermalEcoBias = config.powerProfile == "eco"
         // The TFLite model load happens synchronously inside each
         // FrameAnalyzer.configure on the primary thread, so completion is
         // cheap to surface: onReady resolves right after configuration,
@@ -1018,7 +1025,7 @@ class DualCameraSession(
             )
             analyzer.configure(config)
             analyzer.thermalSkipMultiplier =
-                ThermalLadder.analysisSkipMultiplier(thermalStatus)
+                ThermalLadder.analysisSkipMultiplier(thermalStatus, thermalEcoBias)
             frameAnalyzer = analyzer
             ensureYuvPipeline()
         } else {
@@ -1039,7 +1046,7 @@ class DualCameraSession(
             )
             analyzer.configure(config)
             analyzer.thermalSkipMultiplier =
-                ThermalLadder.analysisSkipMultiplier(thermalStatus)
+                ThermalLadder.analysisSkipMultiplier(thermalStatus, thermalEcoBias)
             secondaryFrameAnalyzer = analyzer
             ensureSecondaryYuvPipeline()
         } else {
@@ -1062,8 +1069,8 @@ class DualCameraSession(
     private fun applyThermalStatusOnPrimaryThread(status: Int) {
         if (status == thermalStatus) return
         thermalStatus = status
-        val skipMultiplier = ThermalLadder.analysisSkipMultiplier(status)
-        val streamMultiplier = ThermalLadder.streamIntervalMultiplier(status)
+        val skipMultiplier = ThermalLadder.analysisSkipMultiplier(status, thermalEcoBias)
+        val streamMultiplier = ThermalLadder.streamIntervalMultiplier(status, thermalEcoBias)
         frameAnalyzer?.thermalSkipMultiplier = skipMultiplier
         secondaryFrameAnalyzer?.thermalSkipMultiplier = skipMultiplier
         frameStreamer?.thermalIntervalMultiplier = streamMultiplier
@@ -1911,7 +1918,7 @@ class DualCameraSession(
             },
         )
         streamer.thermalIntervalMultiplier =
-            ThermalLadder.streamIntervalMultiplier(thermalStatus)
+            ThermalLadder.streamIntervalMultiplier(thermalStatus, thermalEcoBias)
         streamer.start(config, defaultDurationMs)
         frameStreamer = streamer
         ensureYuvPipeline()
@@ -1946,7 +1953,7 @@ class DualCameraSession(
             },
         )
         streamer.thermalIntervalMultiplier =
-            ThermalLadder.streamIntervalMultiplier(thermalStatus)
+            ThermalLadder.streamIntervalMultiplier(thermalStatus, thermalEcoBias)
         streamer.start(config, defaultDurationMs)
         secondaryFrameStreamer = streamer
         ensureSecondaryYuvPipeline()

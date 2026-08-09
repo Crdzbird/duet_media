@@ -1,6 +1,7 @@
 import 'package:duet_media_platform_interface/src/models/duet_detected_object.dart';
 import 'package:duet_media_platform_interface/src/models/duet_detection_actions.dart';
 import 'package:duet_media_platform_interface/src/models/duet_detection_camera.dart';
+import 'package:duet_media_platform_interface/src/models/duet_power_profile.dart';
 import 'package:duet_media_platform_interface/src/models/duet_stream_config.dart';
 import 'package:equatable/equatable.dart';
 
@@ -33,7 +34,78 @@ final class DuetFrameAnalysisConfig extends Equatable {
     this.analysisThreads,
     this.modelOnMotionOnly = false,
     this.modelKeepAlive = const Duration(seconds: 5),
+    this.powerProfile,
   });
+
+  /// Builds a configuration from a [DuetPowerProfile], which picks the
+  /// power-related knobs — cadence target, motion gating, thread cap and
+  /// how eagerly the thermal ladder engages — so callers do not have to
+  /// discover the good combinations themselves.
+  ///
+  /// Everything else is passed straight through, and any of the derived
+  /// knobs can be overridden by naming it explicitly:
+  ///
+  /// ```dart
+  /// // Eco, but react faster to a subject that never moves.
+  /// DuetFrameAnalysisConfig.forProfile(
+  ///   DuetPowerProfile.eco,
+  ///   modelPath: model,
+  ///   modelKeepAlive: const Duration(seconds: 2),
+  /// );
+  /// ```
+  factory DuetFrameAnalysisConfig.forProfile(
+    DuetPowerProfile profile, {
+    String? modelPath,
+    DuetDetectionCamera camera = DuetDetectionCamera.back,
+    bool enableHumanDetection = false,
+    double detectionThreshold = 0.5,
+    DuetDetectionActions actions = const DuetDetectionActions(),
+    Map<DuetDetectedObject, DuetDetectionActions> perClassActions = const {},
+    Set<DuetDetectedObject> allowedObjects = const {},
+    int consecutiveHits = 1,
+    Duration debounce = const Duration(seconds: 3),
+    DuetStreamConfig stream = const DuetStreamConfig(),
+    int maxDetections = 16,
+    int? skipFrames,
+    double? analysisLoadTarget,
+    bool? modelOnMotionOnly,
+    int? analysisThreads,
+    Duration? modelKeepAlive,
+  }) {
+    // Eco leans on the two effects that measured largest: motion gating
+    // (~68% of analysis CPU on a static scene) and a low load target.
+    // Performance deliberately caps nothing — it is the configuration
+    // that gets devices hot, offered honestly for short sessions.
+    final (
+      int defaultSkip,
+      double? defaultTarget,
+      bool defaultGate,
+      int? defaultThreads,
+    ) = switch (profile) {
+      DuetPowerProfile.eco => (2, 0.2, true, 2),
+      DuetPowerProfile.balanced => (2, 0.5, false, null),
+      DuetPowerProfile.performance => (1, null, false, null),
+    };
+    return DuetFrameAnalysisConfig(
+      modelPath: modelPath,
+      camera: camera,
+      enableHumanDetection: enableHumanDetection,
+      detectionThreshold: detectionThreshold,
+      actions: actions,
+      perClassActions: perClassActions,
+      allowedObjects: allowedObjects,
+      consecutiveHits: consecutiveHits,
+      debounce: debounce,
+      stream: stream,
+      maxDetections: maxDetections,
+      skipFrames: skipFrames ?? defaultSkip,
+      analysisLoadTarget: analysisLoadTarget ?? defaultTarget,
+      modelOnMotionOnly: modelOnMotionOnly ?? defaultGate,
+      analysisThreads: analysisThreads ?? defaultThreads,
+      modelKeepAlive: modelKeepAlive ?? const Duration(seconds: 5),
+      powerProfile: profile,
+    );
+  }
 
   /// Process every Nth frame (default 3 = ~10fps at 30fps capture).
   final int skipFrames;
@@ -161,6 +233,15 @@ final class DuetFrameAnalysisConfig extends Equatable {
   /// below the threshold, so inference runs at least this often
   /// regardless. Shorter is safer and costs more.
   final Duration modelKeepAlive;
+
+  /// The profile this configuration came from, when built with
+  /// [DuetFrameAnalysisConfig.forProfile].
+  ///
+  /// Reaches the platform because [DuetPowerProfile.eco] also biases the
+  /// thermal ladder one rung earlier — shedding analysis cadence and
+  /// stream fps before the device is hot instead of after. The remaining
+  /// knobs a profile implies are already resolved into the fields above.
+  final DuetPowerProfile? powerProfile;
 
   @override
   List<Object?> get props => [

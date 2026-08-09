@@ -326,7 +326,7 @@ void main() {
     });
 
     test('motion gating is off by default, with a 5 s keep-alive', () async {
-      await platform.startFrameAnalysis(const DuetFrameAnalysisConfig());
+      await platform.startFrameAnalysis();
       expect(hostApi.frameAnalysisConfig!.modelOnMotionOnly, isFalse);
       expect(hostApi.frameAnalysisConfig!.modelKeepAliveMs, 5000);
     });
@@ -342,6 +342,45 @@ void main() {
       expect(hostApi.frameAnalysisConfig!.modelOnMotionOnly, isTrue);
       expect(hostApi.frameAnalysisConfig!.modelKeepAliveMs, 2000);
       expect(hostApi.frameAnalysisConfig!.analysisThreads, 2);
+    });
+
+    test('the eco profile gates on motion and caps load and threads',
+        () async {
+      await platform.startFrameAnalysis(
+        DuetFrameAnalysisConfig.forProfile(DuetPowerProfile.eco),
+      );
+      final api = hostApi.frameAnalysisConfig!;
+      expect(api.powerProfile, 'eco');
+      expect(api.modelOnMotionOnly, isTrue);
+      expect(api.analysisLoadTarget, 0.2);
+      expect(api.analysisThreads, 2);
+    });
+
+    test('the performance profile caps nothing', () async {
+      await platform.startFrameAnalysis(
+        DuetFrameAnalysisConfig.forProfile(DuetPowerProfile.performance),
+      );
+      final api = hostApi.frameAnalysisConfig!;
+      expect(api.powerProfile, 'performance');
+      expect(api.modelOnMotionOnly, isFalse);
+      expect(api.analysisLoadTarget, isNull);
+      expect(api.skipFrames, 1);
+    });
+
+    test('an explicit value overrides what the profile would pick',
+        () async {
+      await platform.startFrameAnalysis(
+        DuetFrameAnalysisConfig.forProfile(
+          DuetPowerProfile.eco,
+          modelOnMotionOnly: false,
+          analysisThreads: 4,
+        ),
+      );
+      final api = hostApi.frameAnalysisConfig!;
+      expect(api.modelOnMotionOnly, isFalse);
+      expect(api.analysisThreads, 4);
+      // Un-overridden knobs still come from the profile.
+      expect(api.analysisLoadTarget, 0.2);
     });
 
     test('an unknown-only allowlist maps to [-1], not "accept all"', () async {

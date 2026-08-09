@@ -606,6 +606,7 @@ extension on DuetFrameAnalysisConfig {
     analysisThreads: analysisThreads,
     modelOnMotionOnly: modelOnMotionOnly,
     modelKeepAliveMs: modelKeepAlive.inMilliseconds,
+    powerProfile: powerProfile?.name,
   );
 }
 

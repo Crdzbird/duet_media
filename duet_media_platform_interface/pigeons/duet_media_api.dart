@@ -399,6 +399,7 @@ class ApiFrameAnalysisConfig {
     this.analysisThreads,
     this.modelOnMotionOnly,
     this.modelKeepAliveMs,
+    this.powerProfile,
   });
 
   /// Process every Nth frame (default 3 = ~10fps at 30fps capture).
@@ -474,6 +475,13 @@ class ApiFrameAnalysisConfig {
   /// historical default of 16. The model's own post-process cap (often
   /// 25) still applies underneath.
   final int? maxDetections;
+
+  /// Power profile name ('eco', 'balanced' or 'performance'). Only
+  /// 'eco' changes platform behavior today: it biases the thermal
+  /// ladder one rung earlier, so analysis cadence and stream fps are
+  /// shed before the device is hot rather than after. The other knobs a
+  /// profile implies are resolved in Dart.
+  final String? powerProfile;
 
   /// Runs the object-detection model only on frames where motion was
   /// detected (roadmap P5.1). Null/false keeps the historical behavior

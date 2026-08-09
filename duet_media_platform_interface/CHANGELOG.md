@@ -4,6 +4,11 @@
   title/text/icon) on `startRecording`, plus the
   `background_recording_unavailable` and
   `recording_finalized_in_background` error codes.
+- `DuetPowerProfile` + `DuetFrameAnalysisConfig.forProfile(...)`, and a
+  `powerProfile` field carried to the platform (only `eco` changes
+  native behavior: it biases the thermal ladder).
+- `DuetFrameAnalysisConfig.modelOnMotionOnly` / `modelKeepAlive` gate
+  inference on motion.
 - `DuetFrameAnalysisConfig.analysisThreads` caps the inference thread
   pool; null keeps the platform auto policy.
 - `startPreview` no longer overwrites a `DuetRecording`/`DuetPaused`

@@ -693,6 +693,7 @@ class ApiFrameAnalysisConfig {
     this.analysisLoadTarget,
     this.lowLightThreshold,
     this.maxDetections,
+    this.powerProfile,
     this.modelOnMotionOnly,
     this.modelKeepAliveMs,
     this.analysisThreads,
@@ -772,6 +773,13 @@ class ApiFrameAnalysisConfig {
   /// 25) still applies underneath.
   int? maxDetections;
 
+  /// Power profile name ('eco', 'balanced' or 'performance'). Only
+  /// 'eco' changes platform behavior today: it biases the thermal
+  /// ladder one rung earlier, so analysis cadence and stream fps are
+  /// shed before the device is hot rather than after. The other knobs a
+  /// profile implies are resolved in Dart.
+  String? powerProfile;
+
   /// Runs the object-detection model only on frames where motion was
   /// detected (roadmap P5.1). Null/false keeps the historical behavior
   /// of inferring on every analyzed frame.
@@ -817,6 +825,7 @@ class ApiFrameAnalysisConfig {
       analysisLoadTarget,
       lowLightThreshold,
       maxDetections,
+      powerProfile,
       modelOnMotionOnly,
       modelKeepAliveMs,
       analysisThreads,
@@ -843,9 +852,10 @@ class ApiFrameAnalysisConfig {
       analysisLoadTarget: result[14] as double?,
       lowLightThreshold: result[15] as double?,
       maxDetections: result[16] as int?,
-      modelOnMotionOnly: result[17] as bool?,
-      modelKeepAliveMs: result[18] as int?,
-      analysisThreads: result[19] as int?,
+      powerProfile: result[17] as String?,
+      modelOnMotionOnly: result[18] as bool?,
+      modelKeepAliveMs: result[19] as int?,
+      analysisThreads: result[20] as int?,
     );
   }
 }

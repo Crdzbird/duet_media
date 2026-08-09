@@ -139,6 +139,12 @@ class SingleCameraSession(
     private var analysisReader: ImageReader? = null
     private var frameAnalyzer: FrameAnalyzer? = null
 
+    // Eco power profile (roadmap P5.2): biases the thermal ladder one
+    // rung earlier so cadence is shed while the device is warming
+    // rather than after it is hot. Set from the analysis config.
+    private var thermalEcoBias = false
+
+
     // Frame streaming state (manual or detection-triggered). Consumes the
     // shared analysis reader — never a second ImageReader on this camera.
     private var frameStreamer: FrameStreamer? = null
@@ -791,6 +797,7 @@ class SingleCameraSession(
         flutterApi: DuetMediaFlutterApi,
         onReady: (Result<Unit>) -> Unit,
     ) {
+        thermalEcoBias = config.powerProfile == "eco"
         // The TFLite model load happens synchronously inside
         // FrameAnalyzer.configure on the camera thread, so completion is
         // cheap to surface: onReady resolves right after the configure
@@ -855,7 +862,7 @@ class SingleCameraSession(
         )
         analyzer.configure(config)
         analyzer.thermalSkipMultiplier =
-            ThermalLadder.analysisSkipMultiplier(thermalStatus)
+            ThermalLadder.analysisSkipMultiplier(thermalStatus, thermalEcoBias)
         frameAnalyzer = analyzer
 
         ensureYuvPipeline()
@@ -876,9 +883,9 @@ class SingleCameraSession(
         if (status == thermalStatus) return
         thermalStatus = status
         frameAnalyzer?.thermalSkipMultiplier =
-            ThermalLadder.analysisSkipMultiplier(status)
+            ThermalLadder.analysisSkipMultiplier(status, thermalEcoBias)
         frameStreamer?.thermalIntervalMultiplier =
-            ThermalLadder.streamIntervalMultiplier(status)
+            ThermalLadder.streamIntervalMultiplier(status, thermalEcoBias)
         if (ThermalLadder.isEmergency(status)) {
             // Finalize an in-flight recording FIRST (mirrors the iOS
             // system-pressure handler): stopping the session around an open
@@ -1544,7 +1551,7 @@ class SingleCameraSession(
             },
         )
         streamer.thermalIntervalMultiplier =
-            ThermalLadder.streamIntervalMultiplier(thermalStatus)
+            ThermalLadder.streamIntervalMultiplier(thermalStatus, thermalEcoBias)
         streamer.start(config, defaultDurationMs)
         frameStreamer = streamer
         ensureYuvPipeline()

@@ -734,6 +734,14 @@ data class ApiFrameAnalysisConfig (
    */
   val maxDetections: Long? = null,
   /**
+   * Power profile name ('eco', 'balanced' or 'performance'). Only
+   * 'eco' changes platform behavior today: it biases the thermal
+   * ladder one rung earlier, so analysis cadence and stream fps are
+   * shed before the device is hot rather than after. The other knobs a
+   * profile implies are resolved in Dart.
+   */
+  val powerProfile: String? = null,
+  /**
    * Runs the object-detection model only on frames where motion was
    * detected (roadmap P5.1). Null/false keeps the historical behavior
    * of inferring on every analyzed frame.
@@ -783,10 +791,11 @@ data class ApiFrameAnalysisConfig (
       val analysisLoadTarget = pigeonVar_list[14] as Double?
       val lowLightThreshold = pigeonVar_list[15] as Double?
       val maxDetections = pigeonVar_list[16] as Long?
-      val modelOnMotionOnly = pigeonVar_list[17] as Boolean?
-      val modelKeepAliveMs = pigeonVar_list[18] as Long?
-      val analysisThreads = pigeonVar_list[19] as Long?
-      return ApiFrameAnalysisConfig(skipFrames, enableHumanDetection, motionThreshold, motionDeadZone, modelPath, detectionThreshold, actions, classActions, debounceMs, stream, camera, allowedClassIds, consecutiveHits, preferredDelegate, analysisLoadTarget, lowLightThreshold, maxDetections, modelOnMotionOnly, modelKeepAliveMs, analysisThreads)
+      val powerProfile = pigeonVar_list[17] as String?
+      val modelOnMotionOnly = pigeonVar_list[18] as Boolean?
+      val modelKeepAliveMs = pigeonVar_list[19] as Long?
+      val analysisThreads = pigeonVar_list[20] as Long?
+      return ApiFrameAnalysisConfig(skipFrames, enableHumanDetection, motionThreshold, motionDeadZone, modelPath, detectionThreshold, actions, classActions, debounceMs, stream, camera, allowedClassIds, consecutiveHits, preferredDelegate, analysisLoadTarget, lowLightThreshold, maxDetections, powerProfile, modelOnMotionOnly, modelKeepAliveMs, analysisThreads)
     }
   }
   fun toList(): List<Any?> {
@@ -808,6 +817,7 @@ data class ApiFrameAnalysisConfig (
       analysisLoadTarget,
       lowLightThreshold,
       maxDetections,
+      powerProfile,
       modelOnMotionOnly,
       modelKeepAliveMs,
       analysisThreads,
