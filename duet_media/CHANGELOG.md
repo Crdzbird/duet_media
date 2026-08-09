@@ -16,11 +16,23 @@ Initial release.
 - Photo capture with one-shot flash modes, automatic timed/frame-interval
   capture, configurable JPEG quality; every finalized recording ships a
   poster-frame thumbnail (`VideoFileReady.thumbnailPath`).
+- High frame rate: the configured `fps` pins the sensor *and* the
+  encoders, so a 60 fps session produces a genuine 60 fps file. Cameras
+  report `maxFps`, plus `maxHighSpeedFps` for the slow-motion rates that
+  need a dedicated high-speed session this plugin does not create.
+- `saveToGallery(path, album:, latitude:, longitude:)` copies a finished
+  photo or video into the device gallery and returns its identifier,
+  leaving the source file in place — scoped MediaStore on Android
+  (with GPS written into JPEG EXIF), PhotoKit on iOS (location attached
+  to photos and videos alike). Unsupported on macOS.
 
 ## On-device detection
 
 - TFLite object detection (uint8 and float32 models, input size read from
-  the model) with a delegate ladder (XNNPACK → CPU; NNAPI opt-in),
+  the model) on a runtime each platform resolves through its own package
+  manager — LiteRT on Android, `TensorFlowLiteC` on iOS; no native
+  binaries are vendored and there is nothing to install by hand — with a
+  delegate ladder (XNNPACK → CPU; NNAPI opt-in),
   hot-swappable models, class allowlists, consecutive-hit filtering, and
   per-class auto-actions (photo/record/stream per detected category).
 - Motion/human heuristics, low-light reporting, adaptive analysis cadence

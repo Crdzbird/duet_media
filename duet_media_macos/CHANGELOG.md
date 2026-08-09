@@ -9,6 +9,8 @@ Initial release.
 - Native motion + human frame analysis via the embedded C/C++ detection
   bridge (compiled with the pod — no external native dependency).
 - CVPixelBuffer-to-JPEG frame streaming off the capture queue.
-- Reduced scope vs iOS/Android: no dual camera, no TFLite object detection,
-  no torch/zoom/focus/exposure controls (macOS hardware has none). See the
+- Reduced scope vs iOS/Android: no dual camera, no TFLite object detection
+  (no LiteRT/TensorFlowLiteC distribution targets macOS — detection APIs
+  report that the runtime is not linked), no gallery save, and no
+  torch/zoom/focus/exposure controls (macOS hardware has none). See the
   README for the full support table.
