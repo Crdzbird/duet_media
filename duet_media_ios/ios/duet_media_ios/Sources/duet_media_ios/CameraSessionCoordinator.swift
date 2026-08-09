@@ -104,6 +104,40 @@ final class CameraSessionCoordinator {
             videoCodec: videoCodec,
             timelapseSpeed: timelapseSpeed
         )
+        isRecording = true
+    }
+
+    /// True between startRecording and stopRecording, so a backgrounding
+    /// can tell "finalize this" from "nothing to do". Confined to the
+    /// plugin's camera queue like every other coordinator call.
+    private(set) var isRecording = false
+
+    /// Finalizes a recording because the app is backgrounding (iOS only).
+    ///
+    /// AVFoundation suspends capture when an app leaves the foreground and
+    /// offers no exemption for camera capture — Android's foreground
+    /// service has no counterpart here. A writer left open across the
+    /// suspension yields a file with no moov atom, i.e. an unplayable
+    /// clip, so the recording is closed while it is still valid. The usual
+    /// `videoFileReady` follows; the info event explains why it stopped.
+    ///
+    /// Returns true when a recording was actually finalized.
+    @discardableResult
+    func finalizeRecordingForBackground() -> Bool {
+        guard isRecording else { return false }
+        activeSession?.stopRecording()
+        isRecording = false
+        let event = ApiCaptureEvent(
+            type: "info",
+            message: "Recording finalized because the app entered the "
+                + "background: iOS suspends camera capture and cannot "
+                + "continue recording.",
+            code: "recording_finalized_in_background"
+        )
+        DispatchQueue.main.async { [weak self] in
+            self?.flutterApi.onCaptureEvent(event: event) { _ in }
+        }
+        return true
     }
 
     func pauseRecording() {
@@ -115,6 +149,7 @@ final class CameraSessionCoordinator {
     }
 
     func stopRecording() {
+        isRecording = false
         activeSession?.stopRecording()
     }
 

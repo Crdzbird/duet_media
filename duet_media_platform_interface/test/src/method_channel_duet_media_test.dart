@@ -55,6 +55,7 @@ class _RecordingHostApi extends DuetMediaHostApi {
     String? engine,
     double? timelapseSpeed,
     ApiCompositeConfig? composite,
+    ApiBackgroundRecordingConfig? background,
   ) async {
     recordingArgs = [
       outputDirectory,
@@ -66,10 +67,12 @@ class _RecordingHostApi extends DuetMediaHostApi {
       timelapseSpeed,
     ];
     compositeArg = composite;
+    backgroundArg = background;
     _record('startRecording');
   }
 
   ApiCompositeConfig? compositeArg;
+  ApiBackgroundRecordingConfig? backgroundArg;
 
   @override
   Future<void> pauseRecording() async => _record('pauseRecording');
@@ -472,6 +475,37 @@ void main() {
       expect(composite.pipPosition, 'topLeft');
       expect(composite.pipFraction, 0.25);
       expect(composite.frontIsMain, isTrue);
+    });
+
+    test('startPreview does not downgrade a live recording', () async {
+      await platform.startRecording();
+      expect(platform.state, isA<DuetRecording>());
+      // What an app does on resume when a background recording survived.
+      await platform.startPreview();
+      expect(
+        platform.state,
+        isA<DuetRecording>(),
+        reason: 'a running recording must not be reported as previewing',
+      );
+    });
+
+    test('background keep-alive is opt-in', () async {
+      await platform.startRecording();
+      expect(hostApi.backgroundArg, isNull);
+    });
+
+    test('passes the background notification config through', () async {
+      await platform.startRecording(
+        background: const DuetBackgroundRecording(
+          notificationTitle: 'Recording',
+          notificationText: 'Tap to return',
+          notificationIcon: 'ic_rec',
+        ),
+      );
+      final background = hostApi.backgroundArg!;
+      expect(background.notificationTitle, 'Recording');
+      expect(background.notificationText, 'Tap to return');
+      expect(background.notificationIcon, 'ic_rec');
     });
   });
 

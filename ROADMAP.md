@@ -144,6 +144,11 @@ control-refresh machinery and capability plumbing:
 - **F3.3 ✅ HEVC + bitrate/codec config** — `startRecording(codec: hevc)`
   (Android MediaRecorder HEVC on API 24+ with H.264 fallback below; iOS
   writer codec flag). Bitrate was already exposed. | S–M
+- **F3.6 ✅ Background recording** — `startRecording(background:)`:
+  Android `camera|microphone` foreground service (plugin declares the
+  service, app declares the permissions) keeps capture alive while
+  backgrounded; iOS finalizes the clip instead, since AVFoundation
+  suspends capture with no exemption. | M
 - **F3.4 ✅ Gallery/MediaStore save + EXIF** — `saveToGallery(path,
   album:, latitude:, longitude:)`: Android scoped MediaStore
   (IS_PENDING pattern; EXIF GPS into JPEGs), iOS PHPhotoLibrary

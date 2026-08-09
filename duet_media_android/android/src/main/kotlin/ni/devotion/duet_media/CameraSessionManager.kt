@@ -213,11 +213,51 @@ class CameraSessionManager(
         engine: String?,
         timelapseSpeed: Double?,
         composite: ApiCompositeConfig?,
+        background: ApiBackgroundRecordingConfig?,
     ) {
-        activeSession?.startRecording(
-            outputDirectory, videoBitrate, maxDurationMs, audioEnabled,
-            videoCodec, engine, timelapseSpeed, composite,
-        )
+        // The foreground service must be up BEFORE capture starts and
+        // while the app is still foreground (API 31+ refuses a
+        // camera-type start from the background). If the platform rejects
+        // it, fail the call instead of recording something the system
+        // kills the moment the user switches away.
+        if (background != null) {
+            try {
+                RecordingForegroundService.start(
+                    applicationContext, background, audioEnabled != false,
+                )
+                backgroundServiceRunning = true
+            } catch (e: Exception) {
+                throw FlutterError(
+                    "background_recording_unavailable",
+                    "Could not start the recording foreground service: " +
+                        "${e.message}. The app must declare FOREGROUND_SERVICE " +
+                        "and (API 34+) FOREGROUND_SERVICE_CAMERA/" +
+                        "FOREGROUND_SERVICE_MICROPHONE — see the duet_media README.",
+                )
+            }
+        }
+        try {
+            activeSession?.startRecording(
+                outputDirectory, videoBitrate, maxDurationMs, audioEnabled,
+                videoCodec, engine, timelapseSpeed, composite,
+            )
+        } catch (e: Exception) {
+            stopBackgroundService()
+            throw e
+        }
+    }
+
+    /**
+     * True while the recording foreground service is up, so it is stopped
+     * exactly once and only when this plugin started it.
+     */
+    private var backgroundServiceRunning = false
+
+    /** Tears the keep-alive service down; safe to call when not running. */
+    internal fun stopBackgroundService() {
+        if (!backgroundServiceRunning) return
+        backgroundServiceRunning = false
+        RecordingForegroundService.stop(applicationContext)
     }
 
     fun pauseRecording() {
@@ -393,6 +433,9 @@ class CameraSessionManager(
      * blocking.
      */
     fun dispose(onDone: () -> Unit = {}) {
+        // A disposed session can emit no further state events, so retire
+        // the keep-alive here too or the notification outlives the camera.
+        stopBackgroundService()
         val session = activeSession
         activeSession = null
         val primary = primarySurfaceProducer
@@ -439,6 +482,13 @@ class CameraSessionManager(
     }
 
     fun sendStateChanged(state: String) {
+        // Every path out of recording — stopRecording, the maxDuration
+        // auto-stop, thermal shutdown, device loss — lands here with a
+        // non-recording state, which makes this the one place that
+        // reliably retires the keep-alive service.
+        if (state != "recording" && state != "paused") {
+            stopBackgroundService()
+        }
         sendCaptureEvent(ApiCaptureEvent(type = "stateChanged", stateName = state))
     }
 

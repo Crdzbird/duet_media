@@ -20,6 +20,13 @@ First published release; consolidates all pre-release work.
   encoders, so a 60 fps session produces a genuine 60 fps file. Cameras
   report `maxFps`, plus `maxHighSpeedFps` for the slow-motion rates that
   need a dedicated high-speed session this plugin does not create.
+- **Background recording** (Android): `startRecording(background:
+  DuetBackgroundRecording(...))` keeps a recording running while the app
+  is backgrounded, via a foreground service with an ongoing
+  notification. The host app declares the foreground-service
+  permissions. iOS cannot continue capture in the background at all —
+  an in-flight recording is finalized instead, so the clip stays
+  playable rather than being lost to a suspended writer.
 - `saveToGallery(path, album:, latitude:, longitude:)` copies a finished
   photo or video into the device gallery and returns its identifier,
   leaving the source file in place — scoped MediaStore on Android

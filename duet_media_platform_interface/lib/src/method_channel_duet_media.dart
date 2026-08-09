@@ -352,8 +352,18 @@ class MethodChannelDuetMedia extends DuetMediaPlatform {
   }
 
   @override
-  Future<void> startPreview() =>
-      _runCommand(_hostApi.startPreview, onSuccess: const DuetPreviewing());
+  Future<void> startPreview() => _runCommand(
+    _hostApi.startPreview,
+    // Do NOT downgrade an active recording to "previewing". A background
+    // recording (Android) keeps running while the app is away, so an app
+    // that calls startPreview on resume — the natural thing to do — would
+    // otherwise mark a live recording as stopped and lose its stop
+    // button. The preview is already attached in that case; native
+    // treats the call as a no-op.
+    onSuccess: _state is DuetRecording || _state is DuetPaused
+        ? null
+        : const DuetPreviewing(),
+  );
 
   @override
   Future<void> switchCamera(String cameraId) =>
@@ -390,6 +400,7 @@ class MethodChannelDuetMedia extends DuetMediaPlatform {
     DuetRecordingEngine engine = DuetRecordingEngine.mediaRecorder,
     double? timelapseSpeed,
     DuetCompositeConfig? composite,
+    DuetBackgroundRecording? background,
   }) => _runCommand(
     () => _hostApi.startRecording(
       outputDirectory,
@@ -406,6 +417,13 @@ class MethodChannelDuetMedia extends DuetMediaPlatform {
               pipPosition: composite.pipPosition.name,
               pipFraction: composite.pipFraction,
               frontIsMain: composite.frontIsMain,
+            ),
+      background == null
+          ? null
+          : ApiBackgroundRecordingConfig(
+              notificationTitle: background.notificationTitle,
+              notificationText: background.notificationText,
+              notificationIcon: background.notificationIcon,
             ),
     ),
     onSuccess: const DuetRecording(),

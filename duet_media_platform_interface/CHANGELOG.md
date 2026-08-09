@@ -16,6 +16,8 @@ First published release; consolidates all pre-release work.
   side-by-side) configuration.
 - `saveToGallery(filePath, album, latitude, longitude)` for copying a
   finished capture into the device gallery.
+- Background-recording contract: `DuetBackgroundRecording` (notification
+  title/text/icon) on `startRecording`.
 - Capability contract: per-camera zoom, exposure-compensation and frame
   rate ranges (`maxFps`, `maxHighSpeedFps`), and flash availability.
 - State machine (`DuetRecordingState`), capture events, error codes, and

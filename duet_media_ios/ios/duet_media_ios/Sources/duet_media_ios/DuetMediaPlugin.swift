@@ -41,6 +41,29 @@ public class DuetMediaPlugin: NSObject, FlutterPlugin, DuetMediaHostApi {
         )
 
         instance.observeInterfaceOrientation()
+        instance.observeAppBackgrounding()
+    }
+
+    /// Finalizes an in-flight recording when the app backgrounds.
+    ///
+    /// iOS has no equivalent of Android's camera foreground service:
+    /// AVFoundation suspends capture on backgrounding, and a writer left
+    /// open across that suspension produces an unplayable file. Closing it
+    /// here trades a shorter clip for a valid one. Runs on the camera
+    /// queue, like every other coordinator call.
+    private func observeAppBackgrounding() {
+        NotificationCenter.default.addObserver(
+            forName: UIApplication.didEnterBackgroundNotification,
+            object: nil,
+            queue: .main
+        ) { [weak self] _ in
+            guard let self = self, let coordinator = self.coordinator else {
+                return
+            }
+            self.cameraQueue.async {
+                coordinator.finalizeRecordingForBackground()
+            }
+        }
     }
 
     // MARK: - Display rotation reporting
@@ -320,6 +343,7 @@ public class DuetMediaPlugin: NSObject, FlutterPlugin, DuetMediaHostApi {
         engine: String?,
         timelapseSpeed: Double?,
         composite: ApiCompositeConfig?,
+        background: ApiBackgroundRecordingConfig?,
         completion: @escaping (Result<Void, Error>) -> Void
     ) {
         // engine is Android's P3.4 knob; AVAssetWriter already provides

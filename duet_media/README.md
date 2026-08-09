@@ -239,6 +239,82 @@ media.captureEventStream.listen((event) {
 });
 ```
 
+### Recording in the background
+
+By default a recording ends when the app leaves the foreground. On
+Android it can survive, via a foreground service:
+
+```dart
+await media.startRecording(
+  background: const DuetBackgroundRecording(
+    notificationTitle: 'Recording',
+    notificationText: 'Tap to return to the app',
+  ),
+);
+```
+
+Android denies camera access to background apps, so this is the only
+supported mechanism — and it requires a visible, ongoing notification.
+The plugin declares the service; **your app must declare the
+permissions**, because Google Play requires a foreground-service
+declaration from every app that requests them, and apps that never
+record in the background should not owe one:
+
+```xml
+<uses-permission android:name="android.permission.FOREGROUND_SERVICE" />
+<uses-permission android:name="android.permission.FOREGROUND_SERVICE_CAMERA" />
+<!-- only when recording audio -->
+<uses-permission android:name="android.permission.FOREGROUND_SERVICE_MICROPHONE" />
+<!-- so the notification is visible on Android 13+ -->
+<uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
+```
+
+Without them `startRecording` throws
+`DuetErrorCode.backgroundRecordingUnavailable` rather than starting a
+recording the system would kill seconds later. The service starts with
+the recording — Android 12+ forbids starting a camera-type service from
+the background, so it cannot be deferred to the moment the app pauses —
+and stops when the recording ends by any path, including the
+`maxDuration` auto-stop and thermal shutdown.
+
+Also keep your own lifecycle handling from tearing the session down —
+both halves matter, since restarting a preview you never stopped is just
+as wrong as stopping one you meant to keep:
+
+```dart
+var _keptAlive = false;
+
+@override
+void didChangeAppLifecycleState(AppLifecycleState state) {
+  switch (state) {
+    case AppLifecycleState.paused:
+      if (controller.value.isRecording) {
+        _keptAlive = true; // the service is holding the camera
+        return;
+      }
+      controller.stopPreview();
+    case AppLifecycleState.resumed:
+      if (_keptAlive) {
+        _keptAlive = false;
+        return; // nothing was torn down
+      }
+      controller.startPreview();
+    default:
+      break;
+  }
+}
+```
+
+**iOS cannot do this.** AVFoundation suspends capture when an app
+backgrounds and offers no exemption for camera capture — there is no
+`UIBackgroundModes` entry that grants it. Passing `background` is
+therefore harmless but has no effect: instead, an in-flight recording is
+**finalized** when the app backgrounds, and a `CaptureInfo` with code
+`recording_finalized_in_background` explains why, followed by the usual
+`VideoFileReady`. That is deliberate — a writer left open across the
+suspension yields a file with no moov atom, so you would lose the clip
+entirely rather than keep a shorter one.
+
 ### Frame rate
 
 `fps` is a session-creation knob: it pins the sensor cadence (Android AE

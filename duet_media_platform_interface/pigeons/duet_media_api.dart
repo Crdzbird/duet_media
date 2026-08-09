@@ -135,6 +135,38 @@ class ApiCompositeConfig {
   final bool? frontIsMain;
 }
 
+/// Keeps a recording alive while the app is in the background
+/// (Android only).
+///
+/// Android denies camera access to background apps, so surviving a
+/// backgrounding requires a foreground service with a visible, ongoing
+/// notification — the fields below configure it. The service is started
+/// when recording starts (Android 12+ forbids starting a camera-type
+/// service from the background) and stopped when it ends.
+///
+/// The host app must declare the permissions; see the plugin README.
+/// iOS ignores this: AVFoundation suspends capture on backgrounding with
+/// no exemption available, so a recording is finalized instead of
+/// continued.
+class ApiBackgroundRecordingConfig {
+  ApiBackgroundRecordingConfig({
+    required this.notificationTitle,
+    this.notificationText,
+    this.notificationIcon,
+  });
+
+  /// Title of the ongoing notification.
+  final String notificationTitle;
+
+  /// Body text of the ongoing notification.
+  final String? notificationText;
+
+  /// Name of a drawable in the host app to use as the notification's
+  /// small icon (e.g. 'ic_recording'). Falls back to a system camera
+  /// icon when null or unresolvable.
+  final String? notificationIcon;
+}
+
 /// Which camera stream(s) frame analysis runs on.
 ///
 /// In single mode, analysis runs only when the active camera's lens matches
@@ -637,6 +669,10 @@ abstract class DuetMediaHostApi {
   /// that many times faster than wall time. Timelapse recordings are
   /// video-only — [audioEnabled] is ignored (sped-up audio is noise).
   /// Null records in real time.
+  /// [background] keeps the recording running while the app is
+  /// backgrounded via an Android foreground service; null (default)
+  /// stops with the app. iOS ignores it — see
+  /// [ApiBackgroundRecordingConfig].
   @async
   void startRecording(
     String? outputDirectory,
@@ -647,6 +683,7 @@ abstract class DuetMediaHostApi {
     String? engine,
     double? timelapseSpeed,
     ApiCompositeConfig? composite,
+    ApiBackgroundRecordingConfig? background,
   );
 
   @async

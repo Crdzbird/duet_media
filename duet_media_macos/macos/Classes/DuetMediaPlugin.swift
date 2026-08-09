@@ -229,8 +229,12 @@ public class DuetMediaPlugin: NSObject, FlutterPlugin, DuetMediaHostApi {
         engine: String?,
         timelapseSpeed: Double?,
         composite: ApiCompositeConfig?,
+        background: ApiBackgroundRecordingConfig?,
         completion: @escaping (Result<Void, Error>) -> Void
     ) {
+        // `background` is Android's foreground-service knob; a macOS app
+        // is not denied the camera when it loses focus, so recording
+        // already continues and there is nothing to arrange.
         guard composite == nil else {
             completion(.failure(PigeonError(
                 code: "unsupported",

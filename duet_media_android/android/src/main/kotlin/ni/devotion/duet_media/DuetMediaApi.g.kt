@@ -277,6 +277,53 @@ data class ApiCompositeConfig (
   }
 }
 
+/**
+ * Keeps a recording alive while the app is in the background
+ * (Android only).
+ *
+ * Android denies camera access to background apps, so surviving a
+ * backgrounding requires a foreground service with a visible, ongoing
+ * notification — the fields below configure it. The service is started
+ * when recording starts (Android 12+ forbids starting a camera-type
+ * service from the background) and stopped when it ends.
+ *
+ * The host app must declare the permissions; see the plugin README.
+ * iOS ignores this: AVFoundation suspends capture on backgrounding with
+ * no exemption available, so a recording is finalized instead of
+ * continued.
+ *
+ * Generated class from Pigeon that represents data sent in messages.
+ */
+data class ApiBackgroundRecordingConfig (
+  /** Title of the ongoing notification. */
+  val notificationTitle: String,
+  /** Body text of the ongoing notification. */
+  val notificationText: String? = null,
+  /**
+   * Name of a drawable in the host app to use as the notification's
+   * small icon (e.g. 'ic_recording'). Falls back to a system camera
+   * icon when null or unresolvable.
+   */
+  val notificationIcon: String? = null
+)
+ {
+  companion object {
+    fun fromList(pigeonVar_list: List<Any?>): ApiBackgroundRecordingConfig {
+      val notificationTitle = pigeonVar_list[0] as String
+      val notificationText = pigeonVar_list[1] as String?
+      val notificationIcon = pigeonVar_list[2] as String?
+      return ApiBackgroundRecordingConfig(notificationTitle, notificationText, notificationIcon)
+    }
+  }
+  fun toList(): List<Any?> {
+    return listOf(
+      notificationTitle,
+      notificationText,
+      notificationIcon,
+    )
+  }
+}
+
 /** Generated class from Pigeon that represents data sent in messages. */
 data class ApiCameraDescription (
   val id: String,
@@ -993,65 +1040,70 @@ private open class DuetMediaApiPigeonCodec : StandardMessageCodec() {
       }
       137.toByte() -> {
         return (readValue(buffer) as? List<Any?>)?.let {
-          ApiCameraDescription.fromList(it)
+          ApiBackgroundRecordingConfig.fromList(it)
         }
       }
       138.toByte() -> {
         return (readValue(buffer) as? List<Any?>)?.let {
-          ApiCameraMode.fromList(it)
+          ApiCameraDescription.fromList(it)
         }
       }
       139.toByte() -> {
         return (readValue(buffer) as? List<Any?>)?.let {
-          ApiResolutionConfig.fromList(it)
+          ApiCameraMode.fromList(it)
         }
       }
       140.toByte() -> {
         return (readValue(buffer) as? List<Any?>)?.let {
-          ApiDeviceCapabilities.fromList(it)
+          ApiResolutionConfig.fromList(it)
         }
       }
       141.toByte() -> {
         return (readValue(buffer) as? List<Any?>)?.let {
-          ApiTextureIds.fromList(it)
+          ApiDeviceCapabilities.fromList(it)
         }
       }
       142.toByte() -> {
         return (readValue(buffer) as? List<Any?>)?.let {
-          ApiAutoCaptureConfig.fromList(it)
+          ApiTextureIds.fromList(it)
         }
       }
       143.toByte() -> {
         return (readValue(buffer) as? List<Any?>)?.let {
-          ApiStreamConfig.fromList(it)
+          ApiAutoCaptureConfig.fromList(it)
         }
       }
       144.toByte() -> {
         return (readValue(buffer) as? List<Any?>)?.let {
-          ApiStreamFrame.fromList(it)
+          ApiStreamConfig.fromList(it)
         }
       }
       145.toByte() -> {
         return (readValue(buffer) as? List<Any?>)?.let {
-          ApiFrameAnalysisConfig.fromList(it)
+          ApiStreamFrame.fromList(it)
         }
       }
       146.toByte() -> {
         return (readValue(buffer) as? List<Any?>)?.let {
-          ApiDetectionBox.fromList(it)
+          ApiFrameAnalysisConfig.fromList(it)
         }
       }
       147.toByte() -> {
         return (readValue(buffer) as? List<Any?>)?.let {
-          ApiAnalysisResult.fromList(it)
+          ApiDetectionBox.fromList(it)
         }
       }
       148.toByte() -> {
         return (readValue(buffer) as? List<Any?>)?.let {
-          ApiCameraPerfStats.fromList(it)
+          ApiAnalysisResult.fromList(it)
         }
       }
       149.toByte() -> {
+        return (readValue(buffer) as? List<Any?>)?.let {
+          ApiCameraPerfStats.fromList(it)
+        }
+      }
+      150.toByte() -> {
         return (readValue(buffer) as? List<Any?>)?.let {
           ApiCaptureEvent.fromList(it)
         }
@@ -1093,56 +1145,60 @@ private open class DuetMediaApiPigeonCodec : StandardMessageCodec() {
         stream.write(136)
         writeValue(stream, value.toList())
       }
-      is ApiCameraDescription -> {
+      is ApiBackgroundRecordingConfig -> {
         stream.write(137)
         writeValue(stream, value.toList())
       }
-      is ApiCameraMode -> {
+      is ApiCameraDescription -> {
         stream.write(138)
         writeValue(stream, value.toList())
       }
-      is ApiResolutionConfig -> {
+      is ApiCameraMode -> {
         stream.write(139)
         writeValue(stream, value.toList())
       }
-      is ApiDeviceCapabilities -> {
+      is ApiResolutionConfig -> {
         stream.write(140)
         writeValue(stream, value.toList())
       }
-      is ApiTextureIds -> {
+      is ApiDeviceCapabilities -> {
         stream.write(141)
         writeValue(stream, value.toList())
       }
-      is ApiAutoCaptureConfig -> {
+      is ApiTextureIds -> {
         stream.write(142)
         writeValue(stream, value.toList())
       }
-      is ApiStreamConfig -> {
+      is ApiAutoCaptureConfig -> {
         stream.write(143)
         writeValue(stream, value.toList())
       }
-      is ApiStreamFrame -> {
+      is ApiStreamConfig -> {
         stream.write(144)
         writeValue(stream, value.toList())
       }
-      is ApiFrameAnalysisConfig -> {
+      is ApiStreamFrame -> {
         stream.write(145)
         writeValue(stream, value.toList())
       }
-      is ApiDetectionBox -> {
+      is ApiFrameAnalysisConfig -> {
         stream.write(146)
         writeValue(stream, value.toList())
       }
-      is ApiAnalysisResult -> {
+      is ApiDetectionBox -> {
         stream.write(147)
         writeValue(stream, value.toList())
       }
-      is ApiCameraPerfStats -> {
+      is ApiAnalysisResult -> {
         stream.write(148)
         writeValue(stream, value.toList())
       }
-      is ApiCaptureEvent -> {
+      is ApiCameraPerfStats -> {
         stream.write(149)
+        writeValue(stream, value.toList())
+      }
+      is ApiCaptureEvent -> {
+        stream.write(150)
         writeValue(stream, value.toList())
       }
       else -> super.writeValue(stream, value)
@@ -1195,8 +1251,12 @@ interface DuetMediaHostApi {
    * that many times faster than wall time. Timelapse recordings are
    * video-only — [audioEnabled] is ignored (sped-up audio is noise).
    * Null records in real time.
+   * [background] keeps the recording running while the app is
+   * backgrounded via an Android foreground service; null (default)
+   * stops with the app. iOS ignores it — see
+   * [ApiBackgroundRecordingConfig].
    */
-  fun startRecording(outputDirectory: String?, videoBitrate: Long?, maxDurationMs: Long?, audioEnabled: Boolean?, videoCodec: String?, engine: String?, timelapseSpeed: Double?, composite: ApiCompositeConfig?, callback: (Result<Unit>) -> Unit)
+  fun startRecording(outputDirectory: String?, videoBitrate: Long?, maxDurationMs: Long?, audioEnabled: Boolean?, videoCodec: String?, engine: String?, timelapseSpeed: Double?, composite: ApiCompositeConfig?, background: ApiBackgroundRecordingConfig?, callback: (Result<Unit>) -> Unit)
   fun pauseRecording(callback: (Result<Unit>) -> Unit)
   fun resumeRecording(callback: (Result<Unit>) -> Unit)
   fun stopRecording(callback: (Result<Unit>) -> Unit)
@@ -1426,7 +1486,8 @@ interface DuetMediaHostApi {
             val engineArg = args[5] as String?
             val timelapseSpeedArg = args[6] as Double?
             val compositeArg = args[7] as ApiCompositeConfig?
-            api.startRecording(outputDirectoryArg, videoBitrateArg, maxDurationMsArg, audioEnabledArg, videoCodecArg, engineArg, timelapseSpeedArg, compositeArg) { result: Result<Unit> ->
+            val backgroundArg = args[8] as ApiBackgroundRecordingConfig?
+            api.startRecording(outputDirectoryArg, videoBitrateArg, maxDurationMsArg, audioEnabledArg, videoCodecArg, engineArg, timelapseSpeedArg, compositeArg, backgroundArg) { result: Result<Unit> ->
               val error = result.exceptionOrNull()
               if (error != null) {
                 reply.reply(wrapError(error))

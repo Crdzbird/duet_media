@@ -77,6 +77,12 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
   bool _recMediaCodecEngine = false;
   bool _recTimelapse8x = false;
   bool _recComposite = false;
+  // Keeps recording through a backgrounding (Android foreground service;
+  // ignored by iOS, which finalizes the clip instead).
+  bool _recBackground = false;
+  // True while a backgrounding left the session running on purpose, so
+  // resume does not restart a preview that was never stopped.
+  bool _previewKeptAlive = false;
 
   // AE/AF lock badge state, driven by DuetCameraPreview.onLockChanged.
   bool _aeAfLocked = false;
@@ -167,6 +173,15 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
       case AppLifecycleState.paused:
       case AppLifecycleState.hidden:
       case AppLifecycleState.detached:
+        // Stopping the preview would end the recording with it. When the
+        // recording was started with a keep-alive, the foreground service
+        // is holding camera access precisely so this does not happen —
+        // so leave the session running.
+        if (_controller.value.isRecording && _recBackground) {
+          _previewKeptAlive = true;
+          return;
+        }
+        _previewKeptAlive = false;
         unawaited(_controller.stopPreview());
         // Any active stream dies with the preview — drop the thumbnails so a
         // stale frame doesn't linger after resume.
@@ -175,6 +190,12 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
           _frameCount = 0;
         });
       case AppLifecycleState.resumed:
+        // Only re-arm what we actually tore down: the session kept
+        // running behind the foreground service.
+        if (_previewKeptAlive) {
+          _previewKeptAlive = false;
+          return;
+        }
         unawaited(_controller.startPreview());
     }
   }
@@ -357,6 +378,12 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
         timelapseSpeed: _recTimelapse8x ? 8 : null,
         composite: _recComposite && _isDualMode
             ? const DuetCompositeConfig()
+            : null,
+        background: _recBackground
+            ? const DuetBackgroundRecording(
+                notificationTitle: 'DuetMedia is recording',
+                notificationText: 'Tap to return to the app',
+              )
             : null,
       );
       _setStatus('Recording...');
@@ -1086,8 +1113,8 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
     );
   }
 
-  /// Options applied to the NEXT recording: codec, engine, timelapse and
-  /// (dual mode) composite layout.
+  /// Options applied to the NEXT recording: codec, engine, timelapse,
+  /// background keep-alive, and (dual mode) composite layout.
   Widget _buildRecordOptions() {
     return PopupMenuButton<String>(
       tooltip: 'Recording options',
@@ -1102,6 +1129,8 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
             _recTimelapse8x = !_recTimelapse8x;
           case 'composite':
             _recComposite = !_recComposite;
+          case 'background':
+            _recBackground = !_recBackground;
         }
       }),
       itemBuilder: (_) => [
@@ -1126,6 +1155,11 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
             checked: _recComposite,
             child: const Text('Composite PiP'),
           ),
+        CheckedPopupMenuItem(
+          value: 'background',
+          checked: _recBackground,
+          child: const Text('Keep recording in background'),
+        ),
       ],
     );
   }

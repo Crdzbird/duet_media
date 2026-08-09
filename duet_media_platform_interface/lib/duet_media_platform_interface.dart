@@ -91,6 +91,7 @@ abstract class DuetMediaPlatform extends PlatformInterface {
     DuetRecordingEngine engine = DuetRecordingEngine.mediaRecorder,
     double? timelapseSpeed,
     DuetCompositeConfig? composite,
+    DuetBackgroundRecording? background,
   });
 
   /// Pauses the current recording.
