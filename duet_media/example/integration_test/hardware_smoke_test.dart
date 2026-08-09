@@ -45,9 +45,22 @@ void main() {
       mode: SingleCameraMode(cameraId: back.id),
     );
     expect(ids.primary, greaterThanOrEqualTo(0));
+    // Subscribe BEFORE starting: the state can land before the await.
+    // Waiting for the real 'previewing' state instead of a blind delay
+    // is what keeps this honest — a denied camera permission or a slow
+    // open surfaces here, with a clear reason, rather than as a
+    // confusing "Camera not ready" at the first capture.
+    final previewing = media.stateStream.firstWhere((s) => s is DuetPreviewing);
     await media.startPreview();
-    // Let the pipeline settle: first frames, 3A convergence.
-    await Future<void>.delayed(const Duration(seconds: 2));
+    await previewing.timeout(
+      const Duration(seconds: 15),
+      onTimeout: () => throw StateError(
+        'camera never reached previewing — check that CAMERA permission is '
+        'granted (tools/hardware_smoke.sh grants it while the test runs)',
+      ),
+    );
+    // Brief settle for 3A convergence before the first capture.
+    await Future<void>.delayed(const Duration(seconds: 1));
 
     // --- photo ---
     final photoPath = await media.takePicture();

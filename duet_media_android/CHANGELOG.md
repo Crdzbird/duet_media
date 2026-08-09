@@ -1,6 +1,6 @@
-# 0.1.0
+# 0.2.0
 
-Initial release.
+First published release; consolidates all pre-release work.
 
 - Camera2-based single and concurrent dual-camera (front + back) capture
   (concurrent streams require API 30+ with device support).

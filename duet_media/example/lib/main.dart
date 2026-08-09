@@ -2,8 +2,10 @@ import 'dart:async';
 import 'dart:io';
 
 import 'package:duet_media/duet_media.dart';
+import 'package:duet_media_example/benchmark.dart';
+import 'package:duet_media_example/detection_model.dart';
+import 'package:duet_media_example/widgets.dart';
 import 'package:flutter/material.dart';
-import 'package:path_provider/path_provider.dart';
 import 'package:permission_handler/permission_handler.dart';
 
 void main() => runApp(const MyApp());
@@ -50,7 +52,7 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
   StreamSubscription<DuetCaptureEvent>? _eventSubscription;
   StreamSubscription<DuetAnalysisResult>? _analysisSubscription;
   StreamSubscription<DuetStreamFrame>? _frameSubscription;
-  String? _modelPath;
+  late final _model = DetectionModel(onStatus: _setStatus);
   // Latest streamed frame per source camera — detection-triggered streaming
   // follows the camera that detected, so both can stream at once.
   final Map<String, DuetStreamFrame> _lastFrames = {};
@@ -88,15 +90,13 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
   List<DuetCameraPerfStats> _perfStats = const [];
   Timer? _perfTimer;
 
-  /// Scripted benchmark (roadmap P0.3): runs fixed scenarios and dumps a
-  /// machine-readable report to the log (`DUET_BENCH|` lines). Each
-  /// startFrameAnalysis creates fresh analyzers, so counters are
-  /// per-scenario. Run from the idle state; leaves the session disposed.
+  /// Runs the scripted benchmark (see benchmark.dart). Preconditions are
+  /// checked here because they are UI state; the scenarios themselves
+  /// drive the raw facade.
   Future<void> _runBenchmark() async {
     final caps = _capabilities;
-    // The benchmark drives the raw facade directly (fixed scenarios, its
-    // own init/dispose), so the controller must be fully idle — a
-    // controller-initialized session would be torn down under it.
+    // The benchmark owns its own init/dispose, so a controller-initialized
+    // session would be torn down under it.
     if (_controller.value.isInitialized ||
         caps == null ||
         caps.cameras.isEmpty) {
@@ -104,244 +104,12 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
       return;
     }
     if (!await _requestPermissions()) return;
-    _setStatus('Benchmark running…');
-    final b = StringBuffer();
-    final back = caps.cameras.firstWhere(
-      (c) => c.lensDirection == DuetLensDirection.back,
-      orElse: () => caps.cameras.first,
+    await runBenchmark(
+      media: _media,
+      capabilities: caps,
+      modelFile: _model.path,
+      onStatus: _setStatus,
     );
-    final front = caps.cameras
-        .where((c) => c.lensDirection == DuetLensDirection.front)
-        .firstOrNull;
-    String? model;
-    try {
-      model = await _modelFile();
-    } on Exception catch (e) {
-      b.writeln('model_unavailable: $e');
-    }
-
-    Future<void> sample(String name) async {
-      await Future<void>.delayed(const Duration(seconds: 10));
-      for (final s in await _media.getPerfStats()) {
-        b.writeln(
-          '$name cam=${s.cameraId} '
-          'fps=${s.analyzedFps.toStringAsFixed(1)} '
-          'drop=${(s.droppedRatio * 100).toStringAsFixed(1)}% '
-          'copy=${s.stagingCopyUs.toStringAsFixed(0)}us '
-          'analyze=${s.nativeAnalysisUs.toStringAsFixed(0)}us '
-          'n=${s.analyzedFrames} dg=${s.activeDelegate ?? '-'} '
-          'skip=${s.effectiveSkipFrames ?? '-'}',
-        );
-      }
-    }
-
-    Future<int> timed(Future<void> Function() op) async {
-      final t0 = DateTime.now();
-      await op();
-      return DateTime.now().difference(t0).inMilliseconds;
-    }
-
-    try {
-      final initMs = await timed(
-        () async => _media.initialize(
-          mode: SingleCameraMode(cameraId: back.id),
-        ),
-      );
-      b
-        ..writeln('init_single_ms=$initMs')
-        ..writeln('start_preview_ms=${await timed(_media.startPreview)}');
-      await _media.startFrameAnalysis(
-        const DuetFrameAnalysisConfig(
-          skipFrames: 1,
-          enableHumanDetection: true,
-        ),
-      );
-      await sample('motion_human_skip1');
-      await _media.stopFrameAnalysis();
-      if (model != null) {
-        final m = model;
-        await _media.startFrameAnalysis(
-          DuetFrameAnalysisConfig(modelPath: m, skipFrames: 1),
-        );
-        await sample('model_skip1');
-        await _media.stopFrameAnalysis();
-        // Delegate A/B (P2.2): the auto ladder above vs each pinned rung,
-        // same scene, so `dg=` + `analyze=` decide the ladder order.
-        for (final delegate in ['nnapi', 'xnnpack', 'cpu']) {
-          await _media.startFrameAnalysis(
-            DuetFrameAnalysisConfig(
-              modelPath: m,
-              skipFrames: 1,
-              preferredDelegate: delegate,
-            ),
-          );
-          await sample('model_skip1_$delegate');
-          await _media.stopFrameAnalysis();
-        }
-        // Adaptive cadence (P2.4): floor 1, target 30% busy — watch `skip=`
-        // settle above 1 while fps drops accordingly.
-        await _media.startFrameAnalysis(
-          DuetFrameAnalysisConfig(
-            modelPath: m,
-            skipFrames: 1,
-            analysisLoadTarget: 0.3,
-          ),
-        );
-        await sample('model_adaptive_t30');
-        await _media.stopFrameAnalysis();
-        await _media.startFrameAnalysis(
-          DuetFrameAnalysisConfig(modelPath: m, skipFrames: 1),
-        );
-        await _media.startStreaming();
-        await sample('model_stream_skip1');
-        await _media.stopStreaming();
-        await _media.stopFrameAnalysis();
-        await _media.startFrameAnalysis(
-          DuetFrameAnalysisConfig(modelPath: m, skipFrames: 1),
-        );
-        await _media.startRecording();
-        await sample('model_record_skip1');
-        await _media.stopRecording();
-        await _media.stopFrameAnalysis();
-      }
-      // Recording-engine A/B (P3.4 spike): a 5 s clip per engine at the
-      // same bitrate — comparable size, stop latency (stop call ->
-      // videoFileReady) and thumbnail presence per engine.
-      for (final engine in DuetRecordingEngine.values) {
-        final ready = Completer<VideoFileReady>();
-        final sub = _media.captureEventStream.listen((e) {
-          if (e is VideoFileReady && !ready.isCompleted) ready.complete(e);
-        });
-        try {
-          await _media.startRecording(
-            videoBitrate: 4000000,
-            audioEnabled: false,
-            engine: engine,
-          );
-          await Future<void>.delayed(const Duration(seconds: 5));
-          final stopT0 = DateTime.now();
-          await _media.stopRecording();
-          final event = await ready.future.timeout(const Duration(seconds: 10));
-          final stopMs = DateTime.now().difference(stopT0).inMilliseconds;
-          final bytes = File(event.filePath).lengthSync();
-          b.writeln(
-            'rec_engine=${engine.name} bytes=$bytes '
-            'stopLatencyMs=$stopMs thumb=${event.thumbnailPath != null}',
-          );
-        } on Exception catch (e) {
-          b.writeln('rec_engine=${engine.name} ERROR: $e');
-        } finally {
-          await sub.cancel();
-        }
-      }
-      // Timelapse (F3.2): 8 s of wall time at 8x per engine — a valid
-      // clip should finalize at ~1 s (durationMs appears in logcat via
-      // the thumbnail step's diagnostic).
-      for (final engine in DuetRecordingEngine.values) {
-        final ready = Completer<VideoFileReady>();
-        final sub = _media.captureEventStream.listen((e) {
-          if (e is VideoFileReady && !ready.isCompleted) ready.complete(e);
-        });
-        try {
-          await _media.startRecording(
-            videoBitrate: 4000000,
-            engine: engine,
-            timelapseSpeed: 8,
-          );
-          await Future<void>.delayed(const Duration(seconds: 8));
-          await _media.stopRecording();
-          final event = await ready.future.timeout(const Duration(seconds: 10));
-          final bytes = File(event.filePath).lengthSync();
-          b.writeln(
-            'rec_timelapse8x_${engine.name} bytes=$bytes '
-            'thumb=${event.thumbnailPath != null}',
-          );
-        } on Exception catch (e) {
-          b.writeln('rec_timelapse8x_${engine.name} ERROR: $e');
-        } finally {
-          await sub.cancel();
-        }
-      }
-      if (front != null) {
-        b
-          ..writeln(
-            'switch_to_front_ms='
-            '${await timed(() => _media.switchCamera(front.id))}',
-          )
-          ..writeln(
-            'switch_to_back_ms='
-            '${await timed(() => _media.switchCamera(back.id))}',
-          );
-      }
-      await _media.stopPreview();
-      await _media.dispose();
-      if (caps.supportsDualCamera && front != null && model != null) {
-        final m = model;
-        b.writeln(
-          'init_dual_ms=${await timed(() async => _media.initialize(
-            mode: DualCameraMode(
-              frontCameraId: front.id,
-              backCameraId: back.id,
-            ),
-            primaryResolution: const DuetResolutionConfig(
-              preset: DuetResolutionPreset.hd720,
-            ),
-            secondaryResolution: const DuetResolutionConfig(
-              preset: DuetResolutionPreset.hd720,
-            ),
-          ))}',
-        );
-        await _media.startPreview();
-        await _media.startFrameAnalysis(
-          DuetFrameAnalysisConfig(
-            modelPath: m,
-            skipFrames: 1,
-            camera: DuetDetectionCamera.both,
-          ),
-        );
-        await sample('dual_model_both_skip1');
-        await _media.stopFrameAnalysis();
-        // Composited dual recording (F3.1): 6 s PiP clip — ONE file, one
-        // videoFileReady; the thumbnail preview shows the layout.
-        {
-          final ready = Completer<VideoFileReady>();
-          final sub = _media.captureEventStream.listen((e) {
-            if (e is VideoFileReady && !ready.isCompleted) ready.complete(e);
-          });
-          try {
-            await _media.startRecording(
-              videoBitrate: 6000000,
-              audioEnabled: false,
-              composite: const DuetCompositeConfig(),
-            );
-            await Future<void>.delayed(const Duration(seconds: 6));
-            await _media.stopRecording();
-            final event = await ready.future.timeout(
-              const Duration(seconds: 10),
-            );
-            final bytes = File(event.filePath).lengthSync();
-            b.writeln(
-              'rec_composite_pip bytes=$bytes '
-              'thumb=${event.thumbnailPath != null}',
-            );
-          } on Exception catch (e) {
-            b.writeln('rec_composite_pip ERROR: $e');
-          } finally {
-            await sub.cancel();
-          }
-        }
-        await _media.stopPreview();
-        await _media.dispose();
-      }
-    } on Exception catch (e) {
-      b.writeln('ERROR: $e');
-    }
-    debugPrint('==DUET_BENCH_START==');
-    for (final line in b.toString().split('\n')) {
-      debugPrint('DUET_BENCH| $line');
-    }
-    debugPrint('==DUET_BENCH_END==');
-    _setStatus('Benchmark done — report in logcat');
   }
 
   void _togglePerfOverlay() {
@@ -642,75 +410,6 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
     }
   }
 
-  /// EfficientDet-Lite0 object-detection model (int8, with metadata).
-  ///
-  /// Model by The TensorFlow Authors, licensed under Apache-2.0 —
-  /// originally published as
-  /// `tfhub.dev/tensorflow/lite-model/efficientdet/lite0/detection/metadata/1`
-  /// and mirrored by TensorFlow at download.tensorflow.org.
-  static const _modelUrl =
-      'https://storage.googleapis.com/download.tensorflow.org/models/tflite/'
-      'task_library/object_detection/android/'
-      'lite-model_efficientdet_lite0_detection_metadata_1.tflite';
-
-  /// Downloads the TFLite model on first use (≈4.4 MB) and returns its
-  /// path — native loads the model from a file, not an asset.
-  Future<String> _modelFile() async {
-    final cached = _modelPath;
-    if (cached != null) return cached;
-    final dir = await getApplicationSupportDirectory();
-    final file = File('${dir.path}/efficientdet_lite0.tflite');
-    if (!file.existsSync()) {
-      await _downloadModel(file);
-    }
-    _modelPath = file.path;
-    return file.path;
-  }
-
-  /// Streams [_modelUrl] to `<file>.part`, reporting progress in the status
-  /// line, then atomically renames it so a failed download never leaves a
-  /// half-written model behind.
-  Future<void> _downloadModel(File file) async {
-    _setStatus('Downloading detection model…');
-    final client = HttpClient();
-    try {
-      final request = await client.getUrl(Uri.parse(_modelUrl));
-      final response = await request.close();
-      if (response.statusCode != HttpStatus.ok) {
-        await response.drain<void>();
-        throw HttpException(
-          'Model download failed: HTTP ${response.statusCode}',
-          uri: Uri.parse(_modelUrl),
-        );
-      }
-      final total = response.contentLength;
-      final partFile = File('${file.path}.part');
-      final sink = partFile.openWrite();
-      var received = 0;
-      var lastPercent = -1;
-      try {
-        await for (final chunk in response) {
-          sink.add(chunk);
-          received += chunk.length;
-          if (total > 0) {
-            final percent = (received * 100) ~/ total;
-            if (percent != lastPercent) {
-              lastPercent = percent;
-              _setStatus('Downloading detection model… $percent%');
-            }
-          }
-        }
-        await sink.flush();
-      } finally {
-        await sink.close();
-      }
-      await partFile.rename(file.path);
-      _setStatus('Detection model ready');
-    } finally {
-      client.close();
-    }
-  }
-
   void _ensureFrameListener() {
     _frameSubscription ??= _media.streamFrameStream.listen((frame) {
       if (!mounted) return;
@@ -759,7 +458,7 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
         });
         return;
       }
-      final model = await _modelFile();
+      final model = await _model.path();
       _analysisSubscription ??= _media.analysisStream.listen((r) {
         final lens = r.lensDirection != null
             ? ' [${r.lensDirection!.name}]'
@@ -927,7 +626,7 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
                 .toList(),
           ),
           if (_capabilities?.supportsDualCamera ?? false)
-            _DualModeToggle(
+            DualModeToggle(
               isDualMode: _isDualMode,
               enabled: !value.isPreviewing,
               onChanged: (v) => setState(() => _isDualMode = v),
@@ -1033,7 +732,7 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
                         for (final frame in _lastFrames.values)
                           Padding(
                             padding: const EdgeInsets.only(top: 8),
-                            child: _StreamThumbnail(
+                            child: StreamThumbnail(
                               frame: frame,
                               frameCount: _frameCount,
                               rotationDegrees: _uprightRotation(
@@ -1084,7 +783,7 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
                 ],
               ),
             ),
-          _StatusBar(message: _statusMessage),
+          StatusBar(message: _statusMessage),
           _buildControls(value),
         ],
       ),
@@ -1226,7 +925,7 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
                 mainAxisAlignment: MainAxisAlignment.spaceEvenly,
                 children: [
                   if (!value.isRecording) ...[
-                    _ControlButton(
+                    ControlButton(
                       icon: Icons.fiber_manual_record,
                       color: Colors.red,
                       label: 'Record',
@@ -1235,26 +934,26 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
                     _buildRecordOptions(),
                   ],
                   if (value.isRecording) ...[
-                    _ControlButton(
+                    ControlButton(
                       icon: value.isPaused ? Icons.play_arrow : Icons.pause,
                       label: value.isPaused ? 'Resume' : 'Pause',
                       onPressed: _pauseResumeRecording,
                     ),
-                    _ControlButton(
+                    ControlButton(
                       icon: Icons.stop,
                       color: Colors.red,
                       label: 'Stop',
                       onPressed: _stopRecording,
                     ),
                   ],
-                  _ControlButton(
+                  ControlButton(
                     icon: Icons.camera_alt,
                     label: 'Photo',
                     onPressed: _takePicture,
                   ),
                   // One-shot flash for the NEXT photo (F1.4); torch-less
                   // cameras simply ignore it natively.
-                  _ControlButton(
+                  ControlButton(
                     icon: switch (_flashMode) {
                       DuetFlashMode.off => Icons.flash_off,
                       DuetFlashMode.auto => Icons.flash_auto,
@@ -1267,7 +966,7 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
                               DuetFlashMode.values.length];
                     }),
                   ),
-                  _ControlButton(
+                  ControlButton(
                     icon: value.zoom > 1.5 ? Icons.zoom_out : Icons.zoom_in,
                     label: 'Ramp',
                     onPressed: _demoSmoothZoom,
@@ -1276,12 +975,12 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
                       !value.isRecording &&
                       _frontCameraId != null &&
                       _backCameraId != null)
-                    _ControlButton(
+                    ControlButton(
                       icon: Icons.cameraswitch,
                       label: 'Flip',
                       onPressed: _switchCamera,
                     ),
-                  _ControlButton(
+                  ControlButton(
                     icon: Icons.close,
                     label: 'End',
                     onPressed: _stopPreview,
@@ -1427,154 +1126,6 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
             checked: _recComposite,
             child: const Text('Composite PiP'),
           ),
-      ],
-    );
-  }
-}
-
-// ---------------------------------------------------------------------------
-// Presentation widgets
-// ---------------------------------------------------------------------------
-
-/// Live view of the detection-triggered JPEG stream: most recent frame
-/// plus a running count, proving frames are crossing the channel.
-class _StreamThumbnail extends StatelessWidget {
-  const _StreamThumbnail({
-    required this.frame,
-    required this.frameCount,
-    required this.rotationDegrees,
-    this.caption,
-  });
-
-  final DuetStreamFrame frame;
-  final int frameCount;
-
-  /// Display-rotation-compensated rotation for upright rendering.
-  final int rotationDegrees;
-
-  /// Identifies the source camera when several streams run at once.
-  final String? caption;
-
-  @override
-  Widget build(BuildContext context) {
-    // Fully bounded: a Positioned child gets unbounded constraints, so the
-    // thumbnail sizes itself explicitly rather than relying on the image.
-    return Container(
-      width: 120,
-      height: 140,
-      decoration: BoxDecoration(
-        border: Border.all(color: Colors.greenAccent),
-        borderRadius: BorderRadius.circular(4),
-        color: Colors.black87,
-      ),
-      child: ClipRRect(
-        borderRadius: BorderRadius.circular(4),
-        child: Column(
-          children: [
-            Expanded(
-              child: RotatedBox(
-                quarterTurns: rotationDegrees ~/ 90,
-                child: Image.memory(
-                  frame.jpegBytes,
-                  fit: BoxFit.contain,
-                  gaplessPlayback: true,
-                ),
-              ),
-            ),
-            Container(
-              color: Colors.black54,
-              padding: const EdgeInsets.symmetric(vertical: 2),
-              alignment: Alignment.center,
-              child: Text(
-                caption != null
-                    ? 'LIVE $frameCount · $caption'
-                    : 'LIVE $frameCount',
-                style: const TextStyle(fontSize: 10, color: Colors.greenAccent),
-              ),
-            ),
-          ],
-        ),
-      ),
-    );
-  }
-}
-
-class _StatusBar extends StatelessWidget {
-  const _StatusBar({required this.message});
-
-  final String message;
-
-  @override
-  Widget build(BuildContext context) {
-    return Container(
-      width: double.infinity,
-      padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 8),
-      color: Colors.black26,
-      child: Text(
-        message,
-        style: Theme.of(context).textTheme.bodySmall,
-        maxLines: 2,
-        overflow: TextOverflow.ellipsis,
-      ),
-    );
-  }
-}
-
-class _DualModeToggle extends StatelessWidget {
-  const _DualModeToggle({
-    required this.isDualMode,
-    required this.enabled,
-    required this.onChanged,
-  });
-
-  final bool isDualMode;
-  final bool enabled;
-  final ValueChanged<bool> onChanged;
-
-  @override
-  Widget build(BuildContext context) {
-    return Row(
-      mainAxisSize: MainAxisSize.min,
-      children: [
-        Text(
-          'Dual',
-          style: TextStyle(
-            color: enabled ? null : Colors.white38,
-          ),
-        ),
-        Switch(
-          value: isDualMode,
-          onChanged: enabled ? onChanged : null,
-        ),
-      ],
-    );
-  }
-}
-
-class _ControlButton extends StatelessWidget {
-  const _ControlButton({
-    required this.icon,
-    required this.label,
-    required this.onPressed,
-    this.color,
-  });
-
-  final IconData icon;
-  final String label;
-  final VoidCallback onPressed;
-  final Color? color;
-
-  @override
-  Widget build(BuildContext context) {
-    return Column(
-      mainAxisSize: MainAxisSize.min,
-      children: [
-        IconButton(
-          onPressed: onPressed,
-          icon: Icon(icon, color: color),
-          iconSize: 32,
-        ),
-        Text(label, style: const TextStyle(fontSize: 11)),
       ],
     );
   }

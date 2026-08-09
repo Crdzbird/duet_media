@@ -1,8 +1,18 @@
 # duet_media_example
 
-Demonstrates how to use the duet_media plugin: single/dual-camera preview,
-recording, photos, on-device detection with auto-actions, and JPEG frame
-streaming.
+Demonstrates the duet_media plugin: single/dual-camera preview, recording
+(HEVC, timelapse, composited picture-in-picture), photos, camera controls,
+on-device detection with auto-actions, and JPEG frame streaming.
+
+## Layout
+
+| File | Contents |
+|---|---|
+| `lib/main.dart` | The demo page — camera lifecycle, controls, and UI |
+| `lib/benchmark.dart` | Scripted benchmark behind the flask button |
+| `lib/detection_model.dart` | Downloads and caches the TFLite model |
+| `lib/widgets.dart` | Presentation widgets (status bar, stream thumbnail, …) |
+| `integration_test/hardware_smoke_test.dart` | Lifecycle smoke test for real hardware |
 
 ## Detection model
 
@@ -16,3 +26,29 @@ app-support directory and reuses it from there on:
 
 The download requires network access on first detection toggle; progress is
 shown in the status line.
+
+## Benchmark
+
+The flask button in the app bar runs a fixed set of scenarios and prints a
+machine-readable report to the log — the source of the numbers in
+`baselines/`. Run it from the idle state (before initializing), on a
+profile build:
+
+```bash
+flutter build apk --profile
+```
+
+Then filter the log for the report:
+
+```bash
+adb logcat -s flutter | grep DUET_BENCH
+```
+
+## Hardware smoke test
+
+Drives the real plugin through init → preview → photo → record → gallery
+save → switch → dispose on an attached device, asserting no capture errors:
+
+```bash
+./tools/hardware_smoke.sh
+```
