@@ -383,6 +383,32 @@ void main() {
       expect(api.analysisLoadTarget, 0.2);
     });
 
+    test('duty cycle reaches the platform in milliseconds', () async {
+      await platform.startFrameAnalysis(
+        const DuetFrameAnalysisConfig(
+          analysisDutyCycle: DuetAnalysisDutyCycle(
+            on: Duration(seconds: 2),
+            off: Duration(seconds: 8),
+          ),
+        ),
+      );
+      expect(hostApi.frameAnalysisConfig!.analysisDutyOnMs, 2000);
+      expect(hostApi.frameAnalysisConfig!.analysisDutyOffMs, 8000);
+    });
+
+    test('duty ratio describes the fraction of time spent analysing', () {
+      const cycle = DuetAnalysisDutyCycle(
+        on: Duration(seconds: 2),
+        off: Duration(seconds: 8),
+      );
+      expect(cycle.ratio, 0.2);
+      const continuous = DuetAnalysisDutyCycle(
+        on: Duration(seconds: 1),
+        off: Duration.zero,
+      );
+      expect(continuous.ratio, 1.0);
+    });
+
     test('an unknown-only allowlist maps to [-1], not "accept all"', () async {
       await platform.startFrameAnalysis(
         const DuetFrameAnalysisConfig(

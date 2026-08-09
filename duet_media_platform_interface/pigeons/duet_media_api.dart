@@ -400,6 +400,8 @@ class ApiFrameAnalysisConfig {
     this.modelOnMotionOnly,
     this.modelKeepAliveMs,
     this.powerProfile,
+    this.analysisDutyOnMs,
+    this.analysisDutyOffMs,
   });
 
   /// Process every Nth frame (default 3 = ~10fps at 30fps capture).
@@ -475,6 +477,14 @@ class ApiFrameAnalysisConfig {
   /// historical default of 16. The model's own post-process cap (often
   /// 25) still applies underneath.
   final int? maxDetections;
+
+  /// Duty-cycled analysis (roadmap P5.4): analyse for this many ms,
+  /// then idle for [analysisDutyOffMs] before analysing again. Null (or
+  /// a non-positive off period) analyses continuously.
+  final int? analysisDutyOnMs;
+
+  /// Idle span of the duty cycle; see [analysisDutyOnMs].
+  final int? analysisDutyOffMs;
 
   /// Power profile name ('eco', 'balanced' or 'performance'). Only
   /// 'eco' changes platform behavior today: it biases the thermal

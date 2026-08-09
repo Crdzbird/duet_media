@@ -1,3 +1,4 @@
+export 'duet_analysis_duty_cycle.dart';
 export 'duet_analysis_result.dart';
 export 'duet_background_recording.dart';
 export 'duet_camera_description.dart';

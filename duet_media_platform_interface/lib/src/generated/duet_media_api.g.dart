@@ -693,6 +693,8 @@ class ApiFrameAnalysisConfig {
     this.analysisLoadTarget,
     this.lowLightThreshold,
     this.maxDetections,
+    this.analysisDutyOnMs,
+    this.analysisDutyOffMs,
     this.powerProfile,
     this.modelOnMotionOnly,
     this.modelKeepAliveMs,
@@ -773,6 +775,14 @@ class ApiFrameAnalysisConfig {
   /// 25) still applies underneath.
   int? maxDetections;
 
+  /// Duty-cycled analysis (roadmap P5.4): analyse for this many ms,
+  /// then idle for [analysisDutyOffMs] before analysing again. Null (or
+  /// a non-positive off period) analyses continuously.
+  int? analysisDutyOnMs;
+
+  /// Idle span of the duty cycle; see [analysisDutyOnMs].
+  int? analysisDutyOffMs;
+
   /// Power profile name ('eco', 'balanced' or 'performance'). Only
   /// 'eco' changes platform behavior today: it biases the thermal
   /// ladder one rung earlier, so analysis cadence and stream fps are
@@ -825,6 +835,8 @@ class ApiFrameAnalysisConfig {
       analysisLoadTarget,
       lowLightThreshold,
       maxDetections,
+      analysisDutyOnMs,
+      analysisDutyOffMs,
       powerProfile,
       modelOnMotionOnly,
       modelKeepAliveMs,
@@ -852,10 +864,12 @@ class ApiFrameAnalysisConfig {
       analysisLoadTarget: result[14] as double?,
       lowLightThreshold: result[15] as double?,
       maxDetections: result[16] as int?,
-      powerProfile: result[17] as String?,
-      modelOnMotionOnly: result[18] as bool?,
-      modelKeepAliveMs: result[19] as int?,
-      analysisThreads: result[20] as int?,
+      analysisDutyOnMs: result[17] as int?,
+      analysisDutyOffMs: result[18] as int?,
+      powerProfile: result[19] as String?,
+      modelOnMotionOnly: result[20] as bool?,
+      modelKeepAliveMs: result[21] as int?,
+      analysisThreads: result[22] as int?,
     );
   }
 }

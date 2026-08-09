@@ -444,21 +444,40 @@ await media.startFrameAnalysis(
 );
 ```
 
-**3. Analyze fewer frames.** `analysisLoadTarget` (0.05–0.9) auto-tunes
+**3. Analyze in bursts.** When a periodic check is genuinely enough,
+`analysisDutyCycle` trades whole spans of blindness for idle time, and
+power scales with the ratio:
+
+```dart
+DuetFrameAnalysisConfig(
+  modelPath: model,
+  analysisDutyCycle: const DuetAnalysisDutyCycle(
+    on: Duration(seconds: 2),
+    off: Duration(seconds: 8),   // ~1/5 the analysis work
+  ),
+)
+```
+
+The camera keeps streaming, so a burst starts immediately when the
+window opens — but understand what you are buying: events inside the
+idle span are missed outright, unlike a cadence target which thins
+coverage evenly.
+
+**4. Analyze fewer frames.** `analysisLoadTarget` (0.05–0.9) auto-tunes
 the skip so analysis stays within that fraction of the frame budget —
 better than a fixed `skipFrames`, because it holds the budget as
 conditions change. A target of 0.3 with `skipFrames: 1` as the floor
 suits most monitoring apps.
 
-**4. Analyze one camera.** In dual mode `camera:
+**5. Analyze one camera.** In dual mode `camera:
 DuetDetectionCamera.both` doubles the most expensive work in the
 pipeline. Prefer a single lens unless you genuinely need both.
 
-**5. Don't capture faster than you need.** 60 fps doubles ISP and
+**6. Don't capture faster than you need.** 60 fps doubles ISP and
 encoder work versus 30. Leave `fps` at 30 unless the output calls for
 more, and prefer 720p analysis-heavy sessions over 1080p.
 
-**6. Stop what you are not using.** `stopFrameAnalysis()` and
+**7. Stop what you are not using.** `stopFrameAnalysis()` and
 `stopStreaming()` when the UI is not showing results; JPEG frame
 streaming encodes every delivered frame.
 
