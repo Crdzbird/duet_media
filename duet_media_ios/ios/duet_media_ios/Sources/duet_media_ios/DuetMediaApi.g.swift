@@ -719,6 +719,12 @@ struct ApiFrameAnalysisConfig {
   /// historical default of 16. The model's own post-process cap (often
   /// 25) still applies underneath.
   var maxDetections: Int64? = nil
+  /// Duty-cycled analysis (roadmap P5.4): analyse for this many ms,
+  /// then idle for [analysisDutyOffMs] before analysing again. Null (or
+  /// a non-positive off period) analyses continuously.
+  var analysisDutyOnMs: Int64? = nil
+  /// Idle span of the duty cycle; see [analysisDutyOnMs].
+  var analysisDutyOffMs: Int64? = nil
   /// Power profile name ('eco', 'balanced' or 'performance'). Only
   /// 'eco' changes platform behavior today: it biases the thermal
   /// ladder one rung earlier, so analysis cadence and stream fps are
@@ -769,10 +775,12 @@ struct ApiFrameAnalysisConfig {
     let analysisLoadTarget: Double? = nilOrValue(pigeonVar_list[14])
     let lowLightThreshold: Double? = nilOrValue(pigeonVar_list[15])
     let maxDetections: Int64? = nilOrValue(pigeonVar_list[16])
-    let powerProfile: String? = nilOrValue(pigeonVar_list[17])
-    let modelOnMotionOnly: Bool? = nilOrValue(pigeonVar_list[18])
-    let modelKeepAliveMs: Int64? = nilOrValue(pigeonVar_list[19])
-    let analysisThreads: Int64? = nilOrValue(pigeonVar_list[20])
+    let analysisDutyOnMs: Int64? = nilOrValue(pigeonVar_list[17])
+    let analysisDutyOffMs: Int64? = nilOrValue(pigeonVar_list[18])
+    let powerProfile: String? = nilOrValue(pigeonVar_list[19])
+    let modelOnMotionOnly: Bool? = nilOrValue(pigeonVar_list[20])
+    let modelKeepAliveMs: Int64? = nilOrValue(pigeonVar_list[21])
+    let analysisThreads: Int64? = nilOrValue(pigeonVar_list[22])
 
     return ApiFrameAnalysisConfig(
       skipFrames: skipFrames,
@@ -792,6 +800,8 @@ struct ApiFrameAnalysisConfig {
       analysisLoadTarget: analysisLoadTarget,
       lowLightThreshold: lowLightThreshold,
       maxDetections: maxDetections,
+      analysisDutyOnMs: analysisDutyOnMs,
+      analysisDutyOffMs: analysisDutyOffMs,
       powerProfile: powerProfile,
       modelOnMotionOnly: modelOnMotionOnly,
       modelKeepAliveMs: modelKeepAliveMs,
@@ -817,6 +827,8 @@ struct ApiFrameAnalysisConfig {
       analysisLoadTarget,
       lowLightThreshold,
       maxDetections,
+      analysisDutyOnMs,
+      analysisDutyOffMs,
       powerProfile,
       modelOnMotionOnly,
       modelKeepAliveMs,

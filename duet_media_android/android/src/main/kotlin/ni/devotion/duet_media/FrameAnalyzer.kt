@@ -108,6 +108,12 @@ class FrameAnalyzer(
     // last detection set is replayed — the scene did not move, so it is
     // still the best estimate, and overlays/trackers stay steady rather
     // than flickering objects out and back in.
+    // Duty-cycled analysis (roadmap P5.4): analyse for dutyOnMs, rest for
+    // dutyOffMs. dutyOffMs <= 0 analyses continuously.
+    private var dutyOnMs = 0L
+    private var dutyOffMs = 0L
+    private var dutyStartMs = 0L
+
     private var modelOnMotionOnly = false
     private var modelKeepAliveMs = DEFAULT_MODEL_KEEP_ALIVE_MS
     private var lastInferenceMs = 0L
@@ -249,6 +255,11 @@ class FrameAnalyzer(
         // Fewer threads is the strongest lever against sustained heat.
         val threads = (config.analysisThreads ?: 0L).toInt()
         analysisThreads = threads
+        dutyOnMs = (config.analysisDutyOnMs ?: 0L).coerceAtLeast(0L)
+        dutyOffMs = (config.analysisDutyOffMs ?: 0L).coerceAtLeast(0L)
+        // A configure starts the cycle analysing, so the first burst is
+        // immediate rather than landing mid-rest.
+        dutyStartMs = SystemClock.elapsedRealtime()
         modelOnMotionOnly = config.modelOnMotionOnly ?: false
         modelKeepAliveMs =
             config.modelKeepAliveMs ?: DEFAULT_MODEL_KEEP_ALIVE_MS
@@ -349,6 +360,14 @@ class FrameAnalyzer(
      */
     fun shouldAnalyze(): Boolean {
         if (!isAnalyzing) return false
+        // Duty cycle (P5.4): checked before the arrival-cadence bookkeeping
+        // below and before any staging copy, so an idle span costs a
+        // modulo. The camera keeps streaming; only analysis rests.
+        if (dutyOffMs > 0) {
+            val period = dutyOnMs + dutyOffMs
+            val phase = (SystemClock.elapsedRealtime() - dutyStartMs) % period
+            if (phase >= dutyOnMs) return false
+        }
         // Arrival cadence is measured on every DELIVERED frame (before skip
         // gating) — it is the camera's rate, not the analysis rate.
         val nowNs = System.nanoTime()

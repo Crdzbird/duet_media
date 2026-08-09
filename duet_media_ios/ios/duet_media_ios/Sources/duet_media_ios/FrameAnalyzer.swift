@@ -174,6 +174,12 @@ final class FrameAnalyzer {
     // milliseconds per frame to find nothing. While inference is skipped
     // the last detection set is replayed — nothing moved, so it is still
     // the best estimate and overlays/trackers stay steady.
+    // Duty-cycled analysis (roadmap P5.4): analyse for dutyOn seconds,
+    // rest for dutyOff. dutyOff <= 0 analyses continuously.
+    private var dutyOnSeconds: Double = 0
+    private var dutyOffSeconds: Double = 0
+    private var dutyStartUptime: Double = 0
+
     private var modelOnMotionOnly = false
     private var modelKeepAliveSeconds: Double = 5.0
     private var lastInferenceUptime: Double = 0
@@ -219,6 +225,11 @@ final class FrameAnalyzer {
         // Inference thread cap (roadmap P3.6): 0 = the native auto
         // policy. Stored so a model hot-swap keeps the same cap.
         analysisThreads = Int32(config.analysisThreads ?? 0)
+        dutyOnSeconds = max(0, Double(config.analysisDutyOnMs ?? 0) / 1000.0)
+        dutyOffSeconds = max(0, Double(config.analysisDutyOffMs ?? 0) / 1000.0)
+        // A configure starts the cycle analysing, so the first burst is
+        // immediate rather than landing mid-rest.
+        dutyStartUptime = ProcessInfo.processInfo.systemUptime
         modelOnMotionOnly = config.modelOnMotionOnly ?? false
         modelKeepAliveSeconds = Double(config.modelKeepAliveMs ?? 5000) / 1000.0
         // A new configuration invalidates the replay cache: its boxes
@@ -315,6 +326,17 @@ final class FrameAnalyzer {
     /// ever held beyond the capture callback.
     func analyzeBGRAPixelBuffer(_ pixelBuffer: CVPixelBuffer) {
         guard isAnalyzing else { return }
+
+        // Duty cycle (P5.4): checked before any per-frame work, so an
+        // idle span costs a subtraction. The camera keeps streaming;
+        // only analysis rests.
+        if dutyOffSeconds > 0 {
+            let period = dutyOnSeconds + dutyOffSeconds
+            let elapsed = ProcessInfo.processInfo.systemUptime - dutyStartUptime
+            if elapsed.truncatingRemainder(dividingBy: period) >= dutyOnSeconds {
+                return
+            }
+        }
 
         // Arrival cadence is measured on every DELIVERED frame (before skip
         // gating) — it is the camera's rate, not the analysis rate.

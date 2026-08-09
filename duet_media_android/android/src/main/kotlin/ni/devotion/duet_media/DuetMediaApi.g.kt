@@ -734,6 +734,14 @@ data class ApiFrameAnalysisConfig (
    */
   val maxDetections: Long? = null,
   /**
+   * Duty-cycled analysis (roadmap P5.4): analyse for this many ms,
+   * then idle for [analysisDutyOffMs] before analysing again. Null (or
+   * a non-positive off period) analyses continuously.
+   */
+  val analysisDutyOnMs: Long? = null,
+  /** Idle span of the duty cycle; see [analysisDutyOnMs]. */
+  val analysisDutyOffMs: Long? = null,
+  /**
    * Power profile name ('eco', 'balanced' or 'performance'). Only
    * 'eco' changes platform behavior today: it biases the thermal
    * ladder one rung earlier, so analysis cadence and stream fps are
@@ -791,11 +799,13 @@ data class ApiFrameAnalysisConfig (
       val analysisLoadTarget = pigeonVar_list[14] as Double?
       val lowLightThreshold = pigeonVar_list[15] as Double?
       val maxDetections = pigeonVar_list[16] as Long?
-      val powerProfile = pigeonVar_list[17] as String?
-      val modelOnMotionOnly = pigeonVar_list[18] as Boolean?
-      val modelKeepAliveMs = pigeonVar_list[19] as Long?
-      val analysisThreads = pigeonVar_list[20] as Long?
-      return ApiFrameAnalysisConfig(skipFrames, enableHumanDetection, motionThreshold, motionDeadZone, modelPath, detectionThreshold, actions, classActions, debounceMs, stream, camera, allowedClassIds, consecutiveHits, preferredDelegate, analysisLoadTarget, lowLightThreshold, maxDetections, powerProfile, modelOnMotionOnly, modelKeepAliveMs, analysisThreads)
+      val analysisDutyOnMs = pigeonVar_list[17] as Long?
+      val analysisDutyOffMs = pigeonVar_list[18] as Long?
+      val powerProfile = pigeonVar_list[19] as String?
+      val modelOnMotionOnly = pigeonVar_list[20] as Boolean?
+      val modelKeepAliveMs = pigeonVar_list[21] as Long?
+      val analysisThreads = pigeonVar_list[22] as Long?
+      return ApiFrameAnalysisConfig(skipFrames, enableHumanDetection, motionThreshold, motionDeadZone, modelPath, detectionThreshold, actions, classActions, debounceMs, stream, camera, allowedClassIds, consecutiveHits, preferredDelegate, analysisLoadTarget, lowLightThreshold, maxDetections, analysisDutyOnMs, analysisDutyOffMs, powerProfile, modelOnMotionOnly, modelKeepAliveMs, analysisThreads)
     }
   }
   fun toList(): List<Any?> {
@@ -817,6 +827,8 @@ data class ApiFrameAnalysisConfig (
       analysisLoadTarget,
       lowLightThreshold,
       maxDetections,
+      analysisDutyOnMs,
+      analysisDutyOffMs,
       powerProfile,
       modelOnMotionOnly,
       modelKeepAliveMs,

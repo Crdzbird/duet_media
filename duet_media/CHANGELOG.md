@@ -16,6 +16,10 @@
   ladder one rung earlier, so cadence is shed while the device warms
   instead of after it is hot. Explicit arguments override whatever the
   profile would have picked.
+- **`analysisDutyCycle`**: runs analysis in bursts (e.g. 2 s in every
+  10) instead of continuously, for monitoring apps where a periodic
+  check suffices. Power scales with the duty ratio; the idle spans are
+  genuinely blind, which is the point and is documented as such.
 - **`modelOnMotionOnly`**: runs the object-detection model only on
   frames where motion was detected, with a keep-alive (default 5 s) that
   forces a periodic run so a subject arriving below the motion threshold

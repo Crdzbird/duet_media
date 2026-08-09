@@ -1,3 +1,4 @@
+import 'package:duet_media_platform_interface/src/models/duet_analysis_duty_cycle.dart';
 import 'package:duet_media_platform_interface/src/models/duet_detected_object.dart';
 import 'package:duet_media_platform_interface/src/models/duet_detection_actions.dart';
 import 'package:duet_media_platform_interface/src/models/duet_detection_camera.dart';
@@ -35,6 +36,7 @@ final class DuetFrameAnalysisConfig extends Equatable {
     this.modelOnMotionOnly = false,
     this.modelKeepAlive = const Duration(seconds: 5),
     this.powerProfile,
+    this.analysisDutyCycle,
   });
 
   /// Builds a configuration from a [DuetPowerProfile], which picks the
@@ -71,6 +73,7 @@ final class DuetFrameAnalysisConfig extends Equatable {
     bool? modelOnMotionOnly,
     int? analysisThreads,
     Duration? modelKeepAlive,
+    DuetAnalysisDutyCycle? analysisDutyCycle,
   }) {
     // Eco leans on the two effects that measured largest: motion gating
     // (~68% of analysis CPU on a static scene) and a low load target.
@@ -104,6 +107,7 @@ final class DuetFrameAnalysisConfig extends Equatable {
       analysisThreads: analysisThreads ?? defaultThreads,
       modelKeepAlive: modelKeepAlive ?? const Duration(seconds: 5),
       powerProfile: profile,
+      analysisDutyCycle: analysisDutyCycle,
     );
   }
 
@@ -242,6 +246,13 @@ final class DuetFrameAnalysisConfig extends Equatable {
   /// stream fps before the device is hot instead of after. The remaining
   /// knobs a profile implies are already resolved into the fields above.
   final DuetPowerProfile? powerProfile;
+
+  /// Runs analysis in bursts rather than continuously (roadmap P5.4).
+  ///
+  /// Null analyses every eligible frame. Power scales with
+  /// [DuetAnalysisDutyCycle.ratio], and the blind spans are real — use
+  /// it where a periodic check is genuinely enough.
+  final DuetAnalysisDutyCycle? analysisDutyCycle;
 
   @override
   List<Object?> get props => [
