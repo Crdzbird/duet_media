@@ -1,4 +1,5 @@
 import 'package:duet_media_platform_interface/src/models/duet_camera_description.dart';
+import 'package:duet_media_platform_interface/src/models/duet_lens_direction.dart';
 import 'package:duet_media_platform_interface/src/models/duet_resolution_preset.dart';
 import 'package:equatable/equatable.dart';
 
@@ -25,6 +26,36 @@ final class DuetDeviceCapabilities extends Equatable {
 
   /// All cameras available on the device.
   final List<DuetCameraDescription> cameras;
+
+  /// The back camera, or null if the device has none.
+  ///
+  /// Saves the `cameras.firstWhere(...)` every caller otherwise writes;
+  /// prefer this over indexing [cameras], whose order is not guaranteed.
+  DuetCameraDescription? get backCamera => cameraFacing(DuetLensDirection.back);
+
+  /// The front camera, or null if the device has none.
+  DuetCameraDescription? get frontCamera =>
+      cameraFacing(DuetLensDirection.front);
+
+  /// The first camera facing [direction], or null if there is none.
+  DuetCameraDescription? cameraFacing(DuetLensDirection direction) {
+    for (final camera in cameras) {
+      if (camera.lensDirection == direction) return camera;
+    }
+    return null;
+  }
+
+  /// The camera with [id], or null when the device does not report it.
+  DuetCameraDescription? cameraById(String id) {
+    for (final camera in cameras) {
+      if (camera.id == id) return camera;
+    }
+    return null;
+  }
+
+  /// Whether a front-facing camera exists — the check to make before
+  /// offering a flip control or a selfie mode.
+  bool get hasFrontCamera => frontCamera != null;
 
   @override
   List<Object?> get props => [

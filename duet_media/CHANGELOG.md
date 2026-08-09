@@ -4,6 +4,21 @@ Sustained-power release. Every claim below carries a Pixel 7 Pro
 measurement from `baselines/pixel-7-pro.md`; two proposed optimizations
 were measured and rejected rather than shipped.
 
+- **Convenience API**, from the boilerplate this package kept making
+  callers write:
+  - `DuetCameraController.start()` / `.startDual()` — resolve the camera
+    and begin previewing in one call, replacing the
+    query-capabilities-then-search-the-list dance.
+  - `DuetDeviceCapabilities.backCamera` / `.frontCamera` /
+    `.cameraById()` / `.hasFrontCamera` — the `cameras.firstWhere(...)`
+    every caller wrote, and safer than indexing a list whose order is
+    not guaranteed.
+  - `DuetMedia.stopRecordingAndAwaitFile()` and `recordFor(duration)` —
+    `stopRecording()` only acks the stop; the file arrives later on the
+    event stream, so getting a path meant hand-rolling a `Completer`.
+  - `videoFileStream`, `photoStream`, `errorStream`, `infoStream`,
+    `detectionStream` — typed streams instead of filtering
+    `captureEventStream` by hand (a plain `Stream` has no `whereType`).
 - **`DuetPowerProfile`** (`eco`/`balanced`/`performance`) with
   `DuetFrameAnalysisConfig.forProfile(...)`: one switch for the
   power-related knobs, since the individual settings existed but the

@@ -223,6 +223,62 @@ class DuetCameraController extends ValueNotifier<DuetCameraValue> {
   DuetResolutionConfig? _lastSecondaryResolution;
   bool _lastPreviewEnabled = true;
 
+  /// Initializes a single-camera session on the first camera facing
+  /// [lens], and starts the preview.
+  ///
+  /// The shortest path from nothing to a live camera — it resolves the
+  /// camera id for you, so a caller does not have to query capabilities
+  /// and search the list first:
+  ///
+  /// ```dart
+  /// final controller = DuetCameraController();
+  /// await controller.start();            // back camera, previewing
+  /// ```
+  ///
+  /// Throws [StateError] when the device has no camera facing [lens];
+  /// check `capabilities.hasFrontCamera` first if that is possible.
+  Future<void> start({
+    DuetLensDirection lens = DuetLensDirection.back,
+    DuetResolutionConfig? resolution,
+    bool previewEnabled = true,
+  }) async {
+    final capabilities = await media.queryDeviceCapabilities();
+    final camera = capabilities.cameraFacing(lens);
+    if (camera == null) {
+      throw StateError('This device has no ${lens.name}-facing camera');
+    }
+    await initialize(
+      mode: SingleCameraMode(cameraId: camera.id),
+      primaryResolution: resolution,
+      previewEnabled: previewEnabled,
+    );
+    await startPreview();
+  }
+
+  /// Initializes a dual-camera session (front + back) and starts the
+  /// preview.
+  ///
+  /// Throws [StateError] when the device cannot run both cameras at
+  /// once — check `capabilities.supportsDualCamera` first, since this is
+  /// hardware-dependent and common devices lack it.
+  Future<void> startDual({
+    DuetResolutionConfig? resolution,
+    DuetResolutionConfig? secondaryResolution,
+  }) async {
+    final capabilities = await media.queryDeviceCapabilities();
+    final back = capabilities.backCamera;
+    final front = capabilities.frontCamera;
+    if (!capabilities.supportsDualCamera || back == null || front == null) {
+      throw StateError('This device does not support dual-camera capture');
+    }
+    await initialize(
+      mode: DualCameraMode(frontCameraId: front.id, backCameraId: back.id),
+      primaryResolution: resolution,
+      secondaryResolution: secondaryResolution,
+    );
+    await startPreview();
+  }
+
   /// Queries capabilities, initializes the session, and starts mirroring
   /// the platform streams into [value].
   ///
@@ -376,6 +432,12 @@ class DuetCameraController extends ValueNotifier<DuetCameraValue> {
     composite: composite,
     background: background,
   );
+
+  /// Stops recording and completes with the finished file; see
+  /// [DuetMedia.stopRecordingAndAwaitFile].
+  Future<VideoFileReady> stopRecordingAndAwaitFile({
+    Duration timeout = const Duration(seconds: 10),
+  }) => media.stopRecordingAndAwaitFile(timeout: timeout);
 
   /// Pauses the active recording.
   Future<void> pauseRecording() => media.pauseRecording();
