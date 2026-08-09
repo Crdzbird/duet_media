@@ -73,6 +73,43 @@ item above combined.
 | P3.5 ✅ measured (Pixel 7 Pro: ≈282 ms →front / ≈364 ms →back tap→first-frame, inside the 400 ms budget; warm-open prototyped and REVERTED — no win, the cost is HAL-side stream teardown, not thread serialization; native latency diagnostic retained — see baselines/pixel-7-pro.md) | Switch latency polish | Switch now resolves on first new-camera frame (correct); measure tap→frame latency in P0.3 and, if >400 ms, keep the new device warm-opening while the old closes (Camera2 allows concurrent opens on most devices). | S–M |
 | P3.6 ✅ knob + measurement (`analysisThreads`; Pixel: dual = 3x single CPU, CPU-delegate = 4.5x, thread count flat 1-4 while throttled — default unchanged, cool-device sweep pending; baselines/pixel-7-pro.md) | Power/thermal budget controls | Devices run hot under sustained camera + inference: measured 68 °C idle-warm → 89 °C on the big cores during the analysis benchmark on a Pixel 7 Pro. Inference threads were hardcoded (`min(4, cores/2)`) and doubled in dual mode. Expose `analysisThreads`, measure the CPU/latency trade, and document the power levers. | S–M |
 
+### P5. Sustained power (the overheating track)
+
+Opened 2026-08-09 after a user report of devices running hot, and the
+P3.6 measurements that followed: a Pixel 7 Pro sat at 68 °C before the
+benchmark and hit 89 °C during it, with the thermal ladder marching
+skip 2 → 4 → 8. The knob sweep (P3.6) showed thread width is
+second-order — CPU was flat across 1-4 threads. What the same run showed
+clearly is that cost is structural, in this order:
+
+| Workload | CPU (cores busy) |
+|---|---|
+| Motion+human only, no model | 0.20 |
+| Model (XNNPACK), single camera | 0.40 |
+| Model + recording | 0.69 |
+| Model, dual camera | 1.20 |
+| Model, CPU delegate | 1.78 |
+
+So the strategy is not to make inference cheaper — it is to **run it
+less often, on fewer streams, and only when it can pay for itself.**
+Ordered by measured effect ÷ effort. Each item lands with a
+`cpu_cores` before/after from the P0.3 benchmark, per the roadmap gate.
+
+| # | Item | Why / expected | Effort |
+|---|------|----------------|--------|
+| P5.1 | **Motion-gated inference** | The asymmetry that costs the most: human detection already runs only `if (enableHumanDetection && motionDetected)`, but the TFLite model runs on EVERY analyzed frame whether the scene moved or not (`if (modelLoaded)`, Android FrameAnalyzer ~L452; iOS the same). Motion costs 0.7 ms; inference costs 42 ms cool and 88-116 ms hot. A static scene — tripod, doorbell, desk, i.e. exactly the sustained sessions that overheat — pays full inference to find nothing. Gate the model on motion with a keep-alive (force one inference every N seconds so a slow/static subject is not missed forever), opt-in. Expected: idle-scene analysis 0.40 → ~0.20 cores, the measured motion-only floor. | S–M |
+| P5.2 | **`DuetPowerProfile` (eco / balanced / performance)** | Every lever already exists (`analysisLoadTarget`, `skipFrames`, `analysisThreads`, `fps`, detection camera) but each app must discover and combine them. A profile presets a coherent combination — eco ≈ loadTarget 0.2, 15 fps, single-camera analysis, motion-gated model. Also makes the thermal ladder *proactive*: today it waits for the device to get hot, then degrades. Cheap to build (composition), immediate relief, and the honest default answer to "why is my phone hot". | S |
+| P5.3 | **Shared inference for dual mode** | Dual is 3x single (1.20 vs 0.40 cores) and worse than 2x because each analyzer spins its OWN interpreter and thread pool — 8 threads on 8 cores, contending (flagged in the 08-07 baseline, unaddressed). Serialize both cameras through one interpreter + one worker, alternating frames. Expected dual 1.20 → ~0.7 cores, and lower latency variance. | M |
+| P5.4 | **Duty-cycled analysis** | `analysisDutyCycle` (e.g. analyze 2 s in every 10) for monitoring apps that do not need continuous coverage. Linear power reduction with a directly stated cost — the honest knob for battery-first apps, and simpler to reason about than a cadence target. | S |
+| P5.5 | **Auto-suspend idle analysis** | If nothing subscribes to the analysis stream and no detection actions are configured, analysis is pure waste — an app that navigates away from its camera screen without calling `stopFrameAnalysis` keeps paying. Suspend when there is no consumer; resume on subscribe. | S |
+| P5.6 | **Analysis without a preview stream** | A detection-only session still runs a full preview stream into a texture nobody shows (background monitoring, service use). Each camera stream costs ISP bandwidth and power. Allow analysis-only sessions and document a 15 fps analysis floor. | M |
+| P5.7 | **Frame-path copies (P1.1 + P1.2), re-justified on power** | Two full-frame copies per analyzed frame plus possible JNI array copies. Memory bandwidth is power on mobile, and these were previously deferred for lack of a metric — `cpu_cores` is now that metric. Re-measure with it before building. | M |
+
+**Not doing** (measured, rejected): changing the default thread count.
+P3.6 found CPU flat across 1-4 threads, so a default change would trade
+a real latency regression for no measured power win. The knob stays
+available for apps that want it.
+
 ### P4. Delivery & footprint
 
 | # | Item | Why | Effort |
