@@ -193,14 +193,18 @@ class CameraSessionManager(
         mode: ApiCameraMode,
         primaryResolution: ApiResolutionConfig?,
         secondaryResolution: ApiResolutionConfig?,
+        previewEnabled: Boolean = true,
     ): ApiTextureIds {
         return if (mode.type == ApiCameraModeType.DUAL) {
+            // Dual keeps its preview targets: both textures exist to be
+            // shown, and the composite recorder consumes them.
             initializeDualSession(mode, primaryResolution, secondaryResolution)
         } else {
             initializeSingleSession(
                 mode,
                 resolutionFromPreset(primaryResolution?.preset ?: ApiResolutionPreset.FHD1080),
                 primaryResolution,
+                previewEnabled,
             )
         }
     }
@@ -583,6 +587,7 @@ class CameraSessionManager(
         mode: ApiCameraMode,
         resolution: Size,
         primaryResolution: ApiResolutionConfig?,
+        previewEnabled: Boolean = true,
     ): ApiTextureIds {
         val cameraManager =
             applicationContext.getSystemService(Context.CAMERA_SERVICE) as CameraManager
@@ -606,6 +611,7 @@ class CameraSessionManager(
             sessionManager = this,
             targetFps = fpsOf(primaryResolution),
             stabilizationMode = primaryResolution?.stabilization,
+            previewEnabled = previewEnabled,
         )
         // Sessions start at status 0; a device already hot at init applies
         // its ladder rung before any analyzer or streamer exists.

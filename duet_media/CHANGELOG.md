@@ -16,6 +16,11 @@
   ladder one rung earlier, so cadence is shed while the device warms
   instead of after it is hot. Explicit arguments override whatever the
   profile would have picked.
+- **`initialize(previewEnabled: false)`**: analysis-only sessions, where
+  the capture session never targets the preview surface so the camera
+  produces only the analysis stream — for background monitoring with no
+  camera UI. Android single-camera only; iOS feeds preview and analysis
+  from one video output, so the flag has no effect there and says so.
 - **`suspendWhenIdle`**: suspends analysis while nothing can observe it
   — no listener on `analysisStream` and no auto-actions — and resumes on
   the next subscribe. The model stays loaded, so resuming costs nothing.

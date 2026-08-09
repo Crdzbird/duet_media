@@ -336,6 +336,7 @@ class MethodChannelDuetMedia extends DuetMediaPlatform {
     required DuetCameraMode mode,
     DuetResolutionConfig? primaryResolution,
     DuetResolutionConfig? secondaryResolution,
+    bool previewEnabled = true,
   }) async {
     _ensureFlutterApiSetUp();
     try {
@@ -343,6 +344,7 @@ class MethodChannelDuetMedia extends DuetMediaPlatform {
         mode.toApi(),
         primaryResolution?.toApi(),
         secondaryResolution?.toApi(),
+        previewEnabled,
       );
       _setState(const DuetInitialized());
       return result.toModel();

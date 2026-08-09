@@ -1347,7 +1347,12 @@ class DuetMediaHostApi {
     }
   }
 
-  Future<ApiTextureIds> initialize(ApiCameraMode mode, ApiResolutionConfig? primaryResolution, ApiResolutionConfig? secondaryResolution) async {
+  /// [previewEnabled] false builds an analysis-only session: the capture
+  /// session never targets the preview surface, so the camera produces
+  /// only the analysis stream (roadmap P5.6). Android single-camera
+  /// only — iOS feeds preview and analysis from one video output, so
+  /// there is nothing to switch off there.
+  Future<ApiTextureIds> initialize(ApiCameraMode mode, ApiResolutionConfig? primaryResolution, ApiResolutionConfig? secondaryResolution, bool? previewEnabled) async {
     final String pigeonVar_channelName = 'dev.flutter.pigeon.duet_media_platform_interface.DuetMediaHostApi.initialize$pigeonVar_messageChannelSuffix';
     final BasicMessageChannel<Object?> pigeonVar_channel = BasicMessageChannel<Object?>(
       pigeonVar_channelName,
@@ -1355,7 +1360,7 @@ class DuetMediaHostApi {
       binaryMessenger: pigeonVar_binaryMessenger,
     );
     final List<Object?>? pigeonVar_replyList =
-        await pigeonVar_channel.send(<Object?>[mode, primaryResolution, secondaryResolution]) as List<Object?>?;
+        await pigeonVar_channel.send(<Object?>[mode, primaryResolution, secondaryResolution, previewEnabled]) as List<Object?>?;
     if (pigeonVar_replyList == null) {
       throw _createConnectionError(pigeonVar_channelName);
     } else if (pigeonVar_replyList.length > 1) {

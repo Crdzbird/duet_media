@@ -221,6 +221,7 @@ class DuetCameraController extends ValueNotifier<DuetCameraValue> {
   DuetCameraMode? _lastMode;
   DuetResolutionConfig? _lastPrimaryResolution;
   DuetResolutionConfig? _lastSecondaryResolution;
+  bool _lastPreviewEnabled = true;
 
   /// Queries capabilities, initializes the session, and starts mirroring
   /// the platform streams into [value].
@@ -231,6 +232,7 @@ class DuetCameraController extends ValueNotifier<DuetCameraValue> {
     required DuetCameraMode mode,
     DuetResolutionConfig? primaryResolution,
     DuetResolutionConfig? secondaryResolution,
+    bool previewEnabled = true,
   }) async {
     _listen();
     try {
@@ -239,6 +241,7 @@ class DuetCameraController extends ValueNotifier<DuetCameraValue> {
         mode: mode,
         primaryResolution: primaryResolution,
         secondaryResolution: secondaryResolution,
+        previewEnabled: previewEnabled,
       );
       final activeId = switch (mode) {
         SingleCameraMode(:final cameraId) => cameraId,
@@ -247,6 +250,7 @@ class DuetCameraController extends ValueNotifier<DuetCameraValue> {
       _lastMode = mode;
       _lastPrimaryResolution = primaryResolution;
       _lastSecondaryResolution = secondaryResolution;
+      _lastPreviewEnabled = previewEnabled;
       _update(
         (v) => v.copyWith(
           isInitialized: true,
@@ -290,6 +294,7 @@ class DuetCameraController extends ValueNotifier<DuetCameraValue> {
       mode: mode,
       primaryResolution: _lastPrimaryResolution,
       secondaryResolution: _lastSecondaryResolution,
+      previewEnabled: _lastPreviewEnabled,
     );
   }
 

@@ -278,6 +278,10 @@ public class DuetMediaPlugin: NSObject, FlutterPlugin, DuetMediaHostApi {
         mode: ApiCameraMode,
         primaryResolution: ApiResolutionConfig?,
         secondaryResolution: ApiResolutionConfig?,
+        // previewEnabled is an Android knob (roadmap P5.6): this
+        // platform feeds preview and analysis from ONE video output, so
+        // there is no separate preview stream to switch off.
+        previewEnabled: Bool?,
         completion: @escaping (Result<ApiTextureIds, Error>) -> Void
     ) {
         // Surface a typed permission error instead of a silently black or

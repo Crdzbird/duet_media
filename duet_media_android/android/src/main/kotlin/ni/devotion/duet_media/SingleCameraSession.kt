@@ -42,6 +42,13 @@ class SingleCameraSession(
     private val sessionManager: CameraSessionManager,
     private val targetFps: Int? = null,
     private val stabilizationMode: String? = null,
+    /**
+     * When false the capture session never targets the preview surface
+     * (roadmap P5.6), so the ISP produces only the analysis stream. For
+     * detection-only sessions that render no preview; the texture is
+     * still registered but stays black.
+     */
+    private val previewEnabled: Boolean = true,
 ) : CameraSession {
 
     // Mutable so switchCamera can retarget the session in place; camera-
@@ -1745,7 +1752,7 @@ class SingleCameraSession(
         captureSession?.close()
         captureSession = null
 
-        if (!previewSurfaceValid) {
+        if (previewEnabled && !previewSurfaceValid) {
             // Flutter destroyed the producer's Surface (app backgrounded
             // with Impeller): stay torn down — targeting the abandoned
             // Surface would kill any new session too. The producer's
@@ -1753,7 +1760,9 @@ class SingleCameraSession(
             repeatingBuilder = null
             return
         }
-        val previewSurface = surfaceProducer.surface
+        // Analysis-only sessions (roadmap P5.6) never target the preview
+        // surface, so the ISP produces the analysis stream alone.
+        val previewSurface = if (previewEnabled) surfaceProducer.surface else null
 
         // Capture the analysis surface reference NOW so that the same
         // surface used to configure the session is the one added to the
@@ -1763,11 +1772,27 @@ class SingleCameraSession(
         // leading to "CaptureRequest contains unconfigured Surface".
         val analysisSurface = analysisReader?.surface
 
-        val surfaces = mutableListOf(previewSurface)
+        val surfaces = mutableListOf<Surface>()
+        previewSurface?.let { surfaces.add(it) }
         analysisSurface?.let { surfaces.add(it) }
         // Include the JPEG target as a session output (it is only fed by the
         // one-shot still request, never the repeating preview request).
         photoReader?.surface?.let { surfaces.add(it) }
+
+        if (surfaces.isEmpty()) {
+            // Preview disabled and nothing else consuming yet: there is no
+            // session to configure. startFrameAnalysis rebuilds once the
+            // analysis reader exists.
+            repeatingBuilder = null
+            return
+        }
+        // A repeating request needs a target that actually streams; the
+        // JPEG reader is only fed by one-shot still captures.
+        val repeatingTargets = listOfNotNull(previewSurface, analysisSurface)
+        if (repeatingTargets.isEmpty()) {
+            repeatingBuilder = null
+            return
+        }
 
         device.createCaptureSession(
             surfaces,
@@ -1776,8 +1801,7 @@ class SingleCameraSession(
                     captureSession = session
                     try {
                         val builder = device.createCaptureRequest(CameraDevice.TEMPLATE_PREVIEW)
-                        builder.addTarget(previewSurface)
-                        analysisSurface?.let { builder.addTarget(it) }
+                        repeatingTargets.forEach(builder::addTarget)
                         // Central control-state application: torch/zoom/
                         // regions (and the AF mode) survive every rebuild.
                         controlState.applyTo(builder)

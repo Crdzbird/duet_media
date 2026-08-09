@@ -51,6 +51,7 @@ abstract class DuetMediaPlatform extends PlatformInterface {
     required DuetCameraMode mode,
     DuetResolutionConfig? primaryResolution,
     DuetResolutionConfig? secondaryResolution,
+    bool previewEnabled = true,
   });
 
   /// Starts the camera preview, emitting frames to the registered textures.

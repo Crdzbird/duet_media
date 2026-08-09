@@ -74,14 +74,22 @@ class DuetMedia {
   /// ```
   ///
   /// Returns [DuetTextureIds] for use with `Texture` widgets.
+  /// Set [previewEnabled] false for an analysis-only session: the camera
+  /// stops producing preview frames entirely, leaving only the analysis
+  /// stream, which is the cheapest way to run background detection with
+  /// no UI. The texture id is still returned but stays black — do not
+  /// render it. Android single-camera only; iOS feeds preview and
+  /// analysis from one output, so the flag has no effect there.
   Future<DuetTextureIds> initialize({
     required DuetCameraMode mode,
     DuetResolutionConfig? primaryResolution,
     DuetResolutionConfig? secondaryResolution,
+    bool previewEnabled = true,
   }) => _platform.initialize(
     mode: mode,
     primaryResolution: primaryResolution,
     secondaryResolution: secondaryResolution,
+    previewEnabled: previewEnabled,
   );
 
   /// Starts the camera preview.

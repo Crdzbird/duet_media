@@ -1241,7 +1241,12 @@ protocol DuetMediaHostApi {
   /// main thread — a synchronous handler would block it for tens of ms and
   /// drop preview frames when queried while previewing.
   func queryDeviceCapabilities(completion: @escaping (Result<ApiDeviceCapabilities, Error>) -> Void)
-  func initialize(mode: ApiCameraMode, primaryResolution: ApiResolutionConfig?, secondaryResolution: ApiResolutionConfig?, completion: @escaping (Result<ApiTextureIds, Error>) -> Void)
+  /// [previewEnabled] false builds an analysis-only session: the capture
+  /// session never targets the preview surface, so the camera produces
+  /// only the analysis stream (roadmap P5.6). Android single-camera
+  /// only — iOS feeds preview and analysis from one video output, so
+  /// there is nothing to switch off there.
+  func initialize(mode: ApiCameraMode, primaryResolution: ApiResolutionConfig?, secondaryResolution: ApiResolutionConfig?, previewEnabled: Bool?, completion: @escaping (Result<ApiTextureIds, Error>) -> Void)
   func startPreview(completion: @escaping (Result<Void, Error>) -> Void)
   /// Switches a single-camera session to [cameraId] in place: the texture,
   /// preview surface, and session survive, so the UI never goes black and
@@ -1392,6 +1397,11 @@ class DuetMediaHostApiSetup {
     } else {
       queryDeviceCapabilitiesChannel.setMessageHandler(nil)
     }
+    /// [previewEnabled] false builds an analysis-only session: the capture
+    /// session never targets the preview surface, so the camera produces
+    /// only the analysis stream (roadmap P5.6). Android single-camera
+    /// only — iOS feeds preview and analysis from one video output, so
+    /// there is nothing to switch off there.
     let initializeChannel = FlutterBasicMessageChannel(name: "dev.flutter.pigeon.duet_media_platform_interface.DuetMediaHostApi.initialize\(channelSuffix)", binaryMessenger: binaryMessenger, codec: codec)
     if let api = api {
       initializeChannel.setMessageHandler { message, reply in
@@ -1399,7 +1409,8 @@ class DuetMediaHostApiSetup {
         let modeArg = args[0] as! ApiCameraMode
         let primaryResolutionArg: ApiResolutionConfig? = nilOrValue(args[1])
         let secondaryResolutionArg: ApiResolutionConfig? = nilOrValue(args[2])
-        api.initialize(mode: modeArg, primaryResolution: primaryResolutionArg, secondaryResolution: secondaryResolutionArg) { result in
+        let previewEnabledArg: Bool? = nilOrValue(args[3])
+        api.initialize(mode: modeArg, primaryResolution: primaryResolutionArg, secondaryResolution: secondaryResolutionArg, previewEnabled: previewEnabledArg) { result in
           switch result {
           case .success(let res):
             reply(wrapResult(res))

@@ -10,6 +10,20 @@ class _RecordingHostApi extends DuetMediaHostApi {
   PlatformException? error;
 
   ApiFrameAnalysisConfig? frameAnalysisConfig;
+  bool? previewEnabledArg;
+
+  @override
+  Future<ApiTextureIds> initialize(
+    ApiCameraMode mode,
+    ApiResolutionConfig? primaryResolution,
+    ApiResolutionConfig? secondaryResolution,
+    bool? previewEnabled,
+  ) async {
+    previewEnabledArg = previewEnabled;
+    _record('initialize');
+    return ApiTextureIds(primary: 1);
+  }
+
   ApiStreamConfig? streamConfig;
   List<Object?>? recordingArgs;
   List<Object?>? torchArgs;
@@ -387,6 +401,19 @@ void main() {
       expect(api.analysisThreads, 4);
       // Un-overridden knobs still come from the profile.
       expect(api.analysisLoadTarget, 0.2);
+    });
+
+    test('previewEnabled defaults true and is forwarded when false',
+        () async {
+      await platform.initialize(
+        mode: const SingleCameraMode(cameraId: '0'),
+      );
+      expect(hostApi.previewEnabledArg, isTrue);
+      await platform.initialize(
+        mode: const SingleCameraMode(cameraId: '0'),
+        previewEnabled: false,
+      );
+      expect(hostApi.previewEnabledArg, isFalse);
     });
 
     test('duty cycle reaches the platform in milliseconds', () async {
