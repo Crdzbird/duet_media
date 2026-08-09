@@ -97,7 +97,7 @@ Ordered by measured effect ÷ effort. Each item lands with a
 
 | # | Item | Why / expected | Effort |
 |---|------|----------------|--------|
-| P5.1 | **Motion-gated inference** | The asymmetry that costs the most: human detection already runs only `if (enableHumanDetection && motionDetected)`, but the TFLite model runs on EVERY analyzed frame whether the scene moved or not (`if (modelLoaded)`, Android FrameAnalyzer ~L452; iOS the same). Motion costs 0.7 ms; inference costs 42 ms cool and 88-116 ms hot. A static scene — tripod, doorbell, desk, i.e. exactly the sustained sessions that overheat — pays full inference to find nothing. Gate the model on motion with a keep-alive (force one inference every N seconds so a slow/static subject is not missed forever), opt-in. Expected: idle-scene analysis 0.40 → ~0.20 cores, the measured motion-only floor. | S–M |
+| P5.1 ✅ (`modelOnMotionOnly` + keep-alive; measured cool on Pixel: 0.76 → 0.24 cores, -68%, at unchanged 15.1 fps analysis cadence — equals the motion-only floor) | **Motion-gated inference** | The asymmetry that costs the most: human detection already runs only `if (enableHumanDetection && motionDetected)`, but the TFLite model runs on EVERY analyzed frame whether the scene moved or not (`if (modelLoaded)`, Android FrameAnalyzer ~L452; iOS the same). Motion costs 0.7 ms; inference costs 42 ms cool and 88-116 ms hot. A static scene — tripod, doorbell, desk, i.e. exactly the sustained sessions that overheat — pays full inference to find nothing. Gate the model on motion with a keep-alive (force one inference every N seconds so a slow/static subject is not missed forever), opt-in. Expected: idle-scene analysis 0.40 → ~0.20 cores, the measured motion-only floor. | S–M |
 | P5.2 | **`DuetPowerProfile` (eco / balanced / performance)** | Every lever already exists (`analysisLoadTarget`, `skipFrames`, `analysisThreads`, `fps`, detection camera) but each app must discover and combine them. A profile presets a coherent combination — eco ≈ loadTarget 0.2, 15 fps, single-camera analysis, motion-gated model. Also makes the thermal ladder *proactive*: today it waits for the device to get hot, then degrades. Cheap to build (composition), immediate relief, and the honest default answer to "why is my phone hot". | S |
 | P5.3 | **Shared inference for dual mode** | Dual is 3x single (1.20 vs 0.40 cores) and worse than 2x because each analyzer spins its OWN interpreter and thread pool — 8 threads on 8 cores, contending (flagged in the 08-07 baseline, unaddressed). Serialize both cameras through one interpreter + one worker, alternating frames. Expected dual 1.20 → ~0.7 cores, and lower latency variance. | M |
 | P5.4 | **Duty-cycled analysis** | `analysisDutyCycle` (e.g. analyze 2 s in every 10) for monitoring apps that do not need continuous coverage. Linear power reduction with a directly stated cost — the honest knob for battery-first apps, and simpler to reason about than a cadence target. | S |
@@ -105,10 +105,13 @@ Ordered by measured effect ÷ effort. Each item lands with a
 | P5.6 | **Analysis without a preview stream** | A detection-only session still runs a full preview stream into a texture nobody shows (background monitoring, service use). Each camera stream costs ISP bandwidth and power. Allow analysis-only sessions and document a 15 fps analysis floor. | M |
 | P5.7 | **Frame-path copies (P1.1 + P1.2), re-justified on power** | Two full-frame copies per analyzed frame plus possible JNI array copies. Memory bandwidth is power on mobile, and these were previously deferred for lack of a metric — `cpu_cores` is now that metric. Re-measure with it before building. | M |
 
-**Not doing** (measured, rejected): changing the default thread count.
-P3.6 found CPU flat across 1-4 threads, so a default change would trade
-a real latency regression for no measured power win. The knob stays
-available for apps that want it.
+**Not doing** (measured twice, rejected): changing the default thread
+count. P3.6 found CPU flat across 1-4 threads on a hot device, and the
+cool re-run agreed — 0.59 → 0.54 cores across 4 → 1, smaller than the
+0.27 spread between two runs of the SAME configuration. The knob stays
+available for apps that want it. (Fewer threads is consistently ~19%
+faster per inference, in both runs; that is a latency finding, not a
+power one.)
 
 ### P4. Delivery & footprint
 

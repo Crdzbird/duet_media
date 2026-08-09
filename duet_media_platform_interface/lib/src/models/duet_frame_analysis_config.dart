@@ -31,6 +31,8 @@ final class DuetFrameAnalysisConfig extends Equatable {
     this.analysisLoadTarget,
     this.maxDetections = 16,
     this.analysisThreads,
+    this.modelOnMotionOnly = false,
+    this.modelKeepAlive = const Duration(seconds: 5),
   });
 
   /// Process every Nth frame (default 3 = ~10fps at 30fps capture).
@@ -132,6 +134,33 @@ final class DuetFrameAnalysisConfig extends Equatable {
   /// headroom; pair it with [analysisLoadTarget] so the cadence adapts to
   /// the slower inference instead of dropping frames.
   final int? analysisThreads;
+
+  /// Runs the object-detection model only on frames where motion was
+  /// detected (default false = infer on every analyzed frame).
+  ///
+  /// Motion detection costs well under a millisecond; inference costs
+  /// tens of milliseconds, so a camera watching a still scene — a
+  /// tripod, a doorbell, a phone on a desk — otherwise pays full
+  /// inference to find nothing. This is the single largest power saving
+  /// available for monitoring workloads.
+  ///
+  /// While the scene is static the previous frame's detections are
+  /// replayed rather than cleared: nothing moved, so they remain the
+  /// best estimate, and overlays and the detection tracker stay steady
+  /// instead of flickering objects out and back in. Detection ACTIONS
+  /// (auto photo/record/stream) fire only on frames that actually ran
+  /// inference, so a frozen scene cannot re-trigger them.
+  ///
+  /// [modelKeepAlive] bounds how stale that replay can get.
+  final bool modelOnMotionOnly;
+
+  /// Longest gap between forced inferences while [modelOnMotionOnly] is
+  /// on (default 5 s); ignored otherwise.
+  ///
+  /// Motion detection can miss a subject that arrives slowly or settles
+  /// below the threshold, so inference runs at least this often
+  /// regardless. Shorter is safer and costs more.
+  final Duration modelKeepAlive;
 
   @override
   List<Object?> get props => [

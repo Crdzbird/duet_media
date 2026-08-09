@@ -9,6 +9,16 @@
   capture in the background at all, so an in-flight recording is
   finalized there instead, keeping the clip playable rather than losing
   it to a suspended writer.
+- **`modelOnMotionOnly`**: runs the object-detection model only on
+  frames where motion was detected, with a keep-alive (default 5 s) that
+  forces a periodic run so a subject arriving below the motion threshold
+  is still found. While the scene is still, the previous detections are
+  replayed — nothing moved, so they remain valid and overlays/trackers
+  stay steady — and detection actions fire only on frames that actually
+  ran inference, so a frozen scene cannot re-trigger a photo or
+  recording. Measured on a Pixel 7 Pro: analysis CPU 0.76 → 0.24 cores
+  (-68%) on a static scene at unchanged analysis cadence, which is the
+  same cost as running no model at all. Opt-in; default unchanged.
 - `analysisThreads` caps the inference thread pool (1-8; null keeps the
   auto policy of `min(4, cores/2)`), and the README gains a "Reducing
   heat and power" section ordering the levers. Measured on a Pixel 7

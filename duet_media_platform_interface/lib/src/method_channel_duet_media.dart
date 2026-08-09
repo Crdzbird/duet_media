@@ -604,6 +604,8 @@ extension on DuetFrameAnalysisConfig {
     lowLightThreshold: lowLightThreshold,
     maxDetections: maxDetections,
     analysisThreads: analysisThreads,
+    modelOnMotionOnly: modelOnMotionOnly,
+    modelKeepAliveMs: modelKeepAlive.inMilliseconds,
   );
 }
 

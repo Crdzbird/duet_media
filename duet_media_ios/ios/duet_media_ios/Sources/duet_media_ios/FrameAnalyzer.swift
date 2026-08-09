@@ -168,6 +168,20 @@ final class FrameAnalyzer {
     /// hot-swap so a swap never reverts to the auto policy.
     private var analysisThreads: Int32 = 0
 
+    // Motion-gated inference (roadmap P5.1). The model runs only on
+    // frames that saw motion, plus a forced run every
+    // `modelKeepAliveSeconds`, so a still scene stops paying tens of
+    // milliseconds per frame to find nothing. While inference is skipped
+    // the last detection set is replayed — nothing moved, so it is still
+    // the best estimate and overlays/trackers stay steady.
+    private var modelOnMotionOnly = false
+    private var modelKeepAliveSeconds: Double = 5.0
+    private var lastInferenceUptime: Double = 0
+    private var cachedBoxes: [ApiDetectionBox]?
+    private var cachedObjectDetected = false
+    private var cachedObjectClassId: Int64?
+    private var cachedObjectScore: Double = 0.0
+
     func configure(config: ApiFrameAnalysisConfig) {
         // Analyze 1 of every N frames (N >= 1). N = 1 analyzes every frame.
         skipFrames = max(1, config.skipFrames.map { Int($0) } ?? 3)
@@ -205,6 +219,15 @@ final class FrameAnalyzer {
         // Inference thread cap (roadmap P3.6): 0 = the native auto
         // policy. Stored so a model hot-swap keeps the same cap.
         analysisThreads = Int32(config.analysisThreads ?? 0)
+        modelOnMotionOnly = config.modelOnMotionOnly ?? false
+        modelKeepAliveSeconds = Double(config.modelKeepAliveMs ?? 5000) / 1000.0
+        // A new configuration invalidates the replay cache: its boxes
+        // describe the old model/threshold/allowlist.
+        lastInferenceUptime = 0
+        cachedBoxes = nil
+        cachedObjectDetected = false
+        cachedObjectClassId = nil
+        cachedObjectScore = 0
         let threads = analysisThreads
         let modelPath = config.modelPath
         analysisQueue.async { [weak self] in
@@ -447,7 +470,28 @@ final class FrameAnalyzer {
         var objectScore: Double = 0.0
         var detectionBoxes: [ApiDetectionBox]?
 
-        if modelLoaded {
+        // Motion gate (P5.1): inference costs 50-150x what motion
+        // detection does, so a still scene must not pay for it. The
+        // keep-alive still forces a periodic run, and the first frame
+        // after configure always runs (lastInferenceUptime == 0).
+        let nowUptime = ProcessInfo.processInfo.systemUptime
+        let runModel = modelLoaded && (
+            !modelOnMotionOnly
+                || motionDetected
+                || nowUptime - lastInferenceUptime >= modelKeepAliveSeconds
+        )
+        if modelLoaded && !runModel {
+            // Static scene: replay the last detections unchanged. The
+            // consecutive-hit run and detection actions are deliberately
+            // NOT re-evaluated — there is no new evidence, and a frozen
+            // scene must not re-trigger a photo or recording.
+            detectionBoxes = cachedBoxes
+            objectDetected = cachedObjectDetected
+            objectClassId = cachedObjectClassId
+            objectScore = cachedObjectScore
+        }
+        if runModel {
+            lastInferenceUptime = nowUptime
             let (winner, boxes) = detectObjects(
                 bgra: bgra, width: width, height: height,
                 bytesPerRow: bytesPerRow
@@ -473,6 +517,10 @@ final class FrameAnalyzer {
                 runClassId = -1
                 runLength = 0
             }
+            cachedBoxes = detectionBoxes
+            cachedObjectDetected = objectDetected
+            cachedObjectClassId = objectClassId
+            cachedObjectScore = objectScore
         }
 
         let result = ApiAnalysisResult(

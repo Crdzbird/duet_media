@@ -325,6 +325,25 @@ void main() {
       expect(api.stream!.durationMs, isNull);
     });
 
+    test('motion gating is off by default, with a 5 s keep-alive', () async {
+      await platform.startFrameAnalysis(const DuetFrameAnalysisConfig());
+      expect(hostApi.frameAnalysisConfig!.modelOnMotionOnly, isFalse);
+      expect(hostApi.frameAnalysisConfig!.modelKeepAliveMs, 5000);
+    });
+
+    test('motion gating and keep-alive reach the platform', () async {
+      await platform.startFrameAnalysis(
+        const DuetFrameAnalysisConfig(
+          modelOnMotionOnly: true,
+          modelKeepAlive: Duration(seconds: 2),
+          analysisThreads: 2,
+        ),
+      );
+      expect(hostApi.frameAnalysisConfig!.modelOnMotionOnly, isTrue);
+      expect(hostApi.frameAnalysisConfig!.modelKeepAliveMs, 2000);
+      expect(hostApi.frameAnalysisConfig!.analysisThreads, 2);
+    });
+
     test('an unknown-only allowlist maps to [-1], not "accept all"', () async {
       await platform.startFrameAnalysis(
         const DuetFrameAnalysisConfig(

@@ -719,6 +719,21 @@ struct ApiFrameAnalysisConfig {
   /// historical default of 16. The model's own post-process cap (often
   /// 25) still applies underneath.
   var maxDetections: Int64? = nil
+  /// Runs the object-detection model only on frames where motion was
+  /// detected (roadmap P5.1). Null/false keeps the historical behavior
+  /// of inferring on every analyzed frame.
+  ///
+  /// Motion costs ~0.7 ms; inference costs tens of ms, so a static
+  /// scene otherwise pays full inference to find nothing. While the
+  /// scene is still, the previous frame's detections are replayed —
+  /// nothing moved, so they remain the best estimate — and detection
+  /// ACTIONS fire only on frames that actually ran inference.
+  var modelOnMotionOnly: Bool? = nil
+  /// Longest gap between forced inferences when [modelOnMotionOnly] is
+  /// on (default 5000 ms). Bounds how long a subject that arrived
+  /// without tripping the motion threshold can go unnoticed, and how
+  /// stale a replayed detection set can get.
+  var modelKeepAliveMs: Int64? = nil
   /// Caps the inference thread pool (1-8); null uses the platform's auto
   /// policy — min(4, cores/2), floor 2.
   ///
@@ -748,7 +763,9 @@ struct ApiFrameAnalysisConfig {
     let analysisLoadTarget: Double? = nilOrValue(pigeonVar_list[14])
     let lowLightThreshold: Double? = nilOrValue(pigeonVar_list[15])
     let maxDetections: Int64? = nilOrValue(pigeonVar_list[16])
-    let analysisThreads: Int64? = nilOrValue(pigeonVar_list[17])
+    let modelOnMotionOnly: Bool? = nilOrValue(pigeonVar_list[17])
+    let modelKeepAliveMs: Int64? = nilOrValue(pigeonVar_list[18])
+    let analysisThreads: Int64? = nilOrValue(pigeonVar_list[19])
 
     return ApiFrameAnalysisConfig(
       skipFrames: skipFrames,
@@ -768,6 +785,8 @@ struct ApiFrameAnalysisConfig {
       analysisLoadTarget: analysisLoadTarget,
       lowLightThreshold: lowLightThreshold,
       maxDetections: maxDetections,
+      modelOnMotionOnly: modelOnMotionOnly,
+      modelKeepAliveMs: modelKeepAliveMs,
       analysisThreads: analysisThreads
     )
   }
@@ -790,6 +809,8 @@ struct ApiFrameAnalysisConfig {
       analysisLoadTarget,
       lowLightThreshold,
       maxDetections,
+      modelOnMotionOnly,
+      modelKeepAliveMs,
       analysisThreads,
     ]
   }

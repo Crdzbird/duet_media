@@ -79,6 +79,21 @@ class FrameAnalyzer(
     // hot-swap so a swap never silently reverts to the auto policy.
     private var analysisThreads = 0
 
+    // Motion-gated inference (roadmap P5.1). When enabled the model runs
+    // only on frames that saw motion, plus a forced run every
+    // [modelKeepAliveMs] so a subject that arrived without tripping the
+    // motion threshold is still found. While inference is skipped the
+    // last detection set is replayed — the scene did not move, so it is
+    // still the best estimate, and overlays/trackers stay steady rather
+    // than flickering objects out and back in.
+    private var modelOnMotionOnly = false
+    private var modelKeepAliveMs = DEFAULT_MODEL_KEEP_ALIVE_MS
+    private var lastInferenceMs = 0L
+    private var cachedBoxes: List<ApiDetectionBox>? = null
+    private var cachedObjectDetected = false
+    private var cachedObjectClassId: Long? = null
+    private var cachedObjectScore = 0.0
+
     // Adaptive cadence (P2.4). When [loadTarget] is set the effective skip
     // is re-solved on every delivered frame so the worker's busy fraction
     // (nativeAnalysisUs / (skip * frameIntervalUs)) tracks the target;
@@ -212,6 +227,16 @@ class FrameAnalyzer(
         // Fewer threads is the strongest lever against sustained heat.
         val threads = (config.analysisThreads ?: 0L).toInt()
         analysisThreads = threads
+        modelOnMotionOnly = config.modelOnMotionOnly ?: false
+        modelKeepAliveMs =
+            config.modelKeepAliveMs ?: DEFAULT_MODEL_KEEP_ALIVE_MS
+        // A new configuration invalidates the replay cache: its boxes
+        // describe the old model/threshold/allowlist.
+        lastInferenceMs = 0L
+        cachedBoxes = null
+        cachedObjectDetected = false
+        cachedObjectClassId = null
+        cachedObjectScore = 0.0
         // All native work (reset, model load) happens on the worker thread:
         // a model load takes hundreds of milliseconds (disk + interpreter
         // build) and would freeze preview callbacks if run on the camera
@@ -449,7 +474,28 @@ class FrameAnalyzer(
         var objectClassId: Long? = null
         var objectScore = 0.0
         var detectionBoxes: List<ApiDetectionBox>? = null
-        if (modelLoaded) {
+        // Motion gate (P5.1): inference is 50-150x the cost of motion
+        // detection, so a still scene must not pay for it. The keep-alive
+        // still forces a run periodically, and the first frame after
+        // configure always runs (lastInferenceMs == 0).
+        val nowMs = SystemClock.elapsedRealtime()
+        val runModel = modelLoaded && (
+            !modelOnMotionOnly ||
+                motionDetected ||
+                nowMs - lastInferenceMs >= modelKeepAliveMs
+            )
+        if (modelLoaded && !runModel) {
+            // Static scene: replay the last known detections unchanged.
+            // Deliberately does NOT re-run the consecutive-hit filter or
+            // fire detection actions — there is no new evidence, and a
+            // frozen scene must not re-trigger a photo or recording.
+            detectionBoxes = cachedBoxes
+            objectDetected = cachedObjectDetected
+            objectClassId = cachedObjectClassId
+            objectScore = cachedObjectScore
+        }
+        if (runModel) {
+            lastInferenceMs = nowMs
             val dets = detector.detectObjectsYuv(
                 yPlane, uPlane, vPlane, width, height,
                 yRowStride, uvRowStride, uvPixelStride, detectionThreshold,
@@ -508,6 +554,10 @@ class FrameAnalyzer(
                 lastWinnerClassId = null
                 winnerRunLength = 0
             }
+            cachedBoxes = detectionBoxes
+            cachedObjectDetected = objectDetected
+            cachedObjectClassId = objectClassId
+            cachedObjectScore = objectScore
         }
 
         nativeAnalysisUsEma =
@@ -556,6 +606,12 @@ class FrameAnalyzer(
         private const val MAX_MAX_DETECTIONS = 64
 
         private const val DEFAULT_DEBOUNCE_MS = 3000L
+
+        // Forced-inference interval for motion-gated analysis (P5.1):
+        // bounds how long a subject that never tripped the motion
+        // threshold can go unseen, and how stale a replayed detection
+        // set can get.
+        private const val DEFAULT_MODEL_KEEP_ALIVE_MS = 5000L
         private const val DEFAULT_LOW_LIGHT_THRESHOLD = 0.15
 
         // Luminance sampling step (pixels) along both axes.

@@ -257,6 +257,69 @@ The clearer power levers in the same run:
 `auto`. Changing a default on a throttled-device measurement would
 violate the roadmap's own gate; a cool-device sweep is the follow-up.
 
+## Motion-gated inference + cool-device sweep (2026-08-09, P5.1)
+
+Re-run on a COOLED device (`Thermal Status: 1`, light) over USB, which
+is what the earlier P3.6 run lacked. `model_skip1` reproduces the
+2026-08-07 baseline almost exactly (41.2 ms vs 41.8 ms), confirming the
+device was genuinely un-throttled at that point — `skip=1`, 0% drops.
+
+### P5.1 verdict: motion gating removes ~2/3 of the analysis CPU
+
+Same static scene, back to back, both at `skipFrames: 1`:
+
+```
+model_skip1        cpu_cores=0.76  analyze=41189us  fps=15.1  n=147  skip=1
+model_gated_static cpu_cores=0.24  analyze=  329us  fps=15.1  n=146  skip=1
+motion_human_skip1 cpu_cores=0.25  analyze=  954us  fps=14.9  n=144  (no model)
+```
+
+- **CPU 0.76 → 0.24 cores, a 68% cut**, and 0.24 IS the motion-only
+  floor (0.25): on a still scene, gated analysis costs what running no
+  model at all costs.
+- **Analysis cadence is unchanged** — 15.1 fps and n≈147 in both, 0-0.7%
+  drops. The saving is pure removed work, not fewer analyzed frames.
+- The `analyze` EMA collapses to 0.33 ms because inference genuinely
+  almost never ran; the keep-alive still forced periodic runs.
+
+This is the single largest power result measured on this device, and it
+costs nothing on a scene that IS moving — the gate simply passes.
+
+### Thread count, cool: still second-order (P3.6 confirmed)
+
+```
+model_threads_auto cpu_cores=0.86  analyze=63145us  skip=2  drop=14.8%
+model_threads_4    cpu_cores=0.59  analyze=64628us  skip=2
+model_threads_3    cpu_cores=0.59  analyze=52163us  skip=2
+model_threads_2    cpu_cores=0.54  analyze=52814us  skip=2
+model_threads_1    cpu_cores=0.54  analyze=52301us  skip=2
+```
+
+- **CPU moves only 0.59 → 0.54 across 4 → 1 threads (~8%)** — and
+  `auto` is *the same configuration as* `4`, yet measured 0.86 vs 0.59.
+  That 0.27 discrepancy for identical settings is larger than the whole
+  thread-count effect, so the CPU difference is **within run-to-run
+  noise**. Thread count is not a heat lever; the earlier prediction that
+  cooling the device would not change this is confirmed.
+- The one consistent signal is latency: fewer threads ran ~19% faster
+  (64.6 → 52.3 ms), reproducing the hot run's 115 → 88 ms. Wide-but-slow
+  loses to narrow-but-fast even at `Thermal Status: 1`.
+- The default stays `auto`. Two runs now agree there is no power win to
+  buy with it.
+
+### Cool-device power table (all `skip=1` unless noted)
+
+| Scenario | cpu_cores |
+|---|---|
+| Motion+human only | 0.25 |
+| **Model, motion-gated, static scene** | **0.24** |
+| Model, adaptive `loadTarget 0.3` | 0.32 |
+| Model + streaming | 0.55 |
+| Model (ungated) | 0.76 |
+| Model + recording | 0.91 |
+| Model, dual camera | 1.44 |
+| Model, CPU delegate | 1.92 |
+
 ## Readings
 
 - **Inference is the budget: ~42 ms/frame** (XNNPACK CPU). Motion+human
