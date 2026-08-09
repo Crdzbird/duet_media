@@ -160,10 +160,15 @@ typedef struct {
 /// (Android: NNAPI -> XNNPACK -> CPU; other platforms: XNNPACK -> CPU),
 /// 1 = NNAPI only-then-CPU, 2 = XNNPACK only-then-CPU, 3 = plain CPU.
 /// The rung actually chosen is readable via detector_delegate_name().
+/// `num_threads` caps the interpreter's thread pool: <= 0 auto-selects
+/// min(4, cores/2) (floor 2), and 1-8 pins it. Fewer threads is the
+/// main lever against sustained heat — inference dominates this
+/// pipeline's power draw, and dual mode runs two pools at once.
 FFI_PLUGIN_EXPORT int32_t detector_load_model(
     DetectorContext* ctx,
     const char* model_path,
-    int32_t delegate_preference
+    int32_t delegate_preference,
+    int32_t num_threads
 );
 
 /// Name of the delegate the loaded model runs on: "nnapi", "xnnpack" or

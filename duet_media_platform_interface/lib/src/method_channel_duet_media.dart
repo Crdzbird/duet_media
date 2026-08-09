@@ -603,6 +603,7 @@ extension on DuetFrameAnalysisConfig {
     analysisLoadTarget: analysisLoadTarget,
     lowLightThreshold: lowLightThreshold,
     maxDetections: maxDetections,
+    analysisThreads: analysisThreads,
   );
 }
 

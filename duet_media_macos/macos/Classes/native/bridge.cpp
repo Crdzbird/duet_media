@@ -32,13 +32,15 @@ FFI_PLUGIN_EXPORT const char* detector_last_error(const DetectorContext* ctx) {
 FFI_PLUGIN_EXPORT int32_t detector_load_model(
     DetectorContext* ctx,
     const char* model_path,
-    int32_t delegate_preference
+    int32_t delegate_preference,
+    int32_t num_threads
 ) {
     if (ctx == nullptr) return 0;
 #ifdef GUARD_NEST_TFLITE
-    return object_detector_load(ctx, model_path, delegate_preference) ? 1 : 0;
+    return object_detector_load(
+        ctx, model_path, delegate_preference, num_threads) ? 1 : 0;
 #else
-    (void)model_path; (void)delegate_preference;
+    (void)model_path; (void)delegate_preference; (void)num_threads;
     std::snprintf(ctx->last_error, sizeof(ctx->last_error),
                   "TFLite is not linked on this platform");
     return 0;

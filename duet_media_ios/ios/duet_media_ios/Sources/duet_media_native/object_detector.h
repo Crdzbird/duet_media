@@ -12,7 +12,8 @@
 
 /// Loads `model_path` into `ctx`. Returns true on success.
 bool object_detector_load(DetectorContext* ctx, const char* model_path,
-                          int32_t delegate_preference);
+                          int32_t delegate_preference,
+                          int32_t requested_threads);
 const char* object_detector_delegate_name(const DetectorContext* ctx);
 
 /// Runs detection on a Y-plane (expanded to RGB internally, resized to the

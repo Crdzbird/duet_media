@@ -4,6 +4,8 @@
   title/text/icon) on `startRecording`, plus the
   `background_recording_unavailable` and
   `recording_finalized_in_background` error codes.
+- `DuetFrameAnalysisConfig.analysisThreads` caps the inference thread
+  pool; null keeps the platform auto policy.
 - `startPreview` no longer overwrites a `DuetRecording`/`DuetPaused`
   state with `DuetPreviewing` — a recording that outlives a
   backgrounding stays reported as recording.

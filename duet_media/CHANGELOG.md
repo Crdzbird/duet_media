@@ -9,6 +9,13 @@
   capture in the background at all, so an in-flight recording is
   finalized there instead, keeping the clip playable rather than losing
   it to a suspended writer.
+- `analysisThreads` caps the inference thread pool (1-8; null keeps the
+  auto policy of `min(4, cores/2)`), and the README gains a "Reducing
+  heat and power" section ordering the levers. Measured on a Pixel 7
+  Pro: dual-camera analysis costs ~3x the CPU of single, and losing
+  XNNPACK costs 4.5x — both larger effects than thread count, which was
+  flat across 1-4 threads on an already-throttled device. The default
+  is unchanged pending a cool-device measurement.
 - Fixed: `startPreview` reported an active recording as `previewing`,
   so an app calling it on resume — the natural thing to do when a
   background recording survived — saw its own live recording as

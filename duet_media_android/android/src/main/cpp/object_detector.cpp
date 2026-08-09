@@ -246,7 +246,8 @@ int32_t run_and_parse(
 }  // namespace
 
 bool object_detector_load(DetectorContext* ctx, const char* model_path,
-                          int32_t delegate_preference) {
+                          int32_t delegate_preference,
+                          int32_t requested_threads) {
     if (ctx == nullptr || model_path == nullptr) return false;
     ctx->last_error[0] = '\0';
 
@@ -272,14 +273,21 @@ bool object_detector_load(DetectorContext* ctx, const char* model_path,
         destroy(st);
         return false;
     }
-    // Thread policy: min(4, hardware_concurrency / 2) but at least 2. Half
-    // the cores keeps the camera/encoder pipelines responsive on big.LITTLE
-    // phones, the cap of 4 avoids diminishing returns on big-core counts, and
-    // the floor of 2 (also the fallback when hardware_concurrency() returns
-    // 0) preserves the previous behavior on small devices.
-    const unsigned hc = std::thread::hardware_concurrency();
-    const int32_t num_threads = static_cast<int32_t>(
-        std::min(4u, std::max(2u, hc / 2u)));
+    // Thread policy. A caller-supplied count (>0) wins: inference threads
+    // are the dominant power draw in this pipeline, and on big.LITTLE
+    // phones each extra thread parks another big core at high clock, so
+    // trading a little latency for fewer threads is the main lever an app
+    // has against sustained heat. Two concurrent analyzers in dual mode
+    // double whatever is chosen here. Auto (<= 0) keeps the historical
+    // policy: min(4, hardware_concurrency / 2), floor 2.
+    int32_t num_threads = requested_threads;
+    if (num_threads <= 0) {
+        const unsigned hc = std::thread::hardware_concurrency();
+        num_threads = static_cast<int32_t>(
+            std::min(4u, std::max(2u, hc / 2u)));
+    } else if (num_threads > 8) {
+        num_threads = 8;
+    }
 
     st->options = TfLiteInterpreterOptionsCreate();
     TfLiteInterpreterOptionsSetNumThreads(st->options, num_threads);

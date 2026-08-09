@@ -164,6 +164,10 @@ final class FrameAnalyzer {
         detector_destroy(detectorContext)
     }
 
+    /// Inference thread cap from the last `configure`; replayed on model
+    /// hot-swap so a swap never reverts to the auto policy.
+    private var analysisThreads: Int32 = 0
+
     func configure(config: ApiFrameAnalysisConfig) {
         // Analyze 1 of every N frames (N >= 1). N = 1 analyzes every frame.
         skipFrames = max(1, config.skipFrames.map { Int($0) } ?? 3)
@@ -198,6 +202,10 @@ final class FrameAnalyzer {
         // state move to the analysis queue: a model load takes hundreds of
         // milliseconds and must never stall the calling camera queue, and
         // the queue hop also serializes it against any in-flight inference.
+        // Inference thread cap (roadmap P3.6): 0 = the native auto
+        // policy. Stored so a model hot-swap keeps the same cap.
+        analysisThreads = Int32(config.analysisThreads ?? 0)
+        let threads = analysisThreads
         let modelPath = config.modelPath
         analysisQueue.async { [weak self] in
             guard let self = self else { return }
@@ -210,7 +218,8 @@ final class FrameAnalyzer {
             detector_reset(self.detectorContext)
 
             if let path = modelPath {
-                self.modelLoaded = detector_load_model(self.detectorContext, path, 0) != 0
+                self.modelLoaded =
+                    detector_load_model(self.detectorContext, path, 0, threads) != 0
                 if !self.modelLoaded {
                     // Per-context message from the C library, read on this
                     // thread immediately after the failing call (the bridge
@@ -253,8 +262,8 @@ final class FrameAnalyzer {
             }
             self.runClassId = -1
             self.runLength = 0
-            let loaded =
-                detector_load_model(self.detectorContext, path, 0) != 0
+            let loaded = detector_load_model(
+                self.detectorContext, path, 0, self.analysisThreads) != 0
             if loaded {
                 self.modelLoaded = true
                 onDone(true, "")

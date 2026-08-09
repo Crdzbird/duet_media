@@ -75,6 +75,10 @@ class FrameAnalyzer(
     private var frameCounter = 0
     private var skipFrames = 3
 
+    // Inference thread cap from the last configure(); replayed on model
+    // hot-swap so a swap never silently reverts to the auto policy.
+    private var analysisThreads = 0
+
     // Adaptive cadence (P2.4). When [loadTarget] is set the effective skip
     // is re-solved on every delivered frame so the worker's busy fraction
     // (nativeAnalysisUs / (skip * frameIntervalUs)) tracks the target;
@@ -204,6 +208,10 @@ class FrameAnalyzer(
             else -> 0
         }
         val pref = delegatePref
+        // Inference thread cap (roadmap P3.6): 0 = the native auto policy.
+        // Fewer threads is the strongest lever against sustained heat.
+        val threads = (config.analysisThreads ?: 0L).toInt()
+        analysisThreads = threads
         // All native work (reset, model load) happens on the worker thread:
         // a model load takes hundreds of milliseconds (disk + interpreter
         // build) and would freeze preview callbacks if run on the camera
@@ -215,7 +223,7 @@ class FrameAnalyzer(
             winnerRunLength = 0
             detector.reset()
             modelLoaded = if (modelPath != null) {
-                val loaded = detector.loadModel(modelPath, pref)
+                val loaded = detector.loadModel(modelPath, pref, threads)
                 activeDelegate = detector.delegateName()
                 if (!loaded) {
                     // lastError() is per-context and must be read on the
@@ -245,10 +253,11 @@ class FrameAnalyzer(
      */
     fun setModel(modelPath: String, onDone: (Boolean, String) -> Unit) {
         val pref = delegatePref
+        val threads = analysisThreads
         analysisHandler.post {
             lastWinnerClassId = null
             winnerRunLength = 0
-            val loaded = detector.loadModel(modelPath, pref)
+            val loaded = detector.loadModel(modelPath, pref, threads)
             activeDelegate = detector.delegateName()
             if (loaded) {
                 modelLoaded = true
