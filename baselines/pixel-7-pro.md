@@ -136,6 +136,42 @@ pipeline is now the liveness marker). First frames encode ~2 s after
 the record tap (session reconfiguration), matching the MediaCodec
 engine's single-camera behavior.
 
+## Switch latency (2026-08-09, roadmap P3.5)
+
+Native tap→first-frame metric (`switch to <id> first-frame
+latency=…ms`, stamped at `switchCamera` entry, resolved on the first
+`onCaptureCompleted` of the NEW camera's session — the same event that
+resolves the Dart future). Profile build, 1080p preview, adb-driven
+flips, n=5 per direction:
+
+| Condition | →front | →back |
+|---|---|---|
+| Plain preview (sequential, baseline) | 266–291 ms (≈282) | 344–374 ms (≈364) |
+| Plain preview (warm-open prototype) | 293–313 ms (≈307) | 352–390 ms (≈367) |
+| Detection running on old camera (sequential) | 596 ms | — |
+| Detection running on old camera (warm-open) | 571–591 ms | — |
+
+- **Steady-state switching is inside the 400 ms budget** in both
+  directions. →back is consistently ~80 ms slower: the rear bring-up
+  spins the whole multi-lens stack (Lyric multicam nodes visible in
+  logcat).
+- **The first switch after a fresh app launch is NOT cold-expensive
+  anymore**: 283–305 ms, vs the 2.9 s recorded in the P0.3 baseline.
+  The P0.3 figure predates the delegate ladder and analyzer-lifecycle
+  work and was measured mid-benchmark with analysis active; treat it
+  as superseded.
+- **Switching away from a camera running detection costs ~+290 ms**
+  (~590 ms total). A warm-open variant (new device's `openCamera`
+  issued before the old teardown, per the roadmap hypothesis) was
+  prototyped and measured: no win — 596→~580 ms with detection,
+  neutral-to-slightly-worse on plain preview. The camera thread is not
+  the bottleneck (the analyzer's native close runs on its own worker;
+  the thread-busy window is single-digit ms): the cost is HAL-side
+  teardown of the old session's extra YUV analysis stream serializing
+  against the new camera's bring-up inside the camera HAL, which
+  app-side reordering cannot overlap. Warm-open reverted; the
+  diagnostic log stays.
+
 ## Readings
 
 - **Inference is the budget: ~42 ms/frame** (XNNPACK CPU). Motion+human

@@ -98,6 +98,11 @@ class SingleCameraSession(
                     cameraHandler.removeCallbacks(switchWatchdog)
                     val callback = pendingSwitchResult
                     pendingSwitchResult = null
+                    android.util.Log.i(
+                        "DuetMedia",
+                        "switch to $cameraId first-frame latency=" +
+                            "${SystemClock.elapsedRealtime() - switchStartedMs}ms",
+                    )
                     callback?.invoke(Result.success(Unit))
                 }
 
@@ -202,6 +207,10 @@ class SingleCameraSession(
     // 180°). Failed by open/configure failures or the watchdog.
     // Camera-thread-confined.
     private var pendingSwitchResult: ((Result<Unit>) -> Unit)? = null
+
+    // elapsedRealtime at switchCamera entry; only read while a switch is
+    // pending, for the first-frame latency diagnostic (roadmap P3.5).
+    private var switchStartedMs = 0L
     private val switchWatchdog = Runnable {
         pendingSwitchResult?.let {
             pendingSwitchResult = null
@@ -985,6 +994,7 @@ class SingleCameraSession(
                 onResult(Result.success(Unit))
                 return@runOnCameraThread
             }
+            switchStartedMs = SystemClock.elapsedRealtime()
             val cm = context.getSystemService(Context.CAMERA_SERVICE) as CameraManager
             if (cameraId !in cm.cameraIdList) {
                 onResult(
@@ -1005,7 +1015,12 @@ class SingleCameraSession(
 
             // Tear down everything device-scoped; the SurfaceProducer and
             // its texture are the whole point of switching in place — they
-            // survive untouched.
+            // survive untouched. Sequential close-then-open is deliberate:
+            // a warm-open variant (open the new device before the old
+            // teardown) was prototyped and measured on Pixel 7 Pro with no
+            // win — the switch cost is HAL-side stream teardown/bring-up,
+            // not camera-thread serialization (see
+            // baselines/pixel-7-pro.md, P3.5).
             captureSession?.close()
             captureSession = null
             repeatingBuilder = null
