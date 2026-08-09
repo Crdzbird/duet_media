@@ -1,3 +1,10 @@
+# 0.3.0
+
+- No functional changes; released in lockstep with the federated
+  packages. Background recording is an Android concern — macOS does not
+  revoke camera access from an unfocused app, so a recording already
+  continues and there is nothing to arrange.
+
 # 0.2.0
 
 First published release; consolidates all pre-release work.

@@ -1,3 +1,15 @@
+# 0.3.0
+
+- Background recording: a `camera|microphone` foreground service keeps a
+  recording alive while the app is backgrounded (Android denies camera
+  access to background apps). It starts with the recording — API 31+
+  refuses a camera-type foreground start from the background — and is
+  retired on every exit path, including the `maxDuration` auto-stop and
+  thermal shutdown, so the notification cannot outlive the camera. The
+  plugin declares the service; the host app declares the
+  `FOREGROUND_SERVICE*` permissions, so apps that never use the feature
+  do not inherit a Google Play foreground-service declaration.
+
 # 0.2.0
 
 First published release; consolidates all pre-release work.
@@ -18,11 +30,6 @@ First published release; consolidates all pre-release work.
   your root Gradle file to align it with another TFLite dependency.
   Per-camera analysis, class allowlist, consecutive-hit filtering, and
   detection auto-actions.
-- Background recording: a `camera|microphone` foreground service keeps a
-  recording alive while the app is backgrounded (Android denies camera
-  access to background apps). The plugin declares the service; the host
-  app declares the `FOREGROUND_SERVICE*` permissions, so apps that never
-  use the feature do not inherit a Play foreground-service declaration.
 - `saveToGallery`: scoped MediaStore inserts (no storage permission on
   API 29+) with GPS written into JPEG EXIF; media-scanner fallback below
   API 29.

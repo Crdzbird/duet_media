@@ -1,3 +1,19 @@
+# 0.3.0
+
+- **Background recording**: `startRecording(background:
+  DuetBackgroundRecording(...))` keeps a recording running while the app
+  is backgrounded. On Android this runs a foreground service with an
+  ongoing notification — the only mechanism the platform allows, since
+  background apps are denied the camera; the host app declares the
+  foreground-service permissions (see the README). iOS cannot continue
+  capture in the background at all, so an in-flight recording is
+  finalized there instead, keeping the clip playable rather than losing
+  it to a suspended writer.
+- Fixed: `startPreview` reported an active recording as `previewing`,
+  so an app calling it on resume — the natural thing to do when a
+  background recording survived — saw its own live recording as
+  stopped. It no longer downgrades a recording or paused state.
+
 # 0.2.0
 
 First published release; consolidates all pre-release work.
@@ -20,13 +36,6 @@ First published release; consolidates all pre-release work.
   encoders, so a 60 fps session produces a genuine 60 fps file. Cameras
   report `maxFps`, plus `maxHighSpeedFps` for the slow-motion rates that
   need a dedicated high-speed session this plugin does not create.
-- **Background recording** (Android): `startRecording(background:
-  DuetBackgroundRecording(...))` keeps a recording running while the app
-  is backgrounded, via a foreground service with an ongoing
-  notification. The host app declares the foreground-service
-  permissions. iOS cannot continue capture in the background at all —
-  an in-flight recording is finalized instead, so the clip stays
-  playable rather than being lost to a suspended writer.
 - `saveToGallery(path, album:, latitude:, longitude:)` copies a finished
   photo or video into the device gallery and returns its identifier,
   leaving the source file in place — scoped MediaStore on Android
