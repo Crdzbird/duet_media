@@ -30,20 +30,33 @@ object ThermalLadder {
     const val STATUS_CRITICAL = 4
     const val STATUS_EMERGENCY = 5
 
-    /** Analysis-skip multiplier for [status] (1 = full cadence). */
-    fun analysisSkipMultiplier(status: Int): Int = when {
-        status >= STATUS_CRITICAL -> 8
-        status >= STATUS_SEVERE -> 4
-        status >= STATUS_MODERATE -> 2
-        else -> 1
-    }
+    /**
+     * Analysis-skip multiplier for [status] (1 = full cadence).
+     *
+     * [ecoBias] (the `eco` power profile, roadmap P5.2) shifts the
+     * ladder one rung earlier, so cadence is shed while the device is
+     * merely warm instead of waiting for it to be hot. Reacting at
+     * MODERATE means the heat has already been produced; eco trades a
+     * little responsiveness to avoid producing it.
+     */
+    fun analysisSkipMultiplier(status: Int, ecoBias: Boolean = false): Int =
+        when (val s = if (ecoBias) status + 1 else status) {
+            in STATUS_CRITICAL..Int.MAX_VALUE -> 8
+            STATUS_SEVERE -> 4
+            STATUS_MODERATE -> 2
+            else -> 1
+        }
 
-    /** Stream pacing-interval multiplier for [status] (1 = configured fps). */
-    fun streamIntervalMultiplier(status: Int): Long = when {
-        status >= STATUS_CRITICAL -> 4L
-        status >= STATUS_SEVERE -> 2L
-        else -> 1L
-    }
+    /**
+     * Stream pacing-interval multiplier for [status] (1 = configured
+     * fps); [ecoBias] shifts the ladder one rung earlier as above.
+     */
+    fun streamIntervalMultiplier(status: Int, ecoBias: Boolean = false): Long =
+        when (val s = if (ecoBias) status + 1 else status) {
+            in STATUS_CRITICAL..Int.MAX_VALUE -> 4L
+            STATUS_SEVERE -> 2L
+            else -> 1L
+        }
 
     /** Whether [status] requires the emergency stop (finalize + halt). */
     fun isEmergency(status: Int): Boolean = status >= STATUS_EMERGENCY

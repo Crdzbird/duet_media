@@ -31,6 +31,7 @@ export 'package:duet_media_platform_interface/duet_media_platform_interface.dart
         DuetPaused,
         DuetPhotoCaptureConfig,
         DuetPipPosition,
+        DuetPowerProfile,
         DuetPreviewing,
         DuetRecording,
         DuetRecordingEngine,

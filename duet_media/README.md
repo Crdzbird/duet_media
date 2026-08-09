@@ -386,6 +386,28 @@ slower: Android throttles, and the plugin's own thermal ladder starts
 dropping analysis cadence. If your device runs hot, these are the levers
 in rough order of effect.
 
+**Start with a profile.** The knobs below all exist individually, but
+the good combinations are not obvious — `DuetPowerProfile` picks them:
+
+```dart
+await media.startFrameAnalysis(
+  DuetFrameAnalysisConfig.forProfile(
+    DuetPowerProfile.eco,
+    modelPath: model,
+  ),
+);
+```
+
+`eco` gates the model on motion, holds analysis to ~20% of the frame
+budget, caps inference threads, and sheds cadence one thermal rung
+earlier than the others — it degrades while the device is warming rather
+than after it is hot. `balanced` caps analysis at about half the frame
+budget; `performance` caps nothing and is roughly the configuration that
+gets devices hot, which is fine for short interactive sessions. Any
+derived knob can be overridden by naming it explicitly.
+
+The individual levers, in measured order of effect:
+
 **1. Run the model only when something moves.** Motion detection costs
 well under a millisecond; inference costs tens of milliseconds. A camera
 watching a still scene otherwise pays full inference to find nothing.

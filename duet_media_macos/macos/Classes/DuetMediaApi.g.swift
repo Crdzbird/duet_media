@@ -719,6 +719,12 @@ struct ApiFrameAnalysisConfig {
   /// historical default of 16. The model's own post-process cap (often
   /// 25) still applies underneath.
   var maxDetections: Int64? = nil
+  /// Power profile name ('eco', 'balanced' or 'performance'). Only
+  /// 'eco' changes platform behavior today: it biases the thermal
+  /// ladder one rung earlier, so analysis cadence and stream fps are
+  /// shed before the device is hot rather than after. The other knobs a
+  /// profile implies are resolved in Dart.
+  var powerProfile: String? = nil
   /// Runs the object-detection model only on frames where motion was
   /// detected (roadmap P5.1). Null/false keeps the historical behavior
   /// of inferring on every analyzed frame.
@@ -763,9 +769,10 @@ struct ApiFrameAnalysisConfig {
     let analysisLoadTarget: Double? = nilOrValue(pigeonVar_list[14])
     let lowLightThreshold: Double? = nilOrValue(pigeonVar_list[15])
     let maxDetections: Int64? = nilOrValue(pigeonVar_list[16])
-    let modelOnMotionOnly: Bool? = nilOrValue(pigeonVar_list[17])
-    let modelKeepAliveMs: Int64? = nilOrValue(pigeonVar_list[18])
-    let analysisThreads: Int64? = nilOrValue(pigeonVar_list[19])
+    let powerProfile: String? = nilOrValue(pigeonVar_list[17])
+    let modelOnMotionOnly: Bool? = nilOrValue(pigeonVar_list[18])
+    let modelKeepAliveMs: Int64? = nilOrValue(pigeonVar_list[19])
+    let analysisThreads: Int64? = nilOrValue(pigeonVar_list[20])
 
     return ApiFrameAnalysisConfig(
       skipFrames: skipFrames,
@@ -785,6 +792,7 @@ struct ApiFrameAnalysisConfig {
       analysisLoadTarget: analysisLoadTarget,
       lowLightThreshold: lowLightThreshold,
       maxDetections: maxDetections,
+      powerProfile: powerProfile,
       modelOnMotionOnly: modelOnMotionOnly,
       modelKeepAliveMs: modelKeepAliveMs,
       analysisThreads: analysisThreads
@@ -809,6 +817,7 @@ struct ApiFrameAnalysisConfig {
       analysisLoadTarget,
       lowLightThreshold,
       maxDetections,
+      powerProfile,
       modelOnMotionOnly,
       modelKeepAliveMs,
       analysisThreads,

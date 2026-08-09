@@ -9,6 +9,13 @@
   capture in the background at all, so an in-flight recording is
   finalized there instead, keeping the clip playable rather than losing
   it to a suspended writer.
+- **`DuetPowerProfile`** (`eco`/`balanced`/`performance`) with
+  `DuetFrameAnalysisConfig.forProfile(...)`: one switch for the
+  power-related knobs, since the individual settings existed but the
+  good combinations did not. `eco` also biases the Android thermal
+  ladder one rung earlier, so cadence is shed while the device warms
+  instead of after it is hot. Explicit arguments override whatever the
+  profile would have picked.
 - **`modelOnMotionOnly`**: runs the object-detection model only on
   frames where motion was detected, with a keep-alive (default 5 s) that
   forces a periodic run so a subject arriving below the motion threshold
