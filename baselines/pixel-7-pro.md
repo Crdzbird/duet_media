@@ -320,6 +320,45 @@ model_threads_1    cpu_cores=0.54  analyze=52301us  skip=2
 | Model, dual camera | 1.44 |
 | Model, CPU delegate | 1.92 |
 
+## Shared dual-analysis worker (2026-08-09, roadmap P5.3)
+
+Before: each dual analyzer owned a worker thread, so two XNNPACK pools
+of 4 threads ran concurrently on 8 cores. After: both analyzers post to
+ONE worker, so exactly one pool is hot at a time.
+
+The two runs sat at different thermal rungs (dual runs last, when the
+device is warm: `skip=4` before, `skip=8` after), so raw CPU is not
+directly comparable. **The dual:single latency ratio within each run
+is**, because single-camera analysis was measured minutes earlier in
+both at effectively identical cost (41.2 ms vs 42.4 ms):
+
+| | single | dual (per camera) | ratio |
+|---|---|---|---|
+| Independent workers | 41.2 ms | 202.5 ms | **4.9x** |
+| Shared worker | 42.4 ms | 98.1 ms | **2.3x** |
+
+- **Contention overhead is essentially gone.** Two cameras taking turns
+  on one pool *must* cost ~2x; 2.3x is that floor. The previous 4.9x
+  means roughly 3x of the cost was threads waiting on each other, not
+  computing — an 8-thread pool set against 8 cores also running the
+  camera, encoder and UI.
+- **Dropped frames collapsed**: 19.1%/18.8% → 3.0%/9.1%. Faster
+  inference returns the worker to the queue sooner, so fewer staged
+  frames go stale.
+- Total CPU fell 1.44 → 1.11 cores (-23%), but the run-3 dual scenario
+  was at `skip=8` vs `skip=4`, so this number carries the thermal
+  difference with it and should not be quoted as the isolated effect.
+  CPU per inference did NOT measurably improve — the win here is
+  latency and freshness, not fewer joules per detection.
+- Latency halved *despite* run 3's dual being in a hotter state, which
+  is the strongest single indication the effect is real rather than a
+  thermal artifact.
+
+Kept. Single-camera targets are unchanged (nothing to contend with) and
+each analyzer keeps its own detector context — motion detection compares
+consecutive frames of the SAME camera, so a shared context would report
+motion on every frame.
+
 ## Readings
 
 - **Inference is the budget: ~42 ms/frame** (XNNPACK CPU). Motion+human

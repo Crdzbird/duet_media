@@ -999,6 +999,12 @@ class DualCameraSession(
         // degrades to motion-only and surfaces as a `model_load_failed`
         // error event. handleDetectionEvent posts itself to the primary
         // thread, so firing from the worker is safe.
+        // Both cameras analysing: give the analyzers ONE worker so their
+        // inferences serialize (P5.3). A single-camera target keeps its
+        // own thread — there is nothing to contend with.
+        val worker =
+            if (target == ApiDetectionCamera.BOTH) sharedAnalysisWorker() else null
+
         if (target == ApiDetectionCamera.BACK || target == ApiDetectionCamera.BOTH) {
             val analyzer = FrameAnalyzer(
                 flutterApi, primaryCameraId, ApiLensDirection.BACK,
@@ -1008,6 +1014,7 @@ class DualCameraSession(
                 onModelLoadError = { message ->
                     sessionManager.sendError("model_load_failed", message, primaryCameraId)
                 },
+                sharedWorker = worker,
             )
             analyzer.configure(config)
             analyzer.thermalSkipMultiplier =
@@ -1028,6 +1035,7 @@ class DualCameraSession(
                 onModelLoadError = { message ->
                     sessionManager.sendError("model_load_failed", message, secondaryCameraId)
                 },
+                sharedWorker = worker,
             )
             analyzer.configure(config)
             analyzer.thermalSkipMultiplier =
@@ -2132,6 +2140,32 @@ class DualCameraSession(
         if (analyzer == null) return
         analyzer.stop()
         handler.post { analyzer.close() }
+        // Retire the shared worker once neither analyzer needs it. Posted
+        // to the same worker so it lands after both closes.
+        if (frameAnalyzer == null && secondaryFrameAnalyzer == null) {
+            releaseSharedAnalysisWorker()
+        }
+    }
+
+    // Single worker shared by both analyzers when analysing BOTH cameras
+    // (roadmap P5.3), so their inferences serialize rather than running
+    // two 4-thread XNNPACK pools against 8 cores.
+    private var sharedAnalysisThread: HandlerThread? = null
+
+    /** Starts (once) and returns the shared analysis worker. */
+    private fun sharedAnalysisWorker(): Handler {
+        val existing = sharedAnalysisThread
+        if (existing != null) return Handler(existing.looper)
+        val thread = HandlerThread("FrameAnalysis-dual").apply { start() }
+        sharedAnalysisThread = thread
+        return Handler(thread.looper)
+    }
+
+    /** Quits the shared worker after the analyzers' closes have run. */
+    private fun releaseSharedAnalysisWorker() {
+        val thread = sharedAnalysisThread ?: return
+        sharedAnalysisThread = null
+        Handler(thread.looper).post { thread.quitSafely() }
     }
 
     /** Cancels any armed photo-capture watchdog (always on [primaryHandler]). */

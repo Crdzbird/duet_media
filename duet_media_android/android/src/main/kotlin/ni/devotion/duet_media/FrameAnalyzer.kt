@@ -62,15 +62,37 @@ class FrameAnalyzer(
     private val lensDirection: ApiLensDirection,
     private val onDetectionEvent: (Long) -> Unit = {},
     private val onModelLoadError: (String) -> Unit = {},
+    /**
+     * Worker to run native detector calls on. When null this analyzer
+     * creates and owns its own thread (single-camera behavior).
+     *
+     * Dual mode passes ONE worker to both analyzers (roadmap P5.3) so
+     * their inferences serialize instead of running concurrently. Two
+     * concurrent XNNPACK pools of 4 threads each oversubscribe an
+     * 8-core phone: measured on a Pixel 7 Pro, per-inference latency
+     * went 41 ms single-camera to ~202 ms in dual (4.9x) while CPU only
+     * doubled — i.e. the extra power bought descheduled threads, not
+     * work. Sharing the worker keeps exactly one pool hot at a time.
+     *
+     * Safe because analyzers share no state: each owns its own
+     * [NativeDetector], and posting to one looper preserves each
+     * analyzer's own call ordering.
+     */
+    sharedWorker: Handler? = null,
 ) {
     private val mainHandler = Handler(Looper.getMainLooper())
     private val detector = NativeDetector()
 
     // Worker that owns ALL native detector calls (load, reset, inference,
     // close), so they are mutually ordered without locks.
-    private val analysisThread =
-        HandlerThread("FrameAnalysis-$cameraId").apply { start() }
-    private val analysisHandler = Handler(analysisThread.looper)
+    private val analysisThread: HandlerThread? =
+        if (sharedWorker == null) {
+            HandlerThread("FrameAnalysis-$cameraId").apply { start() }
+        } else {
+            null
+        }
+    private val analysisHandler: Handler =
+        sharedWorker ?: Handler(analysisThread!!.looper)
 
     private var frameCounter = 0
     private var skipFrames = 3
@@ -315,7 +337,9 @@ class FrameAnalyzer(
      */
     fun close() {
         analysisHandler.post { detector.close() }
-        analysisThread.quitSafely()
+        // Only quit a thread this analyzer created: a shared worker is
+        // owned by the session and may still serve the other camera.
+        analysisThread?.quitSafely()
     }
 
     /**
