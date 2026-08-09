@@ -1,3 +1,11 @@
+# 0.4.0
+
+- Motion-gated inference, duty-cycled analysis and idle suspension are
+  implemented symmetrically with Android.
+- `previewEnabled` is accepted and documented as a no-op: iOS feeds
+  preview and analysis from one `AVCaptureVideoDataOutput`, so there is
+  no separate preview stream to switch off.
+
 # 0.3.0
 
 - Recordings are finalized when the app enters the background: iOS

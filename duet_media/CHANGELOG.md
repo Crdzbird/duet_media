@@ -1,14 +1,9 @@
-# 0.3.0
+# 0.4.0
 
-- **Background recording**: `startRecording(background:
-  DuetBackgroundRecording(...))` keeps a recording running while the app
-  is backgrounded. On Android this runs a foreground service with an
-  ongoing notification — the only mechanism the platform allows, since
-  background apps are denied the camera; the host app declares the
-  foreground-service permissions (see the README). iOS cannot continue
-  capture in the background at all, so an in-flight recording is
-  finalized there instead, keeping the clip playable rather than losing
-  it to a suspended writer.
+Sustained-power release. Every claim below carries a Pixel 7 Pro
+measurement from `baselines/pixel-7-pro.md`; two proposed optimizations
+were measured and rejected rather than shipped.
+
 - **`DuetPowerProfile`** (`eco`/`balanced`/`performance`) with
   `DuetFrameAnalysisConfig.forProfile(...)`: one switch for the
   power-related knobs, since the individual settings existed but the
@@ -48,6 +43,29 @@
   XNNPACK costs 4.5x — both larger effects than thread count, which was
   flat across 1-4 threads on an already-throttled device. The default
   is unchanged pending a cool-device measurement.
+- Guidance, from the measurements: on a mostly-still scene
+  `modelOnMotionOnly` alone costs the same as full `eco` (0.23 vs 0.20
+  cores) while analysing four times as many frames, so gating alone is
+  the better pick there and `eco` earns its keep on scenes that move.
+  The README carries the table and the decision.
+- Measured and NOT changed: the default inference thread count (CPU was
+  flat across 1-4 threads on both a hot and a cool device, smaller than
+  the spread between two runs of the same configuration), and the
+  frame-path double copy (82 us/frame — 0.16% of the analysis budget;
+  the original estimate assumed full-resolution frames, but the analysis
+  reader is a fixed 320x240).
+
+# 0.3.0
+
+- **Background recording**: `startRecording(background:
+  DuetBackgroundRecording(...))` keeps a recording running while the app
+  is backgrounded. On Android this runs a foreground service with an
+  ongoing notification — the only mechanism the platform allows, since
+  background apps are denied the camera; the host app declares the
+  foreground-service permissions (see the README). iOS cannot continue
+  capture in the background at all, so an in-flight recording is
+  finalized there instead, keeping the clip playable rather than losing
+  it to a suspended writer.
 - Fixed: `startPreview` reported an active recording as `previewing`,
   so an app calling it on resume — the natural thing to do when a
   background recording survived — saw its own live recording as

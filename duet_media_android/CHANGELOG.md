@@ -1,4 +1,4 @@
-# 0.3.0
+# 0.4.0
 
 - The `eco` power profile biases the thermal ladder one rung earlier
   (analysis cadence and stream fps), degrading while the device warms
@@ -10,6 +10,13 @@
   and dropped frames fell from ~19% to 3-9%. Each camera keeps its own
   detector context, since motion detection compares consecutive frames
   of the same camera.
+- Motion-gated inference, duty-cycled analysis, idle suspension, an
+  inference thread cap, and analysis-only sessions
+  (`previewEnabled: false`), where the capture session drops the preview
+  target so the camera produces only the analysis stream.
+
+# 0.3.0
+
 - Background recording: a `camera|microphone` foreground service keeps a
   recording alive while the app is backgrounded (Android denies camera
   access to background apps). It starts with the recording — API 31+
