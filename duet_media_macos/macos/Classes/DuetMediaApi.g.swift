@@ -281,6 +281,17 @@ struct ApiCameraDescription {
   var exposureOffsetStep: Double? = nil
   /// Whether the camera has a flash unit usable for stills and torch.
   var hasFlash: Bool? = nil
+  /// Highest frame rate the camera sustains in a normal capture session
+  /// (F3.2) — the ceiling for `ApiResolutionConfig.fps`. Null when the
+  /// platform did not report frame-rate ranges.
+  var maxFps: Int64? = nil
+  /// Highest frame rate reachable through the platform's dedicated
+  /// high-speed (slow-motion) capture path — Android's constrained
+  /// high-speed session, iOS's high-frame-rate formats. Null when the
+  /// camera has none. Not selectable through this plugin: reported so
+  /// apps can tell "this device cannot" from "this plugin caps at
+  /// [maxFps]".
+  var maxHighSpeedFps: Int64? = nil
 
 
   // swift-format-ignore: AlwaysUseLowerCamelCase
@@ -294,6 +305,8 @@ struct ApiCameraDescription {
     let maxExposureOffset: Double? = nilOrValue(pigeonVar_list[6])
     let exposureOffsetStep: Double? = nilOrValue(pigeonVar_list[7])
     let hasFlash: Bool? = nilOrValue(pigeonVar_list[8])
+    let maxFps: Int64? = nilOrValue(pigeonVar_list[9])
+    let maxHighSpeedFps: Int64? = nilOrValue(pigeonVar_list[10])
 
     return ApiCameraDescription(
       id: id,
@@ -304,7 +317,9 @@ struct ApiCameraDescription {
       minExposureOffset: minExposureOffset,
       maxExposureOffset: maxExposureOffset,
       exposureOffsetStep: exposureOffsetStep,
-      hasFlash: hasFlash
+      hasFlash: hasFlash,
+      maxFps: maxFps,
+      maxHighSpeedFps: maxHighSpeedFps
     )
   }
   func toList() -> [Any?] {
@@ -318,6 +333,8 @@ struct ApiCameraDescription {
       maxExposureOffset,
       exposureOffsetStep,
       hasFlash,
+      maxFps,
+      maxHighSpeedFps,
     ]
   }
 }

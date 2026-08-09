@@ -59,7 +59,9 @@ enum DeviceCapabilityInspector {
                 minExposureOffset: Double(device.minExposureTargetBias),
                 maxExposureOffset: Double(device.maxExposureTargetBias),
                 exposureOffsetStep: nil,
-                hasFlash: device.hasFlash
+                hasFlash: device.hasFlash,
+                maxFps: maxFrameRate(for: device, highSpeedOnly: false),
+                maxHighSpeedFps: maxFrameRate(for: device, highSpeedOnly: true)
             ))
         }
 
@@ -78,6 +80,33 @@ enum DeviceCapabilityInspector {
     }
 
     // MARK: - Private
+
+    /// Highest frame rate across [device]'s formats (F3.2).
+    ///
+    /// A "high-speed" format is one whose rate exceeds what a standard
+    /// session preset selects — AVFoundation exposes no explicit flag, so
+    /// they are separated by the [highSpeedThreshold] rate: at or below it
+    /// a format is reachable by pinning `activeVideoMinFrameDuration` on a
+    /// preset-configured session, above it the app must select
+    /// `activeFormat` explicitly (slow-motion capture). Returns nil when
+    /// no format qualifies.
+    private static func maxFrameRate(
+        for device: AVCaptureDevice, highSpeedOnly: Bool
+    ) -> Int64? {
+        var best: Double = 0
+        for format in device.formats {
+            for range in format.videoSupportedFrameRateRanges {
+                let rate = range.maxFrameRate
+                let isHighSpeed = rate > highSpeedThreshold
+                guard isHighSpeed == highSpeedOnly else { continue }
+                best = max(best, rate)
+            }
+        }
+        return best > 0 ? Int64(best.rounded()) : nil
+    }
+
+    /// Frame rates above this need an explicit `activeFormat` selection.
+    private static let highSpeedThreshold: Double = 60
 
     private static func maxResolutionPreset(for device: AVCaptureDevice?) -> ApiResolutionPreset {
         guard let device = device else { return .hd720 }

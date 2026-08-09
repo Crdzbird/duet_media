@@ -172,6 +172,34 @@ flips, n=5 per direction:
   app-side reordering cannot overlap. Warm-open reverted; the
   diagnostic log stays.
 
+## High-fps capture (2026-08-09, roadmap F3.2)
+
+Reported capabilities (back camera): `maxFps=60`,
+`maxHighSpeedFps=240` — the AE target ranges advertise
+[15,15] [15,30] [30,30] [15,60] [60,60] for a NORMAL session, and the
+high-speed table adds 1080p/720p at 120 and 240 (batch size 8) behind a
+constrained high-speed session.
+
+1080p single-camera recordings, `ffprobe` on the pulled files:
+
+| Requested fps | Declared (r_frame_rate) | Actual (frames/duration) |
+|---|---|---|
+| 60 | 59.94 | 985 / 16.56 s = **59.5** |
+| 30 (control) | 29.83 | 280 / 9.37 s = **29.9** |
+
+- **60 fps needs no special session on this device** — the existing AE
+  target-range pinning selects [60,60], and the only thing that was
+  missing is that the encoders hardcoded 30, which would have muxed a
+  60 fps feed as a half-speed 30 fps track. Both Android engines and
+  the iOS writer now take the session's fps.
+- **120/240 remain out of scope**: they require
+  `CameraConstrainedHighSpeedCaptureSession` (Android) or explicit
+  `activeFormat` selection above 60 (iOS), and the Android high-speed
+  session accepts at most two surfaces with no ImageReader — i.e. it
+  cannot coexist with this plugin's YUV analysis stream. Reported to
+  Dart as `maxHighSpeedFps` so apps can tell the device's limit from
+  the plugin's.
+
 ## Readings
 
 - **Inference is the budget: ~42 ms/frame** (XNNPACK CPU). Motion+human

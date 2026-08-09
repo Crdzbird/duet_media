@@ -187,6 +187,19 @@ class ApiCameraDescription {
 
   /// Whether the camera has a flash unit usable for stills and torch.
   final bool? hasFlash;
+
+  /// Highest frame rate the camera sustains in a normal capture session
+  /// (F3.2) — the ceiling for `ApiResolutionConfig.fps`. Null when the
+  /// platform did not report frame-rate ranges.
+  final int? maxFps;
+
+  /// Highest frame rate reachable through the platform's dedicated
+  /// high-speed (slow-motion) capture path — Android's constrained
+  /// high-speed session, iOS's high-frame-rate formats. Null when the
+  /// camera has none. Not selectable through this plugin: reported so
+  /// apps can tell "this device cannot" from "this plugin caps at
+  /// [maxFps]".
+  final int? maxHighSpeedFps;
 }
 
 class ApiCameraMode {

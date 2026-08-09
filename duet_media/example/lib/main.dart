@@ -41,6 +41,10 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
   // snapshots capabilities during initialize()).
   DuetDeviceCapabilities? _capabilities;
   bool _isDualMode = false;
+
+  /// Capture/record frame rate for single mode (F3.2). Toggled between 30
+  /// and the active camera's reported ceiling by the fps chip.
+  int _targetFps = 30;
   String _statusMessage = 'Tap "Initialize" to start';
 
   StreamSubscription<DuetCaptureEvent>? _eventSubscription;
@@ -454,9 +458,12 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
 
     try {
       final mode = _buildCameraMode(caps);
+      // High-fps (F3.2): 60 applies only in single mode — dual mode is
+      // already hardware-bound at 30. The camera's reported maxFps caps
+      // the request so a device without 60 keeps its native cadence.
       final resolution = _isDualMode
           ? const DuetResolutionConfig(preset: DuetResolutionPreset.hd720)
-          : const DuetResolutionConfig();
+          : DuetResolutionConfig(fps: _targetFps);
 
       // The controller snapshots capabilities/texture ids/active camera
       // into its value and starts mirroring the platform streams.
@@ -1212,6 +1219,7 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
                   ),
                 ],
               ),
+              _buildFpsSelector(value),
             ] else ...[
               _buildExposureSlider(value),
               Row(
@@ -1289,6 +1297,56 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
 
   /// Exposure-compensation slider (F1.1), clamped to the active camera's
   /// reported EV range; hidden when the camera reports none.
+  /// Frame-rate chips (F3.2), shown before initialize since fps is a
+  /// session-creation knob. Offers 30 plus whatever ceiling the active
+  /// camera reports (60 on most flagships); high-speed-only rates are
+  /// surfaced as a caption because this plugin cannot record them.
+  Widget _buildFpsSelector(DuetCameraValue value) {
+    // Read from the startup capability query, not the controller value:
+    // fps is a session-creation argument, so the chips must be usable
+    // BEFORE initialize() runs.
+    final cameras = _capabilities?.cameras;
+    final camera = cameras == null || cameras.isEmpty
+        ? null
+        : cameras.firstWhere(
+            (c) => c.id == (value.activeCameraId ?? _backCameraId),
+            orElse: () => cameras.first,
+          );
+    final maxFps = camera?.maxFps ?? 30;
+    final options = <int>{30, if (maxFps >= 60) 60}.toList()..sort();
+    if (options.length < 2) return const SizedBox.shrink();
+    final highSpeed = camera?.maxHighSpeedFps;
+
+    return Padding(
+      padding: const EdgeInsets.only(top: 8),
+      child: Column(
+        children: [
+          Wrap(
+            spacing: 8,
+            crossAxisAlignment: WrapCrossAlignment.center,
+            children: [
+              const Text('Capture fps'),
+              for (final fps in options)
+                ChoiceChip(
+                  label: Text('$fps'),
+                  selected: _targetFps == fps,
+                  onSelected: _isDualMode
+                      ? null
+                      : (_) => setState(() => _targetFps = fps),
+                ),
+            ],
+          ),
+          if (highSpeed != null)
+            Text(
+              'device also has ${highSpeed}fps slow-motion '
+              '(needs a high-speed session — not supported here)',
+              style: Theme.of(context).textTheme.bodySmall,
+            ),
+        ],
+      ),
+    );
+  }
+
   Widget _buildExposureSlider(DuetCameraValue value) {
     final camera = value.activeCamera;
     final min = camera?.minExposureOffset;

@@ -2445,6 +2445,17 @@ class DualCameraSession(
      * [recordAudio] false skips the audio source AND encoder entirely
      * (video-only files, no microphone access).
      */
+    /**
+     * Frame rate this camera's encoder declares (F3.2): the configured
+     * target fps for that lens, or 30 when none was set. Recording at a
+     * rate the muxer does not match plays back at the wrong speed.
+     */
+    private fun recordingFpsFor(cameraId: String): Double {
+        val fps =
+            if (cameraId == primaryCameraId) primaryTargetFps else secondaryTargetFps
+        return (fps ?: DEFAULT_RECORDING_FPS).toDouble()
+    }
+
     @SuppressLint("MissingPermission")
     private fun createMediaRecorder(
         outputFile: File,
@@ -2473,9 +2484,13 @@ class DualCameraSession(
                         ?.toInt()
                         ?: DEFAULT_VIDEO_BITRATE,
                 )
-                setVideoFrameRate(30)
-                // Timelapse (F3.2): capture at 30/speed fps, play at 30.
-                timelapseSpeed?.let { setCaptureRate(30.0 / it) }
+                // Encode at the rate this camera is actually delivering
+                // (F3.2) — a 60 fps session muxed as 30 plays back at
+                // half speed.
+                val fps = recordingFpsFor(cameraId)
+                setVideoFrameRate(fps.toInt())
+                // Timelapse (F3.2): capture at fps/speed, play at fps.
+                timelapseSpeed?.let { setCaptureRate(fps / it) }
                 setVideoSize(resolution.width, resolution.height)
                 setVideoEncoder(videoEncoderFor(videoCodec))
                 if (recordAudio) {
@@ -2701,6 +2716,7 @@ class DualCameraSession(
                 pipFraction = (composite.pipFraction ?: 0.3)
                     .toFloat().coerceIn(0.15f, 0.5f),
                 insetRelativeRotationDegrees = relativeRotation,
+                frameRate = recordingFpsFor(mainCameraId).toInt(),
             )
             compositePipeline = pipeline
             compositePrimarySurface =
@@ -2869,6 +2885,10 @@ class DualCameraSession(
          * Default per-camera video encoding bitrate when none is configured
          * (bits/sec) — lower than single mode since two encoders run at once.
          */
+        // Encoder frame rate when a camera was initialized without an
+        // explicit fps (F3.2).
+        private const val DEFAULT_RECORDING_FPS = 30
+
         private const val DEFAULT_VIDEO_BITRATE = 6_000_000
 
         /** Floor for configured video bitrates (bits/sec). */

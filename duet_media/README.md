@@ -171,6 +171,34 @@ media.captureEventStream.listen((event) {
 });
 ```
 
+### Frame rate
+
+`fps` is a session-creation knob: it pins the sensor cadence (Android AE
+target range, iOS frame durations) and is the rate recordings are muxed
+at, so a 60 fps session produces a genuine 60 fps file rather than one
+that claims 30 and plays back at half speed.
+
+```dart
+final caps = await media.queryDeviceCapabilities();
+final back = caps.cameras.firstWhere(
+  (c) => c.lensDirection == DuetLensDirection.back,
+);
+
+await media.initialize(
+  mode: SingleCameraMode(cameraId: back.id),
+  primaryResolution: DuetResolutionConfig(
+    fps: (back.maxFps ?? 30) >= 60 ? 60 : 30,
+  ),
+);
+```
+
+Check `maxFps` first: asking for more than a camera sustains is not an
+error, the platform simply keeps the rate it can deliver. `maxHighSpeedFps`
+reports the device's slow-motion ceiling (120/240 on many flagships) —
+those rates need a dedicated high-speed capture session that cannot run
+the analysis stream, which this plugin does not create. Dual mode runs at
+30: two concurrent streams are already at the hardware's limit.
+
 ### Detection with auto-actions
 
 Detection runs natively on the camera thread. Without a model it does
