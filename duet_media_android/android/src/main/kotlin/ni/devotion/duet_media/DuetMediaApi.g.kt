@@ -734,6 +734,25 @@ data class ApiFrameAnalysisConfig (
    */
   val maxDetections: Long? = null,
   /**
+   * Runs the object-detection model only on frames where motion was
+   * detected (roadmap P5.1). Null/false keeps the historical behavior
+   * of inferring on every analyzed frame.
+   *
+   * Motion costs ~0.7 ms; inference costs tens of ms, so a static
+   * scene otherwise pays full inference to find nothing. While the
+   * scene is still, the previous frame's detections are replayed —
+   * nothing moved, so they remain the best estimate — and detection
+   * ACTIONS fire only on frames that actually ran inference.
+   */
+  val modelOnMotionOnly: Boolean? = null,
+  /**
+   * Longest gap between forced inferences when [modelOnMotionOnly] is
+   * on (default 5000 ms). Bounds how long a subject that arrived
+   * without tripping the motion threshold can go unnoticed, and how
+   * stale a replayed detection set can get.
+   */
+  val modelKeepAliveMs: Long? = null,
+  /**
    * Caps the inference thread pool (1-8); null uses the platform's auto
    * policy — min(4, cores/2), floor 2.
    *
@@ -764,8 +783,10 @@ data class ApiFrameAnalysisConfig (
       val analysisLoadTarget = pigeonVar_list[14] as Double?
       val lowLightThreshold = pigeonVar_list[15] as Double?
       val maxDetections = pigeonVar_list[16] as Long?
-      val analysisThreads = pigeonVar_list[17] as Long?
-      return ApiFrameAnalysisConfig(skipFrames, enableHumanDetection, motionThreshold, motionDeadZone, modelPath, detectionThreshold, actions, classActions, debounceMs, stream, camera, allowedClassIds, consecutiveHits, preferredDelegate, analysisLoadTarget, lowLightThreshold, maxDetections, analysisThreads)
+      val modelOnMotionOnly = pigeonVar_list[17] as Boolean?
+      val modelKeepAliveMs = pigeonVar_list[18] as Long?
+      val analysisThreads = pigeonVar_list[19] as Long?
+      return ApiFrameAnalysisConfig(skipFrames, enableHumanDetection, motionThreshold, motionDeadZone, modelPath, detectionThreshold, actions, classActions, debounceMs, stream, camera, allowedClassIds, consecutiveHits, preferredDelegate, analysisLoadTarget, lowLightThreshold, maxDetections, modelOnMotionOnly, modelKeepAliveMs, analysisThreads)
     }
   }
   fun toList(): List<Any?> {
@@ -787,6 +808,8 @@ data class ApiFrameAnalysisConfig (
       analysisLoadTarget,
       lowLightThreshold,
       maxDetections,
+      modelOnMotionOnly,
+      modelKeepAliveMs,
       analysisThreads,
     )
   }

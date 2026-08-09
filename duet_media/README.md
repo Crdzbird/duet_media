@@ -386,10 +386,31 @@ slower: Android throttles, and the plugin's own thermal ladder starts
 dropping analysis cadence. If your device runs hot, these are the levers
 in rough order of effect.
 
-**1. Cap the inference threads.** Inference dominates the analysis
-budget, and the default thread policy (`min(4, cores/2)`, floor 2) puts
-four threads on big cores. Dual mode runs two analyzers, so that becomes
-eight.
+**1. Run the model only when something moves.** Motion detection costs
+well under a millisecond; inference costs tens of milliseconds. A camera
+watching a still scene otherwise pays full inference to find nothing.
+
+```dart
+await media.startFrameAnalysis(
+  DuetFrameAnalysisConfig(
+    modelPath: model,
+    modelOnMotionOnly: true,
+    modelKeepAlive: const Duration(seconds: 5), // forced periodic run
+  ),
+);
+```
+
+Measured on a Pixel 7 Pro, static scene: analysis CPU drops from 0.76 to
+**0.24 cores (-68%)** with the analyzed frame rate unchanged — the same
+cost as running no model at all. On a scene that IS moving the gate
+simply passes, so there is nothing to lose. While the scene is still the
+last detections are replayed (nothing moved, so they still hold) and
+detection actions only fire on frames that actually ran inference.
+
+**2. Cap the inference threads.** Measured as a *small* effect —
+0.59 → 0.54 cores from 4 threads down to 1, within run-to-run noise — so
+reach for it after the levers above. It does make each inference ~19%
+faster on this device, which helps latency more than heat.
 
 ```dart
 await media.startFrameAnalysis(
@@ -401,21 +422,21 @@ await media.startFrameAnalysis(
 );
 ```
 
-**2. Analyze fewer frames.** `analysisLoadTarget` (0.05–0.9) auto-tunes
+**3. Analyze fewer frames.** `analysisLoadTarget` (0.05–0.9) auto-tunes
 the skip so analysis stays within that fraction of the frame budget —
 better than a fixed `skipFrames`, because it holds the budget as
 conditions change. A target of 0.3 with `skipFrames: 1` as the floor
 suits most monitoring apps.
 
-**3. Analyze one camera.** In dual mode `camera:
+**4. Analyze one camera.** In dual mode `camera:
 DuetDetectionCamera.both` doubles the most expensive work in the
 pipeline. Prefer a single lens unless you genuinely need both.
 
-**4. Don't capture faster than you need.** 60 fps doubles ISP and
+**5. Don't capture faster than you need.** 60 fps doubles ISP and
 encoder work versus 30. Leave `fps` at 30 unless the output calls for
 more, and prefer 720p analysis-heavy sessions over 1080p.
 
-**5. Stop what you are not using.** `stopFrameAnalysis()` and
+**6. Stop what you are not using.** `stopFrameAnalysis()` and
 `stopStreaming()` when the UI is not showing results; JPEG frame
 streaming encodes every delivered frame.
 

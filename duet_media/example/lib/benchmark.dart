@@ -106,6 +106,20 @@ Future<void> runBenchmark({
       );
       await sample('model_skip1');
       await media.stopFrameAnalysis();
+      // Motion-gated inference (P5.1): identical scene, back to back
+      // with the ungated `model_skip1` above. On a still scene the
+      // gated run should collapse cpu_cores toward the motion-only
+      // floor; point the camera at something static for this to mean
+      // anything.
+      await media.startFrameAnalysis(
+        DuetFrameAnalysisConfig(
+          modelPath: m,
+          skipFrames: 1,
+          modelOnMotionOnly: true,
+        ),
+      );
+      await sample('model_gated_static');
+      await media.stopFrameAnalysis();
       // Delegate A/B (P2.2): the auto ladder above vs each pinned rung,
       // same scene, so `dg=` + `analyze=` decide the ladder order.
       for (final delegate in ['nnapi', 'xnnpack', 'cpu']) {

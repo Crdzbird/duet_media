@@ -397,6 +397,8 @@ class ApiFrameAnalysisConfig {
     this.debounceMs,
     this.stream,
     this.analysisThreads,
+    this.modelOnMotionOnly,
+    this.modelKeepAliveMs,
   });
 
   /// Process every Nth frame (default 3 = ~10fps at 30fps capture).
@@ -472,6 +474,23 @@ class ApiFrameAnalysisConfig {
   /// historical default of 16. The model's own post-process cap (often
   /// 25) still applies underneath.
   final int? maxDetections;
+
+  /// Runs the object-detection model only on frames where motion was
+  /// detected (roadmap P5.1). Null/false keeps the historical behavior
+  /// of inferring on every analyzed frame.
+  ///
+  /// Motion costs ~0.7 ms; inference costs tens of ms, so a static
+  /// scene otherwise pays full inference to find nothing. While the
+  /// scene is still, the previous frame's detections are replayed —
+  /// nothing moved, so they remain the best estimate — and detection
+  /// ACTIONS fire only on frames that actually ran inference.
+  final bool? modelOnMotionOnly;
+
+  /// Longest gap between forced inferences when [modelOnMotionOnly] is
+  /// on (default 5000 ms). Bounds how long a subject that arrived
+  /// without tripping the motion threshold can go unnoticed, and how
+  /// stale a replayed detection set can get.
+  final int? modelKeepAliveMs;
 
   /// Caps the inference thread pool (1-8); null uses the platform's auto
   /// policy — min(4, cores/2), floor 2.
