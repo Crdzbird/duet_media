@@ -255,6 +255,7 @@ class DuetMediaPlugin : FlutterPlugin, DuetMediaHostApi {
         engine: String?,
         timelapseSpeed: Double?,
         composite: ApiCompositeConfig?,
+        background: ApiBackgroundRecordingConfig?,
         callback: (Result<Unit>) -> Unit,
     ) {
         // Recording captures audio unless explicitly disabled; only an
@@ -275,7 +276,7 @@ class DuetMediaPlugin : FlutterPlugin, DuetMediaHostApi {
         runInBackground(callback) { manager ->
             manager.startRecording(
                 outputDirectory, videoBitrate, maxDurationMs, audioEnabled,
-                videoCodec, engine, timelapseSpeed, composite,
+                videoCodec, engine, timelapseSpeed, composite, background,
             )
         }
     }

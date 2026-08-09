@@ -5,4 +5,18 @@
     <uses-feature android:name="android.hardware.camera" android:required="false" />
     <uses-feature android:name="android.hardware.camera.autofocus" android:required="false" />
     <uses-feature android:name="android.hardware.camera.front" android:required="false" />
+
+    <application>
+        <!-- Keeps a recording alive while the app is backgrounded
+             (startRecording(background: ...)). The FOREGROUND_SERVICE*
+             permissions are deliberately NOT declared here: every
+             consuming app would inherit them and owe Google Play a
+             foreground-service declaration, including apps that never
+             record in the background. Apps that use the feature add them
+             themselves — see the plugin README. -->
+        <service
+            android:name="ni.devotion.duet_media.RecordingForegroundService"
+            android:exported="false"
+            android:foregroundServiceType="camera|microphone" />
+    </application>
 </manifest>

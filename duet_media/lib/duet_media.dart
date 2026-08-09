@@ -7,6 +7,7 @@ export 'package:duet_media_platform_interface/duet_media_platform_interface.dart
         CaptureInfo,
         DualCameraMode,
         DuetAnalysisResult,
+        DuetBackgroundRecording,
         DuetCameraDescription,
         DuetCameraMode,
         DuetCameraPerfStats,

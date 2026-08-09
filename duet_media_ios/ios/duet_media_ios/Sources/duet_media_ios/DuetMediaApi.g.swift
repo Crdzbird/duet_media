@@ -257,6 +257,53 @@ struct ApiCompositeConfig {
   }
 }
 
+/// Keeps a recording alive while the app is in the background
+/// (Android only).
+///
+/// Android denies camera access to background apps, so surviving a
+/// backgrounding requires a foreground service with a visible, ongoing
+/// notification — the fields below configure it. The service is started
+/// when recording starts (Android 12+ forbids starting a camera-type
+/// service from the background) and stopped when it ends.
+///
+/// The host app must declare the permissions; see the plugin README.
+/// iOS ignores this: AVFoundation suspends capture on backgrounding with
+/// no exemption available, so a recording is finalized instead of
+/// continued.
+///
+/// Generated class from Pigeon that represents data sent in messages.
+struct ApiBackgroundRecordingConfig {
+  /// Title of the ongoing notification.
+  var notificationTitle: String
+  /// Body text of the ongoing notification.
+  var notificationText: String? = nil
+  /// Name of a drawable in the host app to use as the notification's
+  /// small icon (e.g. 'ic_recording'). Falls back to a system camera
+  /// icon when null or unresolvable.
+  var notificationIcon: String? = nil
+
+
+  // swift-format-ignore: AlwaysUseLowerCamelCase
+  static func fromList(_ pigeonVar_list: [Any?]) -> ApiBackgroundRecordingConfig? {
+    let notificationTitle = pigeonVar_list[0] as! String
+    let notificationText: String? = nilOrValue(pigeonVar_list[1])
+    let notificationIcon: String? = nilOrValue(pigeonVar_list[2])
+
+    return ApiBackgroundRecordingConfig(
+      notificationTitle: notificationTitle,
+      notificationText: notificationText,
+      notificationIcon: notificationIcon
+    )
+  }
+  func toList() -> [Any?] {
+    return [
+      notificationTitle,
+      notificationText,
+      notificationIcon,
+    ]
+  }
+}
+
 /// Generated class from Pigeon that represents data sent in messages.
 struct ApiCameraDescription {
   var id: String
@@ -1012,30 +1059,32 @@ private class DuetMediaApiPigeonCodecReader: FlutterStandardReader {
     case 136:
       return ApiCompositeConfig.fromList(self.readValue() as! [Any?])
     case 137:
-      return ApiCameraDescription.fromList(self.readValue() as! [Any?])
+      return ApiBackgroundRecordingConfig.fromList(self.readValue() as! [Any?])
     case 138:
-      return ApiCameraMode.fromList(self.readValue() as! [Any?])
+      return ApiCameraDescription.fromList(self.readValue() as! [Any?])
     case 139:
-      return ApiResolutionConfig.fromList(self.readValue() as! [Any?])
+      return ApiCameraMode.fromList(self.readValue() as! [Any?])
     case 140:
-      return ApiDeviceCapabilities.fromList(self.readValue() as! [Any?])
+      return ApiResolutionConfig.fromList(self.readValue() as! [Any?])
     case 141:
-      return ApiTextureIds.fromList(self.readValue() as! [Any?])
+      return ApiDeviceCapabilities.fromList(self.readValue() as! [Any?])
     case 142:
-      return ApiAutoCaptureConfig.fromList(self.readValue() as! [Any?])
+      return ApiTextureIds.fromList(self.readValue() as! [Any?])
     case 143:
-      return ApiStreamConfig.fromList(self.readValue() as! [Any?])
+      return ApiAutoCaptureConfig.fromList(self.readValue() as! [Any?])
     case 144:
-      return ApiStreamFrame.fromList(self.readValue() as! [Any?])
+      return ApiStreamConfig.fromList(self.readValue() as! [Any?])
     case 145:
-      return ApiFrameAnalysisConfig.fromList(self.readValue() as! [Any?])
+      return ApiStreamFrame.fromList(self.readValue() as! [Any?])
     case 146:
-      return ApiDetectionBox.fromList(self.readValue() as! [Any?])
+      return ApiFrameAnalysisConfig.fromList(self.readValue() as! [Any?])
     case 147:
-      return ApiAnalysisResult.fromList(self.readValue() as! [Any?])
+      return ApiDetectionBox.fromList(self.readValue() as! [Any?])
     case 148:
-      return ApiCameraPerfStats.fromList(self.readValue() as! [Any?])
+      return ApiAnalysisResult.fromList(self.readValue() as! [Any?])
     case 149:
+      return ApiCameraPerfStats.fromList(self.readValue() as! [Any?])
+    case 150:
       return ApiCaptureEvent.fromList(self.readValue() as! [Any?])
     default:
       return super.readValue(ofType: type)
@@ -1069,44 +1118,47 @@ private class DuetMediaApiPigeonCodecWriter: FlutterStandardWriter {
     } else if let value = value as? ApiCompositeConfig {
       super.writeByte(136)
       super.writeValue(value.toList())
-    } else if let value = value as? ApiCameraDescription {
+    } else if let value = value as? ApiBackgroundRecordingConfig {
       super.writeByte(137)
       super.writeValue(value.toList())
-    } else if let value = value as? ApiCameraMode {
+    } else if let value = value as? ApiCameraDescription {
       super.writeByte(138)
       super.writeValue(value.toList())
-    } else if let value = value as? ApiResolutionConfig {
+    } else if let value = value as? ApiCameraMode {
       super.writeByte(139)
       super.writeValue(value.toList())
-    } else if let value = value as? ApiDeviceCapabilities {
+    } else if let value = value as? ApiResolutionConfig {
       super.writeByte(140)
       super.writeValue(value.toList())
-    } else if let value = value as? ApiTextureIds {
+    } else if let value = value as? ApiDeviceCapabilities {
       super.writeByte(141)
       super.writeValue(value.toList())
-    } else if let value = value as? ApiAutoCaptureConfig {
+    } else if let value = value as? ApiTextureIds {
       super.writeByte(142)
       super.writeValue(value.toList())
-    } else if let value = value as? ApiStreamConfig {
+    } else if let value = value as? ApiAutoCaptureConfig {
       super.writeByte(143)
       super.writeValue(value.toList())
-    } else if let value = value as? ApiStreamFrame {
+    } else if let value = value as? ApiStreamConfig {
       super.writeByte(144)
       super.writeValue(value.toList())
-    } else if let value = value as? ApiFrameAnalysisConfig {
+    } else if let value = value as? ApiStreamFrame {
       super.writeByte(145)
       super.writeValue(value.toList())
-    } else if let value = value as? ApiDetectionBox {
+    } else if let value = value as? ApiFrameAnalysisConfig {
       super.writeByte(146)
       super.writeValue(value.toList())
-    } else if let value = value as? ApiAnalysisResult {
+    } else if let value = value as? ApiDetectionBox {
       super.writeByte(147)
       super.writeValue(value.toList())
-    } else if let value = value as? ApiCameraPerfStats {
+    } else if let value = value as? ApiAnalysisResult {
       super.writeByte(148)
       super.writeValue(value.toList())
-    } else if let value = value as? ApiCaptureEvent {
+    } else if let value = value as? ApiCameraPerfStats {
       super.writeByte(149)
+      super.writeValue(value.toList())
+    } else if let value = value as? ApiCaptureEvent {
+      super.writeByte(150)
       super.writeValue(value.toList())
     } else {
       super.writeValue(value)
@@ -1166,7 +1218,11 @@ protocol DuetMediaHostApi {
   /// that many times faster than wall time. Timelapse recordings are
   /// video-only — [audioEnabled] is ignored (sped-up audio is noise).
   /// Null records in real time.
-  func startRecording(outputDirectory: String?, videoBitrate: Int64?, maxDurationMs: Int64?, audioEnabled: Bool?, videoCodec: String?, engine: String?, timelapseSpeed: Double?, composite: ApiCompositeConfig?, completion: @escaping (Result<Void, Error>) -> Void)
+  /// [background] keeps the recording running while the app is
+  /// backgrounded via an Android foreground service; null (default)
+  /// stops with the app. iOS ignores it — see
+  /// [ApiBackgroundRecordingConfig].
+  func startRecording(outputDirectory: String?, videoBitrate: Int64?, maxDurationMs: Int64?, audioEnabled: Bool?, videoCodec: String?, engine: String?, timelapseSpeed: Double?, composite: ApiCompositeConfig?, background: ApiBackgroundRecordingConfig?, completion: @escaping (Result<Void, Error>) -> Void)
   func pauseRecording(completion: @escaping (Result<Void, Error>) -> Void)
   func resumeRecording(completion: @escaping (Result<Void, Error>) -> Void)
   func stopRecording(completion: @escaping (Result<Void, Error>) -> Void)
@@ -1371,6 +1427,10 @@ class DuetMediaHostApiSetup {
     /// that many times faster than wall time. Timelapse recordings are
     /// video-only — [audioEnabled] is ignored (sped-up audio is noise).
     /// Null records in real time.
+    /// [background] keeps the recording running while the app is
+    /// backgrounded via an Android foreground service; null (default)
+    /// stops with the app. iOS ignores it — see
+    /// [ApiBackgroundRecordingConfig].
     let startRecordingChannel = FlutterBasicMessageChannel(name: "dev.flutter.pigeon.duet_media_platform_interface.DuetMediaHostApi.startRecording\(channelSuffix)", binaryMessenger: binaryMessenger, codec: codec)
     if let api = api {
       startRecordingChannel.setMessageHandler { message, reply in
@@ -1383,7 +1443,8 @@ class DuetMediaHostApiSetup {
         let engineArg: String? = nilOrValue(args[5])
         let timelapseSpeedArg: Double? = nilOrValue(args[6])
         let compositeArg: ApiCompositeConfig? = nilOrValue(args[7])
-        api.startRecording(outputDirectory: outputDirectoryArg, videoBitrate: videoBitrateArg, maxDurationMs: maxDurationMsArg, audioEnabled: audioEnabledArg, videoCodec: videoCodecArg, engine: engineArg, timelapseSpeed: timelapseSpeedArg, composite: compositeArg) { result in
+        let backgroundArg: ApiBackgroundRecordingConfig? = nilOrValue(args[8])
+        api.startRecording(outputDirectory: outputDirectoryArg, videoBitrate: videoBitrateArg, maxDurationMs: maxDurationMsArg, audioEnabled: audioEnabledArg, videoCodec: videoCodecArg, engine: engineArg, timelapseSpeed: timelapseSpeedArg, composite: compositeArg, background: backgroundArg) { result in
           switch result {
           case .success:
             reply(wrapResult(nil))

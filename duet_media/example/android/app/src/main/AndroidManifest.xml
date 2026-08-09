@@ -4,6 +4,18 @@
     <!-- Required to download the TFLite detection model on first use. -->
     <uses-permission android:name="android.permission.INTERNET" />
 
+    <!-- Background recording (startRecording(background: ...)). The plugin
+         declares the service; the permissions belong to the app, because
+         Google Play requires a foreground-service declaration from every
+         app that requests them. -->
+    <uses-permission android:name="android.permission.FOREGROUND_SERVICE" />
+    <uses-permission
+        android:name="android.permission.FOREGROUND_SERVICE_CAMERA" />
+    <uses-permission
+        android:name="android.permission.FOREGROUND_SERVICE_MICROPHONE" />
+    <!-- The ongoing recording notification (Android 13+). -->
+    <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
+
     <application
         android:label="example"
         android:name="${applicationName}"

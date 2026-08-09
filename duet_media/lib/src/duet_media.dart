@@ -123,6 +123,13 @@ class DuetMedia {
   /// many times faster than wall time (8.0 turns 8 minutes of capture
   /// into a 1-minute clip). Timelapse recordings are video-only —
   /// [audioEnabled] is ignored. Null records in real time.
+  ///
+  /// [background] (Android) keeps recording while the app is
+  /// backgrounded, via a foreground service with an ongoing
+  /// notification; the host app must declare the foreground-service
+  /// permissions (see the README). Without it, backgrounding ends the
+  /// recording — Android denies camera access to background apps. iOS
+  /// ignores it and finalizes the clip on backgrounding instead.
   Future<void> startRecording({
     String? outputDirectory,
     int? videoBitrate,
@@ -132,6 +139,7 @@ class DuetMedia {
     DuetRecordingEngine engine = DuetRecordingEngine.mediaRecorder,
     double? timelapseSpeed,
     DuetCompositeConfig? composite,
+    DuetBackgroundRecording? background,
   }) => _platform.startRecording(
     outputDirectory: outputDirectory,
     videoBitrate: videoBitrate,
@@ -141,6 +149,7 @@ class DuetMedia {
     engine: engine,
     timelapseSpeed: timelapseSpeed,
     composite: composite,
+    background: background,
   );
 
   /// Pauses the current recording.

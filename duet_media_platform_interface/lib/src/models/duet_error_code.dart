@@ -51,6 +51,20 @@ abstract final class DuetErrorCode {
   /// A posted camera-thread operation threw unexpectedly (Android).
   static const operationError = 'operation_error';
 
+  /// Background recording was requested but the platform refused the
+  /// foreground service (Android) — almost always a missing
+  /// `FOREGROUND_SERVICE*` permission in the host app's manifest. The
+  /// recording is not started; see the plugin README.
+  static const backgroundRecordingUnavailable =
+      'background_recording_unavailable';
+
+  /// A recording was finalized because the app went to the background
+  /// (iOS). Informational, and emitted alongside the usual
+  /// `VideoFileReady`: iOS suspends capture on backgrounding, so the
+  /// clip is closed while it is still playable instead of being lost.
+  static const recordingFinalizedInBackground =
+      'recording_finalized_in_background';
+
   // ---------------------------------------------------------------------
   // Dual-camera
   // ---------------------------------------------------------------------
