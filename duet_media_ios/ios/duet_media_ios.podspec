@@ -34,7 +34,12 @@ Pod::Spec.new do |s|
   # TensorFlow Lite C API (object detection). Static framework so the C
   # symbols link directly into this pod's framework: a dynamic framework
   # cannot transitively depend on static binaries under use_frameworks!.
-  s.dependency 'TensorFlowLiteC'
+  # Pinned (roadmap P2.1): the C API and the XNNPACK symbols the detector
+  # resolves are ABI-stable within a minor line, but an unpinned pod would
+  # silently move under consumers. Google publishes no LiteRT CocoaPod —
+  # TensorFlowLiteC remains the maintained iOS distribution, while Android
+  # takes the same runtime from the LiteRT Maven artifact.
+  s.dependency 'TensorFlowLiteC', '~> 2.17'
   s.static_framework = true
   s.platform = :ios, '15.0'
   s.pod_target_xcconfig = {

@@ -9,9 +9,17 @@ add_library(duet_media_native SHARED
     src/main/cpp/jni_bridge.cpp
 )
 
+# LITERT_DIR is the unpacked LiteRT AAR (headers/ + jni/), supplied by the
+# `unpackLiteRt` Gradle task — see build.gradle. Nothing TFLite-shaped is
+# vendored into this repo any more (roadmap P2.1).
+if(NOT DEFINED LITERT_DIR)
+    message(FATAL_ERROR
+        "LITERT_DIR not set: build through Gradle so the LiteRT AAR is unpacked first")
+endif()
+
 target_include_directories(duet_media_native PRIVATE
     src/main/cpp
-    src/main/cpp/third_party/tflite/include
+    ${LITERT_DIR}/headers
 )
 target_compile_options(duet_media_native PRIVATE -O2 -ffast-math -std=c++17)
 set_target_properties(duet_media_native PROPERTIES
@@ -19,16 +27,18 @@ set_target_properties(duet_media_native PROPERTIES
     CXX_STANDARD_REQUIRED ON
 )
 
-# TensorFlow Lite C API. The symbols live in the prebuilt libtensorflowlite_jni.so
-# (vendored under jniLibs per ABI); Gradle packages it into the APK and we link
-# against the matching ABI here. GUARD_NEST_TFLITE gates the TFLite code paths —
-# the define keeps its original name so the C++ sources stay byte-identical
-# with their guard_nest_native origin.
+# TensorFlow Lite C API. The symbols live in libtensorflowlite_jni.so, which
+# the LiteRT Maven artifact both packages into the consuming APK (via the
+# `implementation` dependency) and provides here for link-time resolution —
+# this IMPORTED target only links, it never packages, so the APK carries one
+# copy. GUARD_NEST_TFLITE gates the TFLite code paths — the define keeps its
+# original name so the C++ sources stay byte-identical with their
+# guard_nest_native origin.
 target_compile_definitions(duet_media_native PRIVATE GUARD_NEST_TFLITE=1)
 add_library(tensorflowlite SHARED IMPORTED)
 set_target_properties(tensorflowlite PROPERTIES
     IMPORTED_LOCATION
-    ${CMAKE_CURRENT_SOURCE_DIR}/src/main/jniLibs/${ANDROID_ABI}/libtensorflowlite_jni.so
+    ${LITERT_DIR}/jni/${ANDROID_ABI}/libtensorflowlite_jni.so
 )
 
 # Link against the Android log library (required for JNI)
