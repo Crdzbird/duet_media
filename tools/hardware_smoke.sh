@@ -16,18 +16,37 @@ if [ -z "$DEVICE" ]; then
 fi
 echo "device: $DEVICE"
 
-APP_ID=com.example.verygoodcore.example
-# The test has no UI to answer permission prompts, and the tooling's
-# (re)install drops previously granted runtime permissions — so grant
-# in a loop while the test runs: the grant lands the moment the fresh
-# install appears, before the test body opens the camera.
+APP_ID=com.example.duet_media.example
+
+# The device must be awake AND unlocked. Android's CameraService
+# restricts camera access for apps behind the lockscreen: the session
+# configures, "previewing" is emitted, and the camera is evicted a
+# moment later — which surfaces as a baffling "Camera not ready" at the
+# first capture rather than anything about the lock. Check it up front.
+adb -s "$DEVICE" shell input keyevent KEYCODE_WAKEUP >/dev/null 2>&1 || true
+adb -s "$DEVICE" shell wm dismiss-keyguard >/dev/null 2>&1 || true
+sleep 1
+if adb -s "$DEVICE" shell dumpsys window 2>/dev/null |
+    grep -q "mDreamingLockscreen=true"; then
+  echo "error: device is locked — unlock it (a secure keyguard needs the" >&2
+  echo "       real credential; adb cannot dismiss it) and re-run." >&2
+  exit 1
+fi
+
+# The test has no UI to answer permission prompts, and `flutter test`
+# UNINSTALLS before it installs — which drops every runtime grant, so
+# pre-granting cannot work. Grant in a loop while the test runs: the
+# grant has to land between the fresh install and the test body opening
+# the camera. Poll fast — a `pm grant` against a missing package fails
+# instantly and costs nothing, while at a 2 s cadence the grant loses
+# that race often enough to fail the run.
 (
   while true; do
     adb -s "$DEVICE" shell pm grant "$APP_ID" android.permission.CAMERA \
       >/dev/null 2>&1 || true
     adb -s "$DEVICE" shell pm grant "$APP_ID" android.permission.RECORD_AUDIO \
       >/dev/null 2>&1 || true
-    sleep 2
+    sleep 0.2
   done
 ) &
 GRANTER=$!

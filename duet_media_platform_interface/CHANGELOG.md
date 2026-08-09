@@ -1,6 +1,6 @@
-# 0.1.0
+# 0.2.0
 
-Initial release.
+First published release; consolidates all pre-release work.
 
 - Platform contract for single and dual-camera capture (initialize, preview,
   recording, photos) with Pigeon-generated type-safe bindings.

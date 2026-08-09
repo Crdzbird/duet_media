@@ -1,6 +1,6 @@
-# 0.1.0
+# 0.2.0
 
-Initial release.
+First published release; consolidates all pre-release work.
 
 - AVFoundation single-camera capture on macOS 10.15+: preview via a Flutter
   texture, photo capture, and video recording with pause/resume.
