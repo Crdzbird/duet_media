@@ -719,6 +719,14 @@ struct ApiFrameAnalysisConfig {
   /// historical default of 16. The model's own post-process cap (often
   /// 25) still applies underneath.
   var maxDetections: Int64? = nil
+  /// Caps the inference thread pool (1-8); null uses the platform's auto
+  /// policy — min(4, cores/2), floor 2.
+  ///
+  /// Inference dominates this pipeline's power draw, and on big.LITTLE
+  /// phones each extra thread parks another big core at high clock, so
+  /// this is the strongest single lever against sustained heat. Dual mode
+  /// runs two pools at once. Applied at model load.
+  var analysisThreads: Int64? = nil
 
 
   // swift-format-ignore: AlwaysUseLowerCamelCase
@@ -740,6 +748,7 @@ struct ApiFrameAnalysisConfig {
     let analysisLoadTarget: Double? = nilOrValue(pigeonVar_list[14])
     let lowLightThreshold: Double? = nilOrValue(pigeonVar_list[15])
     let maxDetections: Int64? = nilOrValue(pigeonVar_list[16])
+    let analysisThreads: Int64? = nilOrValue(pigeonVar_list[17])
 
     return ApiFrameAnalysisConfig(
       skipFrames: skipFrames,
@@ -758,7 +767,8 @@ struct ApiFrameAnalysisConfig {
       preferredDelegate: preferredDelegate,
       analysisLoadTarget: analysisLoadTarget,
       lowLightThreshold: lowLightThreshold,
-      maxDetections: maxDetections
+      maxDetections: maxDetections,
+      analysisThreads: analysisThreads
     )
   }
   func toList() -> [Any?] {
@@ -780,6 +790,7 @@ struct ApiFrameAnalysisConfig {
       analysisLoadTarget,
       lowLightThreshold,
       maxDetections,
+      analysisThreads,
     ]
   }
 }

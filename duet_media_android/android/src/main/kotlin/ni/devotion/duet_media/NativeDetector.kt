@@ -70,8 +70,11 @@ class NativeDetector : AutoCloseable {
      * context. Returns true on success; on failure [lastError] describes
      * what went wrong.
      */
-    fun loadModel(modelPath: String, delegatePreference: Int = 0): Boolean =
-        nLoadModel(handle, modelPath, delegatePreference)
+    fun loadModel(
+        modelPath: String,
+        delegatePreference: Int = 0,
+        numThreads: Int = 0,
+    ): Boolean = nLoadModel(handle, modelPath, delegatePreference, numThreads)
 
     /**
      * Returns the message for the most recent native failure on this context
@@ -175,7 +178,10 @@ class NativeDetector : AutoCloseable {
 
         @JvmStatic
         external fun nLoadModel(
-            handle: Long, modelPath: String, delegatePreference: Int,
+            handle: Long,
+            modelPath: String,
+            delegatePreference: Int,
+            numThreads: Int,
         ): Boolean
 
         @JvmStatic

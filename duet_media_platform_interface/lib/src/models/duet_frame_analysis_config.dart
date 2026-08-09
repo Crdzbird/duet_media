@@ -30,6 +30,7 @@ final class DuetFrameAnalysisConfig extends Equatable {
     this.preferredDelegate,
     this.analysisLoadTarget,
     this.maxDetections = 16,
+    this.analysisThreads,
   });
 
   /// Process every Nth frame (default 3 = ~10fps at 30fps capture).
@@ -119,6 +120,18 @@ final class DuetFrameAnalysisConfig extends Equatable {
   /// post-process cap (often 25) still applies underneath. Raise it for
   /// crowded scenes, lower it to trim per-frame result payloads.
   final int maxDetections;
+
+  /// Caps the inference thread pool (1-8); null uses the platform's auto
+  /// policy — `min(4, cores/2)`, floor 2 (so 4 on most modern phones).
+  ///
+  /// **This is the strongest single lever against device heat.**
+  /// Inference dominates the analysis budget, and on big.LITTLE phones
+  /// every extra thread parks another big core at high clock. Dual mode
+  /// runs two pools at once, so a 4-thread default becomes 8 threads.
+  /// Lowering it trades inference latency for sustained thermal
+  /// headroom; pair it with [analysisLoadTarget] so the cadence adapts to
+  /// the slower inference instead of dropping frames.
+  final int? analysisThreads;
 
   @override
   List<Object?> get props => [

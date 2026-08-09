@@ -732,7 +732,17 @@ data class ApiFrameAnalysisConfig (
    * historical default of 16. The model's own post-process cap (often
    * 25) still applies underneath.
    */
-  val maxDetections: Long? = null
+  val maxDetections: Long? = null,
+  /**
+   * Caps the inference thread pool (1-8); null uses the platform's auto
+   * policy — min(4, cores/2), floor 2.
+   *
+   * Inference dominates this pipeline's power draw, and on big.LITTLE
+   * phones each extra thread parks another big core at high clock, so
+   * this is the strongest single lever against sustained heat. Dual mode
+   * runs two pools at once. Applied at model load.
+   */
+  val analysisThreads: Long? = null
 )
  {
   companion object {
@@ -754,7 +764,8 @@ data class ApiFrameAnalysisConfig (
       val analysisLoadTarget = pigeonVar_list[14] as Double?
       val lowLightThreshold = pigeonVar_list[15] as Double?
       val maxDetections = pigeonVar_list[16] as Long?
-      return ApiFrameAnalysisConfig(skipFrames, enableHumanDetection, motionThreshold, motionDeadZone, modelPath, detectionThreshold, actions, classActions, debounceMs, stream, camera, allowedClassIds, consecutiveHits, preferredDelegate, analysisLoadTarget, lowLightThreshold, maxDetections)
+      val analysisThreads = pigeonVar_list[17] as Long?
+      return ApiFrameAnalysisConfig(skipFrames, enableHumanDetection, motionThreshold, motionDeadZone, modelPath, detectionThreshold, actions, classActions, debounceMs, stream, camera, allowedClassIds, consecutiveHits, preferredDelegate, analysisLoadTarget, lowLightThreshold, maxDetections, analysisThreads)
     }
   }
   fun toList(): List<Any?> {
@@ -776,6 +787,7 @@ data class ApiFrameAnalysisConfig (
       analysisLoadTarget,
       lowLightThreshold,
       maxDetections,
+      analysisThreads,
     )
   }
 }

@@ -396,6 +396,7 @@ class ApiFrameAnalysisConfig {
     this.actions,
     this.debounceMs,
     this.stream,
+    this.analysisThreads,
   });
 
   /// Process every Nth frame (default 3 = ~10fps at 30fps capture).
@@ -471,6 +472,15 @@ class ApiFrameAnalysisConfig {
   /// historical default of 16. The model's own post-process cap (often
   /// 25) still applies underneath.
   final int? maxDetections;
+
+  /// Caps the inference thread pool (1-8); null uses the platform's auto
+  /// policy — min(4, cores/2), floor 2.
+  ///
+  /// Inference dominates this pipeline's power draw, and on big.LITTLE
+  /// phones each extra thread parks another big core at high clock, so
+  /// this is the strongest single lever against sustained heat. Dual mode
+  /// runs two pools at once. Applied at model load.
+  final int? analysisThreads;
 }
 
 /// One detected object with its bounding box.

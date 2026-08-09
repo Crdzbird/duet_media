@@ -34,8 +34,35 @@ Future<void> runBenchmark({
     b.writeln('model_unavailable: $e');
   }
 
+  // Process CPU seconds from /proc/self/stat (utime+stime, USER_HZ=100).
+  // Divided by wall time this gives "cores busy", the closest thing to a
+  // power reading available without instrumentation — and the number that
+  // actually tracks how hot the device gets.
+  double? cpuSeconds() {
+    try {
+      final fields = File('/proc/self/stat').readAsStringSync().split(' ');
+      // Fields 14/15 (1-based) are utime/stime, after the comm field which
+      // may itself contain spaces — index from the closing paren instead.
+      final commEnd = fields.indexWhere((f) => f.endsWith(')'));
+      final after = fields.sublist(commEnd + 1);
+      final utime = int.parse(after[11]);
+      final stime = int.parse(after[12]);
+      return (utime + stime) / 100.0;
+    } on Exception {
+      return null;
+    }
+  }
+
   Future<void> sample(String name) async {
+    final cpu0 = cpuSeconds();
+    final t0 = DateTime.now();
     await Future<void>.delayed(const Duration(seconds: 10));
+    final cpu1 = cpuSeconds();
+    final wall = DateTime.now().difference(t0).inMilliseconds / 1000.0;
+    final cores = (cpu0 != null && cpu1 != null && wall > 0)
+        ? ((cpu1 - cpu0) / wall).toStringAsFixed(2)
+        : '-';
+    b.writeln('$name cpu_cores=$cores');
     for (final s in await media.getPerfStats()) {
       b.writeln(
         '$name cam=${s.cameraId} '
@@ -90,6 +117,20 @@ Future<void> runBenchmark({
           ),
         );
         await sample('model_skip1_$delegate');
+        await media.stopFrameAnalysis();
+      }
+      // Thread sweep (P3.6): the same scenario at each inference thread
+      // cap. `cpu_cores` is the number that matters for heat; `analyze`
+      // shows what latency the reduction costs.
+      for (final threads in [0, 4, 3, 2, 1]) {
+        await media.startFrameAnalysis(
+          DuetFrameAnalysisConfig(
+            modelPath: m,
+            skipFrames: 1,
+            analysisThreads: threads == 0 ? null : threads,
+          ),
+        );
+        await sample('model_threads_${threads == 0 ? 'auto' : threads}');
         await media.stopFrameAnalysis();
       }
       // Adaptive cadence (P2.4): floor 1, target 30% busy — watch `skip=`

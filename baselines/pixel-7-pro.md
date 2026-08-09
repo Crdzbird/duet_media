@@ -200,6 +200,63 @@ constrained high-speed session.
   Dart as `maxHighSpeedFps` so apps can tell the device's limit from
   the plugin's.
 
+## Power / thermal + inference threads (2026-08-09, roadmap P3.6)
+
+Run started on an ALREADY-HOT device: 68 °C on the big cores before the
+first scenario, 89 °C peak during it, `Thermal Status: 3` (severe).
+`cpu_cores` is process CPU-seconds per wall second from
+`/proc/self/stat` — cores busy, the best available power proxy.
+
+The thermal ladder is visible marching through the run: `skip=` goes
+2 → 4 → 8 as the device heats, and stays pinned at 8 for everything
+after the delegate A/B. **The whole thread sweep therefore ran under
+maximum throttling at ~1.9 analyzed fps**, which is a realistic
+"device is already hot" measurement but NOT a clean read of the knob.
+
+```
+model_threads_auto  cpu_cores=0.40  analyze=115890us  fps=1.9  skip=8
+model_threads_4     cpu_cores=0.39  analyze=115460us  fps=1.9  skip=8
+model_threads_3     cpu_cores=0.40  analyze= 96393us  fps=1.9  skip=8
+model_threads_2     cpu_cores=0.36  analyze= 87808us  fps=1.9  skip=8
+model_threads_1     cpu_cores=0.38  analyze= 88402us  fps=1.9  skip=8
+```
+
+- **`auto` == 4 threads**, confirming the knob reaches the interpreter
+  and that the auto policy picks 4 on this device.
+- **CPU is flat across 1-4 threads (0.36-0.40 cores).** At skip=8 the
+  worker is idle most of the time, so thread count barely moves total
+  CPU — the duty cycle dominates, not the width.
+- **Fewer threads ran FASTER when hot**: 88 ms at 1-2 threads vs 115 ms
+  at 4 (-24%). Backwards from the usual expectation, and consistent with
+  throttling — lighting up four big cores drives the governor to drop
+  clocks, so wide-but-slow loses to narrow-but-fast. Cool-device numbers
+  (42 ms at 4 threads, 2026-08-08) are much faster than either, so this
+  says nothing about the un-throttled case.
+- **No downside to fewer threads was observed at any point.** That is
+  not the same as a proven win: this run cannot separate the knob's
+  effect from the throttling it was measured under.
+
+The clearer power levers in the same run:
+
+| Scenario | cpu_cores | vs single XNNPACK |
+|---|---|---|
+| Motion+human only (no model) | 0.20 | 0.5x |
+| Model, XNNPACK | 0.40 | 1x |
+| Model, recording | 0.69 | 1.7x |
+| **Model, dual (both cameras)** | **1.20** | **3x** |
+| **Model, CPU delegate (no XNNPACK)** | **1.78** | **4.5x** |
+
+- **Dual analysis costs ~3x the CPU of single** — the single biggest
+  structural power decision an app makes here.
+- **Losing XNNPACK costs 4.5x** (277 ms/frame at 1.78 cores). The auto
+  ladder already avoids this; do not pin `preferredDelegate: 'cpu'`.
+- Motion/human-only analysis is half the CPU of a model — worth it when
+  a cheap trigger can gate the expensive detector.
+
+**Not changed on this evidence:** the default thread policy stays
+`auto`. Changing a default on a throttled-device measurement would
+violate the roadmap's own gate; a cool-device sweep is the follow-up.
+
 ## Readings
 
 - **Inference is the budget: ~42 ms/frame** (XNNPACK CPU). Motion+human

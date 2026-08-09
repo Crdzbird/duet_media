@@ -379,6 +379,51 @@ media.analysisStream.listen((r) {
 await media.stopFrameAnalysis();
 ```
 
+### Reducing heat and power
+
+Sustained camera + inference work heats phones, and a hot phone gets
+slower: Android throttles, and the plugin's own thermal ladder starts
+dropping analysis cadence. If your device runs hot, these are the levers
+in rough order of effect.
+
+**1. Cap the inference threads.** Inference dominates the analysis
+budget, and the default thread policy (`min(4, cores/2)`, floor 2) puts
+four threads on big cores. Dual mode runs two analyzers, so that becomes
+eight.
+
+```dart
+await media.startFrameAnalysis(
+  DuetFrameAnalysisConfig(
+    modelPath: model,
+    analysisThreads: 2,        // null = auto (4 on most phones)
+    analysisLoadTarget: 0.3,   // let cadence adapt to slower inference
+  ),
+);
+```
+
+**2. Analyze fewer frames.** `analysisLoadTarget` (0.05–0.9) auto-tunes
+the skip so analysis stays within that fraction of the frame budget —
+better than a fixed `skipFrames`, because it holds the budget as
+conditions change. A target of 0.3 with `skipFrames: 1` as the floor
+suits most monitoring apps.
+
+**3. Analyze one camera.** In dual mode `camera:
+DuetDetectionCamera.both` doubles the most expensive work in the
+pipeline. Prefer a single lens unless you genuinely need both.
+
+**4. Don't capture faster than you need.** 60 fps doubles ISP and
+encoder work versus 30. Leave `fps` at 30 unless the output calls for
+more, and prefer 720p analysis-heavy sessions over 1080p.
+
+**5. Stop what you are not using.** `stopFrameAnalysis()` and
+`stopStreaming()` when the UI is not showing results; JPEG frame
+streaming encodes every delivered frame.
+
+The plugin already degrades itself under thermal pressure (analysis
+cadence, then stream fps, then recording), reporting each step as a
+`CaptureInfo`. Reaching that ladder means the device is already hot —
+the settings above are how you avoid getting there.
+
 ### Frame streaming
 
 Manual streaming is independent of detection and runs until stopped (or for
