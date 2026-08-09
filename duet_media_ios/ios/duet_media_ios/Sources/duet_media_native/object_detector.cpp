@@ -10,20 +10,36 @@
 #include <TensorFlowLiteC/TensorFlowLiteC.h>
 #define GN_XNNPACK_HEADER 1
 #else
+// LiteRT (the maintained TFLite distribution) lays its headers out under
+// tflite/; the older TensorFlow Lite releases used tensorflow/lite/. Probe
+// for both so this file compiles against either without a build-system
+// shim.
+#if defined(__has_include) && __has_include("tflite/core/c/c_api.h")
+#include "tflite/core/c/c_api.h"
+#else
 #include "tensorflow/lite/core/c/c_api.h"
+#endif
 #if defined(__has_include) && \
+    __has_include("tflite/delegates/xnnpack/xnnpack_delegate.h")
+#include "tflite/delegates/xnnpack/xnnpack_delegate.h"
+#define GN_XNNPACK_HEADER 1
+#elif defined(__has_include) && \
     __has_include("tensorflow/lite/delegates/xnnpack/xnnpack_delegate.h")
 #include "tensorflow/lite/delegates/xnnpack/xnnpack_delegate.h"
 #define GN_XNNPACK_HEADER 1
 #else
-// The vendored Android headers do not ship xnnpack_delegate.h, but the
-// prebuilt libtensorflowlite_jni.so (2.16.1) exports the symbols. Resolve
-// them at runtime via dlsym so the build never depends on the header and
-// still works against a .so built without XNNPACK.
+// Neither header layout ships xnnpack_delegate.h (LiteRT 1.4.2 does not),
+// but libtensorflowlite_jni.so exports the symbols. Resolve them at runtime
+// via dlsym so the build never depends on the header and still works
+// against a .so built without XNNPACK.
 #include <dlfcn.h>
 #define GN_XNNPACK_HEADER 0
 #endif
 #if defined(__ANDROID__) && defined(__has_include) && \
+    __has_include("tflite/delegates/nnapi/nnapi_delegate_c_api.h")
+#include "tflite/delegates/nnapi/nnapi_delegate_c_api.h"
+#define GN_NNAPI_HEADER 1
+#elif defined(__ANDROID__) && defined(__has_include) && \
     __has_include("tensorflow/lite/delegates/nnapi/nnapi_delegate_c_api.h")
 #include "tensorflow/lite/delegates/nnapi/nnapi_delegate_c_api.h"
 #define GN_NNAPI_HEADER 1
