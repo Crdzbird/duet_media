@@ -262,6 +262,12 @@ class DuetMedia {
   /// Stream of motion/human detection results from native analysis.
   Stream<DuetAnalysisResult> get analysisStream => _platform.analysisStream;
 
+  /// Suspends or resumes frame analysis without unloading the model, so
+  /// resuming is immediate. Set `suspendWhenIdle` on the analysis config
+  /// to have this driven automatically by whether anything is listening.
+  Future<void> setAnalysisSuspended({required bool suspended}) =>
+      _platform.setAnalysisSuspended(suspended: suspended);
+
   /// Starts streaming JPEG frames to [streamFrameStream], independent of
   /// detection.
   ///

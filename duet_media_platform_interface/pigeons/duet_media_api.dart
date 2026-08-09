@@ -770,6 +770,12 @@ abstract class DuetMediaHostApi {
   @async
   void stopFrameAnalysis();
 
+  /// Suspends or resumes frame analysis without discarding the loaded
+  /// model or analyzer state (roadmap P5.5). A suspended analyzer drops
+  /// frames at the cheapest possible gate; resuming is immediate.
+  @async
+  void setAnalysisSuspended(bool suspended);
+
   /// Copies a finished capture into the device gallery (F3.4):
   /// Android inserts into MediaStore (Pictures/<album> or
   /// Movies/<album>, scoped storage — no permission needed on API 29+),

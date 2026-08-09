@@ -138,6 +138,15 @@ public class DuetMediaPlugin: NSObject, FlutterPlugin, DuetMediaHostApi {
         }
     }
 
+    func setAnalysisSuspended(
+        suspended: Bool,
+        completion: @escaping (Result<Void, Error>) -> Void
+    ) {
+        runInBackground(completion: completion) { coordinator in
+            coordinator.setAnalysisSuspended(suspended)
+        }
+    }
+
     func startStreaming(
         config: ApiStreamConfig,
         completion: @escaping (Result<Void, Error>) -> Void

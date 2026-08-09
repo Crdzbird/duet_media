@@ -174,6 +174,10 @@ final class FrameAnalyzer {
     // milliseconds per frame to find nothing. While inference is skipped
     // the last detection set is replayed — nothing moved, so it is still
     // the best estimate and overlays/trackers stay steady.
+    /// Suspended analysis (roadmap P5.5): frames are dropped at the
+    /// cheapest gate while the model stays loaded, so resuming is free.
+    var suspended = false
+
     // Duty-cycled analysis (roadmap P5.4): analyse for dutyOn seconds,
     // rest for dutyOff. dutyOff <= 0 analyses continuously.
     private var dutyOnSeconds: Double = 0
@@ -325,7 +329,7 @@ final class FrameAnalyzer {
     /// this frame is dropped (latest-wins) so at most one pool buffer is
     /// ever held beyond the capture callback.
     func analyzeBGRAPixelBuffer(_ pixelBuffer: CVPixelBuffer) {
-        guard isAnalyzing else { return }
+        guard isAnalyzing, !suspended else { return }
 
         // Duty cycle (P5.4): checked before any per-frame work, so an
         // idle span costs a subtraction. The camera keeps streaming;

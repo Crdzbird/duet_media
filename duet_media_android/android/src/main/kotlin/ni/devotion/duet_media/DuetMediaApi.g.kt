@@ -1337,6 +1337,12 @@ interface DuetMediaHostApi {
   /** Stops native-side frame analysis. */
   fun stopFrameAnalysis(callback: (Result<Unit>) -> Unit)
   /**
+   * Suspends or resumes frame analysis without discarding the loaded
+   * model or analyzer state (roadmap P5.5). A suspended analyzer drops
+   * frames at the cheapest possible gate; resuming is immediate.
+   */
+  fun setAnalysisSuspended(suspended: Boolean, callback: (Result<Unit>) -> Unit)
+  /**
    * Copies a finished capture into the device gallery (F3.4):
    * Android inserts into MediaStore (Pictures/<album> or
    * Movies/<album>, scoped storage — no permission needed on API 29+),
@@ -1722,6 +1728,25 @@ interface DuetMediaHostApi {
         if (api != null) {
           channel.setMessageHandler { _, reply ->
             api.stopFrameAnalysis{ result: Result<Unit> ->
+              val error = result.exceptionOrNull()
+              if (error != null) {
+                reply.reply(wrapError(error))
+              } else {
+                reply.reply(wrapResult(null))
+              }
+            }
+          }
+        } else {
+          channel.setMessageHandler(null)
+        }
+      }
+      run {
+        val channel = BasicMessageChannel<Any?>(binaryMessenger, "dev.flutter.pigeon.duet_media_platform_interface.DuetMediaHostApi.setAnalysisSuspended$separatedMessageChannelSuffix", codec)
+        if (api != null) {
+          channel.setMessageHandler { message, reply ->
+            val args = message as List<Any?>
+            val suspendedArg = args[0] as Boolean
+            api.setAnalysisSuspended(suspendedArg) { result: Result<Unit> ->
               val error = result.exceptionOrNull()
               if (error != null) {
                 reply.reply(wrapError(error))

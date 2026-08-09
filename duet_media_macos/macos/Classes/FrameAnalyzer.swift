@@ -70,6 +70,10 @@ final class FrameAnalyzer {
 
     private(set) var isAnalyzing: Bool = false
 
+    /// Suspended analysis (roadmap P5.5): frames are dropped at the
+    /// cheapest gate while analyzer state stays intact.
+    var suspended = false
+
     init(
         flutterApi: DuetMediaFlutterApi,
         lensDirection: ApiLensDirection,
@@ -146,7 +150,7 @@ final class FrameAnalyzer {
     /// this frame is dropped (latest-wins) so at most one pool buffer is
     /// ever held beyond the capture callback.
     func analyzeBGRAPixelBuffer(_ pixelBuffer: CVPixelBuffer) {
-        guard isAnalyzing else { return }
+        guard isAnalyzing, !suspended else { return }
 
         // Process every Nth frame, including the first.
         let process = frameCounter % skipFrames == 0

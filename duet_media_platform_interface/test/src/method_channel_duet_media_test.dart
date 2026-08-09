@@ -73,6 +73,12 @@ class _RecordingHostApi extends DuetMediaHostApi {
 
   ApiCompositeConfig? compositeArg;
   ApiBackgroundRecordingConfig? backgroundArg;
+  final List<bool> suspendCalls = [];
+
+  @override
+  Future<void> setAnalysisSuspended(bool suspended) async {
+    suspendCalls.add(suspended);
+  }
 
   @override
   Future<void> pauseRecording() async => _record('pauseRecording');
@@ -407,6 +413,34 @@ void main() {
         off: Duration.zero,
       );
       expect(continuous.ratio, 1.0);
+    });
+
+    test('suspendWhenIdle suspends with no listener and no actions',
+        () async {
+      hostApi.suspendCalls.clear();
+      await platform.startFrameAnalysis(
+        const DuetFrameAnalysisConfig(suspendWhenIdle: true),
+      );
+      expect(hostApi.suspendCalls, [true]);
+
+      final sub = platform.analysisStream.listen((_) {});
+      await Future<void>.delayed(Duration.zero);
+      expect(hostApi.suspendCalls, [true, false]);
+
+      await sub.cancel();
+      await Future<void>.delayed(Duration.zero);
+      expect(hostApi.suspendCalls, [true, false, true]);
+    });
+
+    test('auto-actions keep analysis running with no listener', () async {
+      hostApi.suspendCalls.clear();
+      await platform.startFrameAnalysis(
+        const DuetFrameAnalysisConfig(
+          suspendWhenIdle: true,
+          actions: DuetDetectionActions(takePhoto: true),
+        ),
+      );
+      expect(hostApi.suspendCalls, isEmpty);
     });
 
     test('an unknown-only allowlist maps to [-1], not "accept all"', () async {

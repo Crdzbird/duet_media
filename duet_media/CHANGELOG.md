@@ -16,6 +16,12 @@
   ladder one rung earlier, so cadence is shed while the device warms
   instead of after it is hot. Explicit arguments override whatever the
   profile would have picked.
+- **`suspendWhenIdle`**: suspends analysis while nothing can observe it
+  — no listener on `analysisStream` and no auto-actions — and resumes on
+  the next subscribe. The model stays loaded, so resuming costs nothing.
+  Also exposed manually as `setAnalysisSuspended`. Off by default:
+  whether "nobody is listening" means "stop working" is the app's
+  judgement, not the plugin's.
 - **`analysisDutyCycle`**: runs analysis in bursts (e.g. 2 s in every
   10) instead of continuously, for monitoring apps where a periodic
   check suffices. Power scales with the duty ratio; the idle spans are

@@ -1730,6 +1730,31 @@ class DuetMediaHostApi {
     }
   }
 
+  /// Suspends or resumes frame analysis without discarding the loaded
+  /// model or analyzer state (roadmap P5.5). A suspended analyzer drops
+  /// frames at the cheapest possible gate; resuming is immediate.
+  Future<void> setAnalysisSuspended(bool suspended) async {
+    final String pigeonVar_channelName = 'dev.flutter.pigeon.duet_media_platform_interface.DuetMediaHostApi.setAnalysisSuspended$pigeonVar_messageChannelSuffix';
+    final BasicMessageChannel<Object?> pigeonVar_channel = BasicMessageChannel<Object?>(
+      pigeonVar_channelName,
+      pigeonChannelCodec,
+      binaryMessenger: pigeonVar_binaryMessenger,
+    );
+    final List<Object?>? pigeonVar_replyList =
+        await pigeonVar_channel.send(<Object?>[suspended]) as List<Object?>?;
+    if (pigeonVar_replyList == null) {
+      throw _createConnectionError(pigeonVar_channelName);
+    } else if (pigeonVar_replyList.length > 1) {
+      throw PlatformException(
+        code: pigeonVar_replyList[0]! as String,
+        message: pigeonVar_replyList[1] as String?,
+        details: pigeonVar_replyList[2],
+      );
+    } else {
+      return;
+    }
+  }
+
   /// Copies a finished capture into the device gallery (F3.4):
   /// Android inserts into MediaStore (Pictures/<album> or
   /// Movies/<album>, scoped storage — no permission needed on API 29+),

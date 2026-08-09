@@ -51,6 +51,9 @@ class DuetMediaMock extends DuetMediaPlatform {
   }) async {}
 
   @override
+  Future<void> setAnalysisSuspended({required bool suspended}) async {}
+
+  @override
   DuetRecordingState get state => const DuetUninitialized();
 
   @override

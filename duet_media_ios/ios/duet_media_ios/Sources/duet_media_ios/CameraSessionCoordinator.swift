@@ -140,6 +140,11 @@ final class CameraSessionCoordinator {
         return true
     }
 
+    /// Suspends/resumes analysis without unloading the model (P5.5).
+    func setAnalysisSuspended(_ suspended: Bool) {
+        activeSession?.setAnalysisSuspended(suspended)
+    }
+
     func pauseRecording() {
         activeSession?.pauseRecording()
     }
