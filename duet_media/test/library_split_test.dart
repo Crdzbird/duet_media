@@ -36,7 +36,7 @@ void main() {
     expect(umbrella, contains("export 'detection.dart';"));
     // Any other export would make the umbrella more than the union, so
     // the two focused libraries would no longer describe the package.
-    final exports = RegExp(r"^export '([^']+)';", multiLine: true)
+    final exports = RegExp("^export '([^']+)';", multiLine: true)
         .allMatches(umbrella)
         .map((m) => m.group(1)!)
         .toSet();
