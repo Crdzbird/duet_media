@@ -283,6 +283,54 @@ afford (inference is 41 ms; a Dart round-trip per frame is not viable).
 | D6 | **Report the capability** | `queryDeviceCapabilities().supportsObjectDetection` (or equivalent) so an app can tell a detection-free build from a device limitation, instead of inferring it from a failed model load. Motion/human analysis keeps working in both builds and should say so. | S |
 | D7 | **Document + CI both configurations** | README section on choosing a build, and a CI job that builds detection-off so the configuration cannot rot — it is exactly the kind of second configuration that silently breaks. | S |
 
+### Candidate (d): a runtime-provider package — the leading design
+
+Candidates (a)-(c) all fight the federated rule that one package
+implements one platform. There is a fourth shape that sidesteps it: the
+new package implements *nothing*. It exists only to carry the native
+dependency, so adding it to a pubspec adds the runtime to the build, and
+omitting it leaves the runtime out.
+
+That requires one real change to make possible: the C++ must bind the
+TFLite C API at RUNTIME (`dlsym`) rather than at link time, so
+`libduet_media_native.so` has no `DT_NEEDED` on the runtime and loads
+fine when it is absent. There is precedent in this codebase — XNNPACK's
+delegate symbols are already resolved with `dlsym` on Android because
+the vendored headers lacked `xnnpack_delegate.h` — and `bridge.cpp`'s
+existing `GUARD_NEST_TFLITE` degradation is exactly the "absent"
+behaviour, already shipping on macOS.
+
+Package roster after the split:
+
+| Package | Role | Contains | Native it ships |
+|---|---|---|---|
+| `duet_media` | public API | The three libraries, controller, recovery, preview widget, tracker, zones, overlays | none |
+| `duet_media_platform_interface` | contract | Pigeon API + models (detection types included — they are just data) | none |
+| `duet_media_android` | Android implementation | Camera2 session, recording engines, GL compositor, foreground service, C++ core (motion, human, resample, bridge, object detector) | `libduet_media_native.so` only, ~470 KB/ABI |
+| `duet_media_ios` | iOS implementation | AVFoundation sessions, writer, same C++ core | none |
+| `duet_media_macos` | macOS implementation | Unchanged — already TFLite-free | none |
+| **`duet_media_detection`** | **NEW — runtime provider** | No Dart API, no native source of its own. Declares `com.google.ai.edge.litert` (Android) and `TensorFlowLiteC` (iOS). A no-op plugin class only because Flutter wants one | **the ~4.5 MB TFLite runtime** |
+
+Behaviour without `duet_media_detection` in the app's pubspec:
+
+- Motion detection, human heuristics, low-light, zones, tracking, the
+  overlays: all work. None of them touch TFLite.
+- `startFrameAnalysis(modelPath: ...)` fails with `model_load_failed`
+  carrying "TFLite is not linked", the message macOS already returns.
+- `queryDeviceCapabilities().supportsObjectDetection` reports false (D6),
+  so an app distinguishes "this build has no detection" from "this
+  device cannot" without probing.
+- Nothing else changes: same imports, same API, same behaviour.
+
+What this costs: the `dlsym` binding layer (~20 C API symbols, one
+translation unit, shared by all three platforms), a second CI
+configuration (D7), and one more package in a publish chain that is
+already five deep. What it avoids: forking the Kotlin/Swift camera code
+into parallel packages, and any federated double-registration question.
+
+Still gated on D1 — if the delivered-size win is small once app bundles
+pick one ABI, none of this is worth building.
+
 **Explicitly not in scope**: splitting the Dart facade into more pub
 packages. The 0.5.0 library split already gives a focused import surface,
 and more packages would multiply the publish chain (already five
