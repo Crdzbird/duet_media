@@ -1,8 +1,7 @@
-# 0.4.0
+# 0.5.0
 
-Sustained-power release. Every claim below carries a Pixel 7 Pro
-measurement from `baselines/pixel-7-pro.md`; two proposed optimizations
-were measured and rejected rather than shipped.
+Ergonomics release: same capabilities, less to learn. No breaking
+changes — the combined import surface is identical to 0.4.0.
 
 - **Split into three libraries** so the import surface matches the job:
   `package:duet_media/camera.dart` (preview, photos, recording,
@@ -28,6 +27,12 @@ were measured and rejected rather than shipped.
   - `videoFileStream`, `photoStream`, `errorStream`, `infoStream`,
     `detectionStream` — typed streams instead of filtering
     `captureEventStream` by hand (a plain `Stream` has no `whereType`).
+# 0.4.0
+
+Sustained-power release. Every claim below carries a Pixel 7 Pro
+measurement from `baselines/pixel-7-pro.md`; two proposed optimizations
+were measured and rejected rather than shipped.
+
 - **`DuetPowerProfile`** (`eco`/`balanced`/`performance`) with
   `DuetFrameAnalysisConfig.forProfile(...)`: one switch for the
   power-related knobs, since the individual settings existed but the

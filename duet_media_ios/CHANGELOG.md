@@ -1,3 +1,8 @@
+# 0.5.0
+
+- No functional changes; released in lockstep with the federated
+  packages. The 0.5.0 changes are Dart-side ergonomics (a split public API and convenience helpers); nothing in this package changed.
+
 # 0.4.0
 
 - Motion-gated inference, duty-cycled analysis and idle suspension are
