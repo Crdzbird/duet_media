@@ -129,6 +129,25 @@ APK and the second `System.loadLibrary` wins — usually surfacing as a
 missing-symbol crash at model load. Align on a single artifact, and prefer
 LiteRT: it is where TensorFlow Lite's Android releases continue.
 
+## Three imports, pick one
+
+The package ships as three libraries so you only take on the surface you
+use:
+
+| Import | Contains | Use when |
+|---|---|---|
+| `package:duet_media/camera.dart` | Preview, photos, recording, camera controls | You need a camera |
+| `package:duet_media/detection.dart` | Frame analysis, power profiles, tracking, zones, overlays | You add on-device detection |
+| `package:duet_media/duet_media.dart` | Exactly the two above, combined | You use both, or don't want to choose |
+
+`detection.dart` is additive, not a replacement — detection analyses
+frames from a camera session, so import it *alongside* `camera.dart`.
+
+**This changes what you import, not what you ship.** The TFLite runtime
+is compiled into the platform packages regardless, so importing only
+`camera.dart` does not shrink your binary; it keeps autocomplete and the
+API docs to the half you are actually working in.
+
 ## Quick start
 
 The shortest thing that works — a live camera on screen:
