@@ -229,7 +229,68 @@ control-refresh machinery and capability plumbing:
 
 ---
 
-## Part 3 — Sequencing & gates
+## Part 3 — Packaging: shipping only what the app uses
+
+Opened 2026-08-09. The 0.5.0 library split fixed the *import* surface,
+not the *binary*: `package:duet_media/camera.dart` still pulls a build
+that contains the TFLite runtime, because the runtime is compiled into
+the platform packages regardless of which Dart library you import. A
+camera-only app carries roughly **4.5 MB per ABI** it never executes.
+
+### What is actually costing bytes
+
+Measured from the example APK (`unzip -l`, 0.4.0):
+
+| Artifact | arm64-v8a | armeabi-v7a | Source |
+|---|---|---|---|
+| `libtensorflowlite_jni.so` | 4.47 MB | 2.64 MB | LiteRT Maven AAR |
+| `libduet_media_native.so` | 470 KB | 290 KB | this repo's C++ (motion, human, resample, object detector, bridge) |
+
+So the prize is the TFLite runtime. Our own native library is small,
+and most of it (motion, human, resample) is **not** detection — dropping
+`object_detector.cpp` from it saves only a fraction of 470 KB. The
+detection *model* is not bundled at all (the example downloads it), so
+it is not part of this.
+
+### The enabler already exists
+
+`bridge.cpp` guards every TFLite call behind `#ifdef GUARD_NEST_TFLITE`
+and degrades to a readable "TFLite is not linked on this platform"
+error. **macOS already ships that configuration** and works, and
+`tools/native_tests/run_tests.sh` builds the core without TFLite on the
+host. A detection-free build is therefore not new engineering — it is an
+existing, exercised configuration that Android and iOS do not currently
+expose.
+
+### The constraint that shapes the design
+
+Flutter federated plugins resolve **one implementation per platform**.
+Two packages that both declare an Android implementation of
+`duet_media_platform_interface` cannot both register — so "core package
++ AI package, app picks" is not a free choice, and the frame path makes
+it harder: analysis runs natively on the camera thread today, so moving
+detection into a *separate plugin* would put a process/channel boundary
+where a function call is, at a cost the P5 measurements say we cannot
+afford (inference is 41 ms; a Dart round-trip per frame is not viable).
+
+| # | Item | Detail | Effort |
+|---|------|--------|--------|
+| D1 | **Measure the prize first** | Build the example twice (detection on/off) and compare per-ABI `.so` totals, APK, and app-bundle delivery size. Everything below is gated on this number being worth the complexity: ~4.5 MB/ABI is the expectation, but an app bundle already delivers one ABI, so the user-visible delta is what counts. Roadmap rule — no packaging change without a before/after. | S |
+| D2 | **Prove the detection-free build on device** | Android: CMake without `object_detector.cpp`/`GUARD_NEST_TFLITE` and without the LiteRT dep. iOS: podspec without `TensorFlowLiteC`. Run the hardware smoke on both, and confirm `startFrameAnalysis(modelPath: ...)` fails with a clear `model_load_failed` rather than crashing — the macOS path already behaves this way. | M |
+| D3 | **Decide the opt-in mechanism** (design gate) | Three candidates, to be chosen with D1/D2 in hand: **(a) build flags** — one package per platform, detection enabled by a Gradle property + a CocoaPods subspec/env var. No new packages, no federated conflict, least code; opt-in lives in build config, which is less discoverable. **(b) parallel implementation packages** — `duet_media_android` + `duet_media_android_ai`, app endorses one. Idiomatic to pub, but needs verification that a non-endorsed implementation in the graph does not double-register. **(c) separate detection plugin** — cleanest packaging, rejected on the frame path unless a native-to-native handoff proves cheap. Write the verdict down with the reason, as with every other rejected option in this file. | M |
+| D4 | **Implement the chosen mechanism (Android)** | Conditional native build + conditional LiteRT dependency; default stays detection-ON so existing apps are unaffected by an upgrade. | M |
+| D5 | **Implement the chosen mechanism (iOS)** | Same, via subspec or podspec env var. macOS needs nothing — it is already detection-free. | M |
+| D6 | **Report the capability** | `queryDeviceCapabilities().supportsObjectDetection` (or equivalent) so an app can tell a detection-free build from a device limitation, instead of inferring it from a failed model load. Motion/human analysis keeps working in both builds and should say so. | S |
+| D7 | **Document + CI both configurations** | README section on choosing a build, and a CI job that builds detection-off so the configuration cannot rot — it is exactly the kind of second configuration that silently breaks. | S |
+
+**Explicitly not in scope**: splitting the Dart facade into more pub
+packages. The 0.5.0 library split already gives a focused import surface,
+and more packages would multiply the publish chain (already five
+packages in dependency order) without removing a single byte.
+
+---
+
+## Part 4 — Sequencing & gates
 
 1. **Sprint 1 — P0 (all) + iOS hardware batch** (S4/S6=P3.3/S15=P3.2-iOS/
    S20 + first iPhone run). Everything else queues behind honest numbers
