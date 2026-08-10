@@ -4,6 +4,15 @@ Sustained-power release. Every claim below carries a Pixel 7 Pro
 measurement from `baselines/pixel-7-pro.md`; two proposed optimizations
 were measured and rejected rather than shipped.
 
+- **Split into three libraries** so the import surface matches the job:
+  `package:duet_media/camera.dart` (preview, photos, recording,
+  controls), `package:duet_media/detection.dart` (analysis, power
+  profiles, tracking, zones, overlays), and
+  `package:duet_media/duet_media.dart`, which is now exactly the two
+  combined. Existing imports of `duet_media.dart` are unaffected — the
+  union is identical, and a test asserts it stays that way. Note this
+  changes what you import, not what you ship: the TFLite runtime is
+  compiled into the platform packages either way.
 - **Convenience API**, from the boilerplate this package kept making
   callers write:
   - `DuetCameraController.start()` / `.startDual()` — resolve the camera
