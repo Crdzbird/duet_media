@@ -331,6 +331,11 @@ into parallel packages, and any federated double-registration question.
 Still gated on D1 — if the delivered-size win is small once app bundles
 pick one ABI, none of this is worth building.
 
+**Work order for the rest**: `doc/packaging-d5-d7.md` carries the exact
+files, line numbers, snippets and traps for D5-D7 and the
+`duet_media_detection` package, so finishing does not require
+rediscovering the tree.
+
 ### D3 verdict: candidate (d), with headers and symbols separated
 
 Chosen. The detail that makes it work — and that none of the earlier
