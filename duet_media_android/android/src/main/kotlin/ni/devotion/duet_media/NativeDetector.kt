@@ -176,6 +176,24 @@ class NativeDetector : AutoCloseable {
         @JvmStatic
         external fun nDelegateName(handle: Long): String
 
+        /**
+         * Whether model-backed object detection can run in this build.
+         *
+         * False when the app does not depend on `duet_media_detection`:
+         * the TFLite symbols are bound with `dlopen` at first use, so the
+         * runtime's absence is a packaging fact this call discovers rather
+         * than a device limitation. Motion, human and low-light analysis
+         * work either way.
+         *
+         * Takes no handle: the runtime's presence is a property of the
+         * process, so a capability query need not create a context first.
+         * Touching this triggers the companion's `System.loadLibrary`, so
+         * callers that must not throw should guard the call — see
+         * [DeviceCapabilityChecker].
+         */
+        @JvmStatic
+        external fun nObjectDetectionAvailable(): Boolean
+
         @JvmStatic
         external fun nLoadModel(
             handle: Long,

@@ -665,8 +665,8 @@ final class DualCameraSession: NSObject, CameraSessionProtocol {
     }
 
     func setAnalysisSuspended(_ suspended: Bool) {
-        frameAnalyzer?.suspended = suspended
-        secondaryFrameAnalyzer?.suspended = suspended
+        backFrameAnalyzer?.suspended = suspended
+        frontFrameAnalyzer?.suspended = suspended
     }
 
     func stopFrameAnalysis() {

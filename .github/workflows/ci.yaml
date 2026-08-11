@@ -61,6 +61,24 @@ jobs:
       - run: flutter pub get
       - run: flutter build apk --debug --target-platform android-arm64
 
+  # The configuration that delivers Part 3's 4.41 MB/ABI saving. It is a
+  # second build configuration, so it breaks silently — the default build
+  # keeps working while an app that omits duet_media_detection stops
+  # being shippable. Asserts the runtime's absence in the APK, not just a
+  # green build.
+  detection_free_build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+      - uses: subosito/flutter-action@v2
+        with:
+          channel: stable
+      - run: ./tools/detection_free_build.sh
+
   ios_build:
     runs-on: macos-latest
     defaults:
@@ -73,6 +91,18 @@ jobs:
           channel: stable
       - run: flutter pub get
       - run: flutter build ios --debug --no-codesign
+
+  # The iOS half of the same guard. It asserts absent SYMBOLS rather than
+  # an absent file: TensorFlowLiteC is a static framework linked into the
+  # Runner binary, which is also why the iOS opt-in is compile-time.
+  detection_free_ios:
+    runs-on: macos-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: subosito/flutter-action@v2
+        with:
+          channel: stable
+      - run: ./tools/detection_free_ios.sh
 
   # Real-device smoke (roadmap F4.5): init -> preview -> photo ->
   # record (+thumbnail, gallery save) -> switch -> dispose, via
@@ -88,3 +118,7 @@ jobs:
     steps:
       - uses: actions/checkout@v4
       - run: ./tools/hardware_smoke.sh
+      # supportsObjectDetection has to DISAGREE between the two builds
+      # (roadmap D6). Needs a device: the Android value comes from
+      # dlopen'ing the runtime, which no host test can exercise.
+      - run: ./tools/detection_capability_check.sh

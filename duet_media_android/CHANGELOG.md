@@ -1,3 +1,19 @@
+# 0.6.0 (unreleased)
+
+- **The TFLite runtime is no longer packaged by this package.** The
+  ~18 TFLite C API functions are resolved with `dlopen`/`dlsym` at
+  model-load time (`tflite_runtime.{h,cpp}`), removing the `DT_NEEDED`
+  on `libtensorflowlite_jni.so`; the LiteRT `implementation` dependency
+  moved to the new `duet_media_detection` package. `unpackLiteRt` stays
+  — it supplies the *headers* the detector compiles against, in both
+  configurations. An app that omits `duet_media_detection` ships
+  4.41 MB less per ABI (arm64) and keeps motion/human/low-light
+  analysis.
+- Reports `supportsObjectDetection` in `queryDeviceCapabilities()`,
+  from a new `nObjectDetectionAvailable` JNI entry point. The value is
+  whether the runtime resolves at runtime, not whether the code path was
+  compiled in — so it is honest about the packaging.
+
 # 0.5.0
 
 - No functional changes; released in lockstep with the federated

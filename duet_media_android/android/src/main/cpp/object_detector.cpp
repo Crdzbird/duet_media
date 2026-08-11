@@ -504,6 +504,19 @@ bool object_detector_load(DetectorContext* ctx, const char* model_path,
     return true;
 }
 
+bool object_detector_available() {
+#if defined(__ANDROID__)
+    // dlopen + dlsym, memoized behind a local static: the same resolution
+    // a model load would do, just asked earlier. Costs one dlopen of an
+    // already-mapped-or-absent library.
+    return duet_tfl::available();
+#else
+    // TensorFlowLiteC is a static framework; its symbols are inside this
+    // binary. Nothing to resolve, nothing that can be missing at runtime.
+    return true;
+#endif
+}
+
 const char* object_detector_delegate_name(const DetectorContext* ctx) {
     if (ctx == nullptr || ctx->object_detector == nullptr) return "none";
     return static_cast<const TfState*>(ctx->object_detector)->delegate_name;

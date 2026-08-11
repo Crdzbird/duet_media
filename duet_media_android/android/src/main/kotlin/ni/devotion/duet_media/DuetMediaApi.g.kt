@@ -474,7 +474,20 @@ data class ApiDeviceCapabilities (
   val supportsDualCamera: Boolean,
   val maxSingleResolution: ApiResolutionPreset,
   val maxDualResolution: ApiResolutionPreset? = null,
-  val cameras: List<ApiCameraDescription>
+  val cameras: List<ApiCameraDescription>,
+  /**
+   * Whether model-backed object detection can run in this build.
+   *
+   * Nullable for wire compatibility: an older host that predates this
+   * field sends nothing, and the Dart side treats absent as false rather
+   * than failing to decode.
+   *
+   * False is a statement about the BUILD, not the device — an app that
+   * omits `duet_media_detection` does not ship the TFLite runtime, so
+   * `startFrameAnalysis(modelPath: ...)` will report it unavailable while
+   * motion, human and low-light analysis keep working.
+   */
+  val supportsObjectDetection: Boolean? = null
 )
  {
   companion object {
@@ -483,7 +496,8 @@ data class ApiDeviceCapabilities (
       val maxSingleResolution = pigeonVar_list[1] as ApiResolutionPreset
       val maxDualResolution = pigeonVar_list[2] as ApiResolutionPreset?
       val cameras = pigeonVar_list[3] as List<ApiCameraDescription>
-      return ApiDeviceCapabilities(supportsDualCamera, maxSingleResolution, maxDualResolution, cameras)
+      val supportsObjectDetection = pigeonVar_list[4] as Boolean?
+      return ApiDeviceCapabilities(supportsDualCamera, maxSingleResolution, maxDualResolution, cameras, supportsObjectDetection)
     }
   }
   fun toList(): List<Any?> {
@@ -492,6 +506,7 @@ data class ApiDeviceCapabilities (
       maxSingleResolution,
       maxDualResolution,
       cameras,
+      supportsObjectDetection,
     )
   }
 }

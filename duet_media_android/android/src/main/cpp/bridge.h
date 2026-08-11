@@ -149,6 +149,25 @@ typedef struct {
     float xmax;
 } Detection;
 
+/// Whether model-backed object detection can run in THIS build on THIS
+/// device: 1 when the TFLite runtime is both compiled in and reachable,
+/// 0 otherwise. Answers the question apps would otherwise have to infer
+/// from a failed detector_load_model().
+///
+/// Three states collapse into 0: TFLite was not compiled in at all (macOS,
+/// and any platform built without GUARD_NEST_TFLITE), or it was compiled in
+/// but the runtime library is not packaged (Android without the
+/// duet_media_detection dependency — the symbols are bound with dlopen, so
+/// this is a packaging question answered at runtime).
+///
+/// Motion, human and low-light analysis are unaffected by this and keep
+/// working when it returns 0.
+///
+/// Takes no context: this is a property of the build and the process, not
+/// of any one stream. The first Android call pays a dlopen; later calls are
+/// memoized.
+FFI_PLUGIN_EXPORT int32_t detector_object_detection_available(void);
+
 /// Loads a TFLite object-detection model into `ctx` from `model_path`.
 /// Accepts uint8 (quantized) and float32 input models ([1,H,W,3]; float
 /// inputs are fed (pixel - 127.5) / 127.5, the standard SSD/EfficientDet
