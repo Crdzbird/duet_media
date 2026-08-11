@@ -225,8 +225,7 @@ final class SingleCameraSession: NSObject, CameraSessionProtocol {
                 maxDurationMs: maxDurationMs,
                 audioEnabled: audioEnabled,
                 videoCodec: videoCodec,
-                timelapseSpeed: timelapseSpeed,
-                frameRate: targetFps
+                timelapseSpeed: timelapseSpeed
             )
         }
     }
