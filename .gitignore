@@ -49,3 +49,11 @@ build/
 # SwiftPM build caches (duet_media_ios) — never commit
 duet_media_ios/ios/duet_media_ios/.build/
 doc/api
+
+# Example app build output
+examples/*/build/
+examples/*/.dart_tool/
+examples/*/ios/Pods/
+examples/*/ios/.symlinks/
+examples/*/ios/Flutter/ephemeral/
+examples/*/android/.gradle/

@@ -15,9 +15,15 @@
 /// );
 /// ```
 ///
-/// Note this changes what you IMPORT, not what you ship: the TFLite
-/// runtime is compiled into the platform packages either way, so
-/// skipping this library does not shrink the binary.
+/// What you import is not what you ship. Skipping this library does not
+/// shrink the binary — omitting the `duet_media_detection` **package**
+/// does, by 4.27 MB per ABI on Android and 4.49 MB on iOS.
+///
+/// The two are not the same decision, and an app can want one without
+/// the other: most of what this library configures — motion, the human
+/// heuristic, low-light, the duty cycle — never touches TFLite and runs
+/// perfectly in a build without the runtime. Only `modelPath` needs it.
+/// Read `queryDeviceCapabilities().supportsObjectDetection` to tell.
 library;
 
 export 'package:duet_media_platform_interface/duet_media_platform_interface.dart'

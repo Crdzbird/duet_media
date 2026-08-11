@@ -15,10 +15,11 @@ into, so a camera-only app stops paying for it.
   loading will report the runtime unavailable. Nothing else changes —
   same imports, same API.
 
-  Measured on the example app: **4.41 MB smaller per ABI** on arm64
-  (13.36 MB across all three, but a bundle delivers one), an 18%
-  reduction in native payload. Motion, human and low-light analysis
-  are untouched and keep working without the package.
+  Measured on the example app, same app built both ways: **4.27 MB
+  smaller per ABI** on arm64 — exactly `libtensorflowlite_jni.so`, with
+  `libduet_media_native.so` byte-identical in both. Motion, human and
+  low-light analysis are untouched and keep working without the
+  package.
 
   **iOS opts in with the same pubspec line**, but the mechanism differs:
   `TensorFlowLiteC` is a static framework, so there is no `dlopen` seam
@@ -41,9 +42,13 @@ into, so a camera-only app stops paying for it.
 - README rewritten around the six-package roster (it still described
   four, and omitted macOS): what each package ships, why the runtime is
   a package rather than a build flag, and — the distinction that was
-  missing — that the **runtime** (~4.4 MB, from
+  missing — that the **runtime** (~4.3-4.5 MB, from
   `duet_media_detection`) and the **model** (yours, never bundled) are
   two separate costs.
+- Corrected the saving from 4.41 MB to the measured **4.27 MB** on
+  Android: 4.41 came from a spike that also dropped `object_detector.cpp`,
+  which the shipped runtime-bound mechanism keeps compiled. iOS's 4.49 MB
+  stands — its opt-in is compile-time, so it does drop the source.
 
 # 0.5.0
 

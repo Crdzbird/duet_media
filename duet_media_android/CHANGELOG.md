@@ -7,8 +7,8 @@
   moved to the new `duet_media_detection` package. `unpackLiteRt` stays
   — it supplies the *headers* the detector compiles against, in both
   configurations. An app that omits `duet_media_detection` ships
-  4.41 MB less per ABI (arm64) and keeps motion/human/low-light
-  analysis.
+  4.27 MB less per ABI (arm64) — exactly the runtime — and keeps
+  motion/human/low-light analysis.
 - Reports `supportsObjectDetection` in `queryDeviceCapabilities()`,
   from a new `nObjectDetectionAvailable` JNI entry point. The value is
   whether the runtime resolves at runtime, not whether the code path was

@@ -232,7 +232,7 @@ control-refresh machinery and capability plumbing:
 ## Part 3 — Packaging: shipping only what the app uses ✅
 
 Opened 2026-08-09, **closed 2026-08-11 — D1-D7 all done.** An app that
-leaves `duet_media_detection` out of its pubspec ships **4.41 MB less
+leaves `duet_media_detection` out of its pubspec ships **4.27 MB less
 per ABI on Android and 4.49 MB less on iOS**, keeps motion, human and
 low-light analysis, and can read
 `queryDeviceCapabilities().supportsObjectDetection` instead of inferring
@@ -285,13 +285,13 @@ afford (inference is 41 ms; a Dart round-trip per frame is not viable).
 
 | # | Item | Detail | Effort |
 |---|------|--------|--------|
-| D1 ✅ GO (arm64 delivered saving **4.41 MB** — 18% of the app's native payload; 13.36 MB across all 3 ABIs, but a bundle ships one. 4.27 MB is the TFLite runtime, 148 KB our object detector. See baselines/pixel-7-pro.md) | **Measure the prize first** | Build the example twice (detection on/off) and compare per-ABI `.so` totals, APK, and app-bundle delivery size. Everything below is gated on this number being worth the complexity: ~4.5 MB/ABI is the expectation, but an app bundle already delivers one ABI, so the user-visible delta is what counts. Roadmap rule — no packaging change without a before/after. | S |
+| D1 ✅ GO (spike measured **4.41 MB** on arm64; the SHIPPED mechanism delivers **4.27 MB** — the spike also dropped object_detector.cpp, which runtime binding keeps. Correction in baselines/pixel-7-pro.md — 18% of the app's native payload; 13.36 MB across all 3 ABIs, but a bundle ships one. 4.27 MB is the TFLite runtime, 148 KB our object detector. See baselines/pixel-7-pro.md) | **Measure the prize first** | Build the example twice (detection on/off) and compare per-ABI `.so` totals, APK, and app-bundle delivery size. Everything below is gated on this number being worth the complexity: ~4.5 MB/ABI is the expectation, but an app bundle already delivers one ABI, so the user-visible delta is what counts. Roadmap rule — no packaging change without a before/after. | S |
 | D2 ✅ Android (the D1 spike build passed the full hardware smoke — the native library loads and the camera path is intact with no TFLite present; iOS podspec variant still to prove) | **Prove the detection-free build on device** | Android: CMake without `object_detector.cpp`/`GUARD_NEST_TFLITE` and without the LiteRT dep. iOS: podspec without `TensorFlowLiteC`. Run the hardware smoke on both, and confirm `startFrameAnalysis(modelPath: ...)` fails with a clear `model_load_failed` rather than crashing — the macOS path already behaves this way. | M |
 | D3 ✅ decided: **candidate (d)**, runtime-bound symbols + a provider package (verdict and the header/symbol distinction below) | **Decide the opt-in mechanism** (design gate) | Three candidates, to be chosen with D1/D2 in hand: **(a) build flags** — one package per platform, detection enabled by a Gradle property + a CocoaPods subspec/env var. No new packages, no federated conflict, least code; opt-in lives in build config, which is less discoverable. **(b) parallel implementation packages** — `duet_media_android` + `duet_media_android_ai`, app endorses one. Idiomatic to pub, but needs verification that a non-endorsed implementation in the graph does not double-register. **(c) separate detection plugin** — cleanest packaging, rejected on the frame path unless a native-to-native handoff proves cheap. Write the verdict down with the reason, as with every other rejected option in this file. | M |
 | D4 ✅ device-verified on a Galaxy Tab Active5 Pro (SM-X356B): logcat `TFLite runtime bound: yes`, inference at **45.8 ms/frame, 10.1 fps, 0% drops** — XNNPACK's measured range and ~50x the motion-only floor, so the resolved pointers really are carrying inference. ELF `DT_NEEDED` reduced to liblog/libm/libdl/libc | **Implement the chosen mechanism (Android)** | Conditional native build + conditional LiteRT dependency; default stays detection-ON so existing apps are unaffected by an upgrade. | M |
 | D5 ✅ same pubspec gesture, different mechanism: the open question is answered **no** — a pod cannot set a sibling pod's build settings, so `duet_media_ios.podspec` detects the provider package itself at `pod install` time (`ios/.symlinks/plugins/`), with `DUET_MEDIA_DETECTION` as the override. Measured **4.49 MB** off the `Runner` binary and **0** TFLite symbols. Simulator/device builds verified on this Mac; on-iPhone runtime still gated | **Implement the chosen mechanism (iOS)** | Same, via subspec or podspec env var. macOS needs nothing — it is already detection-free. | M |
 | D6 ✅ `supportsObjectDetection` plumbed pigeon → Dart model → all three platforms. Android reports the honest runtime answer (`duet_tfl::available()` via a new `nObjectDetectionAvailable` JNI entry point), not the compile-time define. Verified in BOTH directions on a **Pixel 7 Pro** — `true` with `duet_media_detection`, `false` without — by `tools/detection_capability_check.sh`, with `hardware_smoke.sh` passing on the same build | **Report the capability** | `queryDeviceCapabilities().supportsObjectDetection` (or equivalent) so an app can tell a detection-free build from a device limitation, instead of inferring it from a failed model load. Motion/human analysis keeps working in both builds and should say so. | S |
-| D7 ✅ README rewritten around the opt-in (with the measured 4.41 MB, and the now-false "changes what you import, not what you ship" sentence corrected); `detection_free_build` CI job runs `tools/detection_free_build.sh`, which builds the example without the package and asserts `unzip -l` finds **0** `tensorflowlite` entries — plus a positive control so a broken APK cannot pass vacuously. Run locally: 0 entries, `libduet_media_native.so` present | **Document + CI both configurations** | README section on choosing a build, and a CI job that builds detection-off so the configuration cannot rot — it is exactly the kind of second configuration that silently breaks. | S |
+| D7 ✅ README rewritten around the opt-in (with the measured saving — later corrected to 4.27 MB, see below — and the now-false "changes what you import, not what you ship" sentence corrected); `detection_free_build` CI job runs `tools/detection_free_build.sh`, which builds the example without the package and asserts `unzip -l` finds **0** `tensorflowlite` entries — plus a positive control so a broken APK cannot pass vacuously. Run locally: 0 entries, `libduet_media_native.so` present | **Document + CI both configurations** | README section on choosing a build, and a CI job that builds detection-off so the configuration cannot rot — it is exactly the kind of second configuration that silently breaks. | S |
 
 ### Candidate (d): a runtime-provider package — the leading design
 
@@ -353,8 +353,10 @@ without, at runtime          -> "TFLite runtime not present: dlopen failed:
                                  process alive, State: previewing
 ```
 
-So a camera-only app now ships **4.41 MB lighter** with motion, human and
-low-light analysis intact; only model-backed detection reports itself
+So a camera-only app now ships **4.27 MB lighter** (the runtime exactly —
+see the correction in baselines/pixel-7-pro.md; D1's 4.41 was a spike
+that also dropped our own detector, which the shipped runtime-bound
+mechanism keeps) with motion, human and low-light analysis intact; only model-backed detection reports itself
 unavailable.
 
 ### D6: the capability is read, not inferred
@@ -482,7 +484,10 @@ detection OFF -> Runner 1,018,608 B,   0 TFLite symbols, Runner.app 16.8 MB
                  saved 4,702,672 B = 4.49 MiB
 ```
 
-**Within 2% of Android's 4.41 MB**, as it should be — same runtime. It
+**Slightly ABOVE Android's 4.27 MB**, and the ~220 KB gap is explained
+rather than noise: iOS excludes `object_detector.cpp` outright, while
+Android compiles it in both configurations and only withholds the
+runtime. It
 lands in the app binary rather than a separate library because the pod
 is statically linked, which is the same fact that forced the mechanism.
 `tools/detection_free_ios.sh` (new CI job) asserts the symbol count is
