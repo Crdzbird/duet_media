@@ -229,9 +229,19 @@ control-refresh machinery and capability plumbing:
 
 ---
 
-## Part 3 — Packaging: shipping only what the app uses
+## Part 3 — Packaging: shipping only what the app uses ✅
 
-Opened 2026-08-09. The 0.5.0 library split fixed the *import* surface,
+Opened 2026-08-09, **closed 2026-08-11 — D1-D7 all done.** An app that
+leaves `duet_media_detection` out of its pubspec ships **4.41 MB less
+per ABI on Android and 4.49 MB less on iOS**, keeps motion, human and
+low-light analysis, and can read
+`queryDeviceCapabilities().supportsObjectDetection` instead of inferring
+the state from a failed model load. Both configurations are defended by
+CI, and the Android path is device-verified on a Pixel 7 Pro. The one
+thing still gated is iOS *runtime* behaviour on a physical iPhone; the
+builds are proven.
+
+The 0.5.0 library split fixed the *import* surface,
 not the *binary*: `package:duet_media/camera.dart` still pulls a build
 that contains the TFLite runtime, because the runtime is compiled into
 the platform packages regardless of which Dart library you import. A
@@ -280,7 +290,7 @@ afford (inference is 41 ms; a Dart round-trip per frame is not viable).
 | D3 ✅ decided: **candidate (d)**, runtime-bound symbols + a provider package (verdict and the header/symbol distinction below) | **Decide the opt-in mechanism** (design gate) | Three candidates, to be chosen with D1/D2 in hand: **(a) build flags** — one package per platform, detection enabled by a Gradle property + a CocoaPods subspec/env var. No new packages, no federated conflict, least code; opt-in lives in build config, which is less discoverable. **(b) parallel implementation packages** — `duet_media_android` + `duet_media_android_ai`, app endorses one. Idiomatic to pub, but needs verification that a non-endorsed implementation in the graph does not double-register. **(c) separate detection plugin** — cleanest packaging, rejected on the frame path unless a native-to-native handoff proves cheap. Write the verdict down with the reason, as with every other rejected option in this file. | M |
 | D4 ✅ device-verified on a Galaxy Tab Active5 Pro (SM-X356B): logcat `TFLite runtime bound: yes`, inference at **45.8 ms/frame, 10.1 fps, 0% drops** — XNNPACK's measured range and ~50x the motion-only floor, so the resolved pointers really are carrying inference. ELF `DT_NEEDED` reduced to liblog/libm/libdl/libc | **Implement the chosen mechanism (Android)** | Conditional native build + conditional LiteRT dependency; default stays detection-ON so existing apps are unaffected by an upgrade. | M |
 | D5 ✅ same pubspec gesture, different mechanism: the open question is answered **no** — a pod cannot set a sibling pod's build settings, so `duet_media_ios.podspec` detects the provider package itself at `pod install` time (`ios/.symlinks/plugins/`), with `DUET_MEDIA_DETECTION` as the override. Measured **4.49 MB** off the `Runner` binary and **0** TFLite symbols. Simulator/device builds verified on this Mac; on-iPhone runtime still gated | **Implement the chosen mechanism (iOS)** | Same, via subspec or podspec env var. macOS needs nothing — it is already detection-free. | M |
-| D6 ✅ `supportsObjectDetection` plumbed pigeon → Dart model → all three platforms. Android reports the honest runtime answer (`duet_tfl::available()` via a new `nObjectDetectionAvailable` JNI entry point), not the compile-time define. Verified in BOTH directions on an arm64 emulator — `true` with `duet_media_detection`, `false` without — by `tools/detection_capability_check.sh`; hardware gate below | **Report the capability** | `queryDeviceCapabilities().supportsObjectDetection` (or equivalent) so an app can tell a detection-free build from a device limitation, instead of inferring it from a failed model load. Motion/human analysis keeps working in both builds and should say so. | S |
+| D6 ✅ `supportsObjectDetection` plumbed pigeon → Dart model → all three platforms. Android reports the honest runtime answer (`duet_tfl::available()` via a new `nObjectDetectionAvailable` JNI entry point), not the compile-time define. Verified in BOTH directions on a **Pixel 7 Pro** — `true` with `duet_media_detection`, `false` without — by `tools/detection_capability_check.sh`, with `hardware_smoke.sh` passing on the same build | **Report the capability** | `queryDeviceCapabilities().supportsObjectDetection` (or equivalent) so an app can tell a detection-free build from a device limitation, instead of inferring it from a failed model load. Motion/human analysis keeps working in both builds and should say so. | S |
 | D7 ✅ README rewritten around the opt-in (with the measured 4.41 MB, and the now-false "changes what you import, not what you ship" sentence corrected); `detection_free_build` CI job runs `tools/detection_free_build.sh`, which builds the example without the package and asserts `unzip -l` finds **0** `tensorflowlite` entries — plus a positive control so a broken APK cannot pass vacuously. Run locally: 0 entries, `libduet_media_native.so` present | **Document + CI both configurations** | README section on choosing a build, and a CI job that builds detection-off so the configuration cannot rot — it is exactly the kind of second configuration that silently breaks. | S |
 
 ### Candidate (d): a runtime-provider package — the leading design
@@ -381,10 +391,12 @@ with    duet_media_detection -> supportsObjectDetection=true
 without duet_media_detection -> supportsObjectDetection=false
 ```
 
-Run on an arm64 emulator (API 28). **Hardware gate: not merged to main
-until the same script passes on the SM-X356B**, per the standing rule for
-native changes — an emulator exercises the JNI registration and the
-dlopen path, but it is not a device.
+**Verified on a Pixel 7 Pro (Android 16)**, after an arm64 emulator run
+first. `tools/hardware_smoke.sh` passed on the same build — the JNI
+registration failure mode this repo has hit before (`nDelegateName`
+without `@JvmStatic`) kills the app at library load, so a clean
+init → preview → photo → record → switch → dispose is what rules it out.
+The hardware gate is met.
 
 ### D7: the detection-free build is documented and defended
 
