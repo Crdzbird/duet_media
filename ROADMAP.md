@@ -331,6 +331,23 @@ into parallel packages, and any federated double-registration question.
 Still gated on D1 — if the delivered-size win is small once app bundles
 pick one ABI, none of this is worth building.
 
+**`duet_media_detection` ✅ built and device-verified** (SM-X356B). The
+runtime follows the dependency in both directions, and the app without
+it degrades exactly as designed:
+
+```
+with    duet_media_detection -> libtensorflowlite_jni.so present, 4.27 MB
+without duet_media_detection -> absent (0 entries), APK builds fine
+without, at runtime          -> "TFLite runtime not present: dlopen failed:
+                                 library libtensorflowlite_jni.so not found"
+                                 process alive, State: previewing
+```
+
+So a camera-only app now ships **4.41 MB lighter** with motion, human and
+low-light analysis intact; only model-backed detection reports itself
+unavailable. Remaining: D6 (`supportsObjectDetection`, so apps read that
+state instead of inferring it from a failed load), D5 (iOS), D7.
+
 **Work order for the rest**: `doc/packaging-d5-d7.md` carries the exact
 files, line numbers, snippets and traps for D5-D7 and the
 `duet_media_detection` package, so finishing does not require
