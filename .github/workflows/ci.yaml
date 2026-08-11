@@ -92,6 +92,18 @@ jobs:
       - run: flutter pub get
       - run: flutter build ios --debug --no-codesign
 
+  # The iOS half of the same guard. It asserts absent SYMBOLS rather than
+  # an absent file: TensorFlowLiteC is a static framework linked into the
+  # Runner binary, which is also why the iOS opt-in is compile-time.
+  detection_free_ios:
+    runs-on: macos-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: subosito/flutter-action@v2
+        with:
+          channel: stable
+      - run: ./tools/detection_free_ios.sh
+
   # Real-device smoke (roadmap F4.5): init -> preview -> photo ->
   # record (+thumbnail, gallery save) -> switch -> dispose, via
   # tools/hardware_smoke.sh. This repo's history shows JNI

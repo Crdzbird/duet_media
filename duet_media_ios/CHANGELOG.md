@@ -1,10 +1,25 @@
 # 0.6.0 (unreleased)
 
+- **The TFLite runtime is now opt-in.** `TensorFlowLiteC` and the
+  `GUARD_NEST_TFLITE` define are declared only when the app depends on
+  `duet_media_detection`; otherwise `object_detector.cpp` is excluded
+  and the detection APIs report "TFLite is not linked", the
+  configuration macOS already shipped. Because the framework is static
+  there is no `dlopen` equivalent, so the podspec resolves this at
+  `pod install` time by looking for the provider package in the app's
+  `ios/.symlinks/plugins/`; `DUET_MEDIA_DETECTION=0|1` overrides the
+  probe, and the chosen configuration is printed. **A dependency change
+  needs a `pod install`.** Measured: 4.49 MB off the `Runner` binary and
+  0 TFLite symbols.
 - Reports `supportsObjectDetection` in `queryDeviceCapabilities()`,
   read from the native bridge so it tracks how the pod was actually
-  built. `TensorFlowLiteC` is still an unconditional dependency here —
-  a static framework has no runtime-binding seam — so this reports
-  `true` today.
+  built rather than assuming.
+- Fixed three pre-existing compile errors that stopped this package
+  building at all: an argument passed to `startRecordingOnSessionQueue`
+  that it does not accept, `setAnalysisSuspended` referring to the
+  pre-rename `frameAnalyzer`/`secondaryFrameAnalyzer`, and the missing
+  `tflite_runtime.h` that `object_detector.cpp` has included since the
+  runtime-binding work. No behaviour changes.
 
 # 0.5.0
 

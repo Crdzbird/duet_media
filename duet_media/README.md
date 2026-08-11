@@ -63,9 +63,9 @@ Add usage descriptions to your `Info.plist`:
 
 ### Detection runtime (LiteRT / TensorFlow Lite)
 
-**On Android the runtime is opt-in.** A camera-only app ships without it
-and saves **4.41 MB** of native payload per ABI (measured — see below).
-Add one dependency to get detection back:
+**The runtime is opt-in.** A camera-only app ships without it and saves
+**4.41 MB** per ABI on Android and **4.49 MB** on iOS (measured — see
+below). Add one dependency to get detection back:
 
 ```yaml
 dependencies:
@@ -86,7 +86,7 @@ vendored into this repo:
 | Platform | Artifact | Resolved by | Opt-in |
 |---|---|---|---|
 | Android | `com.google.ai.edge.litert:litert:1.4.2` (LiteRT — TFLite's current distribution) | Gradle, from `google()`, via `duet_media_detection` | Yes — depend on the package |
-| iOS | `TensorFlowLiteC` `~> 2.17` | CocoaPods, from the trunk | Not yet — always shipped |
+| iOS | `TensorFlowLiteC` `~> 2.17` | CocoaPods, from the trunk, via `duet_media_detection` | Yes — depend on the package |
 | macOS | none — detection APIs report "TFLite is not linked on this platform" | — | Never shipped |
 
 Both are the same TFLite C API and the same XNNPACK delegate; only the
@@ -133,30 +133,68 @@ Stay on LiteRT **1.x**. The 2.x line is a different runtime
 (`libLiteRt.so`) with a new API — it does not expose the TFLite C API this
 plugin links against, so it is a rewrite, not an upgrade.
 
-**iOS.** `pod install` handles it, and it is **not yet opt-in** —
-`duet_media_ios` always depends on `TensorFlowLiteC`, so an iOS app
-carries the runtime whether or not it depends on `duet_media_detection`.
-The pod is declared `static_framework`, so its C symbols are linked into
-the plugin's binary at build time and there is no `dlopen` seam to move
-the decision to runtime the way Android does; making iOS opt-in is a
-compile-time change to the pod, tracked as roadmap D5.
+**iOS.** `pod install` handles it, and the same pubspec line drives it —
+but the mechanism underneath is different, and the difference is worth
+knowing because it changes *when* the decision is made.
+
+`TensorFlowLiteC` is a **static** framework: its symbols are linked into
+the plugin's binary at build time, so there is no `dlopen` seam to defer
+the choice to runtime the way Android does. The opt-in is therefore
+**compile-time**. `duet_media_ios.podspec` works out at `pod install`
+time whether your app depends on `duet_media_detection` (it looks for it
+in `ios/.symlinks/plugins/`, the tree Flutter generates), and compiles
+either with `GUARD_NEST_TFLITE` and the runtime, or without both. It
+prints which it chose:
+
+```
+duet_media_ios: object detection ENABLED (duet_media_detection / $DUET_MEDIA_DETECTION)
+```
+
+Two consequences:
+
+- **Changing the dependency needs a `pod install`.** `flutter run` does
+  this for you; a stale `Pods/` directory does not. If detection is
+  unexpectedly on or off, re-run `pod install` and read that line.
+- **`DUET_MEDIA_DETECTION` overrides the probe.** Set it to `1` or `0`
+  before `pod install` for a build system whose layout the probe cannot
+  read (a vendored plugin, a monorepo that does not use Flutter's
+  symlinks, `pod lib lint`). Where the probe cannot tell, it defaults to
+  **on** — a silently detection-free build would surface only as a
+  runtime "TFLite is not linked", which is the worst place to find out.
+
+```bash
+DUET_MEDIA_DETECTION=0 pod install    # force the runtime out
+```
+
+macOS needs none of this: it has never compiled the object detector, and
+is the configuration the other two now borrow.
 
 **App size.** The runtime is the plugin's dominant size contribution.
-Measured on the example app (Android, release):
+Measured on the example app, release builds:
 
-| | detection on | detection off | saved |
+| Android | detection on | detection off | saved |
 |---|---|---|---|
 | **arm64-v8a native payload** | 24.58 MB | 20.16 MB | **4.41 MB** |
 | armeabi-v7a native payload | 20.10 MB | 17.49 MB | 2.61 MB |
 | APK, all three ABIs | 94.60 MB | 80.59 MB | 13.36 MB |
 
-**4.41 MB is the number that matters**: an app bundle delivers one ABI,
-so a modern phone downloads the arm64 column. That is 18% of the app's
-native payload, and TFLite is its largest native artifact after
-`libflutter.so`. Only 148 KB of the saving is this plugin's own code —
-the rest is the runtime. Ship an app bundle
-(`flutter build appbundle`) so Play delivers one ABI per device, or set
-`ndk.abiFilters` if you distribute APKs directly.
+| iOS (arm64) | detection on | detection off | saved |
+|---|---|---|---|
+| `Runner.app` | 21.5 MB | 16.8 MB | 4.7 MB |
+| **`Runner` binary** | 5.72 MB | 1.02 MB | **4.49 MB** |
+
+**Roughly 4.4-4.5 MB per device, either platform** — it is the same
+runtime, so the two agree within 2%. On Android an app bundle delivers
+one ABI, so a modern phone downloads the arm64 row rather than the
+13.36 MB total; that is 18% of the app's native payload, and TFLite is
+its largest native artifact after `libflutter.so`. Only 148 KB of the
+saving is this plugin's own code — the rest is the runtime. On iOS the
+saving lands in the app binary itself, because the pod is statically
+linked.
+
+Ship an Android app bundle (`flutter build appbundle`) so Play delivers
+one ABI per device, or set `ndk.abiFilters` if you distribute APKs
+directly.
 
 **If your app already depends on TFLite** (`org.tensorflow:tensorflow-lite`,
 `tflite_flutter`, ML Kit's bundled variants) two runtimes can land in one
@@ -180,10 +218,9 @@ frames from a camera session, so import it *alongside* `camera.dart`.
 
 **The import is not what shrinks your binary — the pubspec is.**
 Importing only `camera.dart` keeps autocomplete and the API docs to the
-half you are working in; it has no effect on what ships, because the
-platform packages are compiled the same way either way. What removes the
-TFLite runtime is *omitting `duet_media_detection` from your
-dependencies* — worth 4.41 MB per ABI on Android. See
+half you are working in; it has no effect on what ships. What removes
+the TFLite runtime is *omitting `duet_media_detection` from your
+dependencies* — worth about 4.4 MB per device on either platform. See
 [Detection runtime](#detection-runtime-litert--tensorflow-lite).
 
 The two go together in practice: an app that imports only `camera.dart`
