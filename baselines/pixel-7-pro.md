@@ -550,6 +550,45 @@ confirming the new JNI entry point did not disturb the camera path — the
 registration failure mode this repo has hit before would have killed the
 app at library load.
 
+## Camera topology (2026-08-11, roadmap N1 preliminary)
+
+Not the N1 probe — that has to run in-process to reach
+`getConcurrentCameraIds()` and `getPhysicalCameraIds()`. This is what
+`adb shell dumpsys media.camera` reports, and it is enough to reframe
+the question.
+
+```
+Number of camera devices: 2
+    Device 0 maps to "0"        <- logical BACK
+    Device 1 maps to "1"        <- logical FRONT
+
+logical 0: android.logicalMultiCamera.physicalIds = [2 5 4 6 3]
+logical 1: android.logicalMultiCamera.physicalIds = [8 7]
+capabilities: BACKWARD_COMPATIBLE MANUAL_SENSOR READ_SENSOR_SETTINGS
+              MANUAL_POST_PROCESSING BURST_CAPTURE STREAM_USE_CASE RAW
+              CONSTRAINED_HIGH_SPEED_VIDEO LOGICAL_MULTI_CAMERA
+              DYNAMIC_RANGE_TEN_BIT
+```
+
+**Seven physical sensors, two app-visible cameras.** The five behind
+logical `0` are the back cluster (wide, ultrawide, tele and two more);
+the two behind logical `1` are the front. `cameraIdList` — which is what
+this plugin enumerates and what `DuetDeviceCapabilities.cameras`
+reports — sees two.
+
+So on Android "stream from every camera" cannot be answered by opening
+more of `cameraIdList`; there is nothing more to open. It needs
+`OutputConfiguration.setPhysicalCameraId()` against the logical camera,
+which is a different capture topology. On iOS the same lenses are
+individually addressable `AVCaptureDevice`s, so the platforms need
+unrelated mechanisms for one user-visible feature. Roadmap Part 4 is
+built on this.
+
+Still to measure in N1 (needs in-process API access):
+`getConcurrentCameraIds()`'s full set list, whether any set has size > 2,
+whether two physical streams from one logical camera configure, and the
+iOS `hardwareCost` of three inputs.
+
 ## Readings
 
 - **Inference is the budget: ~42 ms/frame** (XNNPACK CPU). Motion+human
