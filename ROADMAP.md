@@ -279,7 +279,7 @@ afford (inference is 41 ms; a Dart round-trip per frame is not viable).
 | D2 ✅ Android (the D1 spike build passed the full hardware smoke — the native library loads and the camera path is intact with no TFLite present; iOS podspec variant still to prove) | **Prove the detection-free build on device** | Android: CMake without `object_detector.cpp`/`GUARD_NEST_TFLITE` and without the LiteRT dep. iOS: podspec without `TensorFlowLiteC`. Run the hardware smoke on both, and confirm `startFrameAnalysis(modelPath: ...)` fails with a clear `model_load_failed` rather than crashing — the macOS path already behaves this way. | M |
 | D3 ✅ decided: **candidate (d)**, runtime-bound symbols + a provider package (verdict and the header/symbol distinction below) | **Decide the opt-in mechanism** (design gate) | Three candidates, to be chosen with D1/D2 in hand: **(a) build flags** — one package per platform, detection enabled by a Gradle property + a CocoaPods subspec/env var. No new packages, no federated conflict, least code; opt-in lives in build config, which is less discoverable. **(b) parallel implementation packages** — `duet_media_android` + `duet_media_android_ai`, app endorses one. Idiomatic to pub, but needs verification that a non-endorsed implementation in the graph does not double-register. **(c) separate detection plugin** — cleanest packaging, rejected on the frame path unless a native-to-native handoff proves cheap. Write the verdict down with the reason, as with every other rejected option in this file. | M |
 | D4 ✅ device-verified on a Galaxy Tab Active5 Pro (SM-X356B): logcat `TFLite runtime bound: yes`, inference at **45.8 ms/frame, 10.1 fps, 0% drops** — XNNPACK's measured range and ~50x the motion-only floor, so the resolved pointers really are carrying inference. ELF `DT_NEEDED` reduced to liblog/libm/libdl/libc | **Implement the chosen mechanism (Android)** | Conditional native build + conditional LiteRT dependency; default stays detection-ON so existing apps are unaffected by an upgrade. | M |
-| D5 | **Implement the chosen mechanism (iOS)** | Same, via subspec or podspec env var. macOS needs nothing — it is already detection-free. | M |
+| D5 ✅ same pubspec gesture, different mechanism: the open question is answered **no** — a pod cannot set a sibling pod's build settings, so `duet_media_ios.podspec` detects the provider package itself at `pod install` time (`ios/.symlinks/plugins/`), with `DUET_MEDIA_DETECTION` as the override. Measured **4.49 MB** off the `Runner` binary and **0** TFLite symbols. Simulator/device builds verified on this Mac; on-iPhone runtime still gated | **Implement the chosen mechanism (iOS)** | Same, via subspec or podspec env var. macOS needs nothing — it is already detection-free. | M |
 | D6 ✅ `supportsObjectDetection` plumbed pigeon → Dart model → all three platforms. Android reports the honest runtime answer (`duet_tfl::available()` via a new `nObjectDetectionAvailable` JNI entry point), not the compile-time define. Verified in BOTH directions on an arm64 emulator — `true` with `duet_media_detection`, `false` without — by `tools/detection_capability_check.sh`; hardware gate below | **Report the capability** | `queryDeviceCapabilities().supportsObjectDetection` (or equivalent) so an app can tell a detection-free build from a device limitation, instead of inferring it from a failed model load. Motion/human analysis keeps working in both builds and should say so. | S |
 | D7 ✅ README rewritten around the opt-in (with the measured 4.41 MB, and the now-false "changes what you import, not what you ship" sentence corrected); `detection_free_build` CI job runs `tools/detection_free_build.sh`, which builds the example without the package and asserts `unzip -l` finds **0** `tensorflowlite` entries — plus a positive control so a broken APK cannot pass vacuously. Run locally: 0 entries, `libduet_media_native.so` present | **Document + CI both configurations** | README section on choosing a build, and a CI job that builds detection-off so the configuration cannot rot — it is exactly the kind of second configuration that silently breaks. | S |
 
@@ -410,7 +410,83 @@ The second line is a positive control. Without it the job would pass on
 an empty or broken APK, or on a typo in the pattern — a green
 "found nothing" that proves nothing. Verified locally: 0 and 3.
 
-Remaining: D5 (iOS).
+### D5: iOS keeps the gesture, not the mechanism
+
+**The open question is answered: no.** A provider pod cannot supply the
+framework *and* flip `GUARD_NEST_TFLITE` for `duet_media_ios`.
+CocoaPods scopes `pod_target_xcconfig` to the pod that declares it, and
+only `user_target_xcconfig` reaches the *app* target — there is no route
+to a sibling pod. The same rule means a target must declare a pod itself
+to get its header search paths and link flags, so `duet_media_ios`
+cannot borrow `TensorFlowLiteC` from the provider either.
+
+That would normally push iOS to candidate (a) — an env var — and leave
+the platforms visibly divergent: "add a package" on Android, "set a
+variable" on iOS. They are not divergent, because there is a third
+option the earlier sketch missed: **the podspec can look for the
+provider package itself.** During `pod install`, `__FILE__` is the path
+CocoaPods was given, which under Flutter is
+
+```
+<app>/ios/.symlinks/plugins/duet_media_ios/ios/duet_media_ios.podspec
+```
+
+so two directories up is the app's plugin symlink tree, and the question
+"did this app depend on `duet_media_detection`" is a `File.exist?`.
+(`Dir.pwd` is NOT the app — it is the pod's own directory, fully
+symlink-resolved — so the path has to come from `__FILE__`. Verified
+against CocoaPods 1.16.2.) `duet_media_detection` gained an iOS side for
+this: a no-op registrar and a podspec whose only real content is the
+`TensorFlowLiteC` dependency.
+
+So the app-facing gesture is identical on both platforms — one pubspec
+line. What differs is *when* it takes effect, and that difference is
+real rather than cosmetic:
+
+| | Android | iOS |
+|---|---|---|
+| Bound at | model load (`dlopen`) | compile time |
+| Decided by | which `.so` is packaged | `pod install` |
+| Changing your mind | rebuild | rebuild **and** `pod install` |
+| `supportsObjectDetection` reads | whether `dlopen` succeeded | how the pod was compiled |
+
+Three deliberate choices in the probe:
+
+- **It verifies the layout before trusting it.** Only a path ending in
+  `.symlinks/plugins/<pkg>/ios` is treated as an answer.
+- **Where it cannot tell, it defaults to ON.** A wrongly detection-free
+  build surfaces only as a runtime "TFLite is not linked" — the worst
+  place to discover a packaging decision. A wrongly detection-full build
+  just costs 4.5 MB.
+- **`DUET_MEDIA_DETECTION=0|1` overrides it**, which is candidate (a)
+  kept as the escape hatch for layouts the probe cannot read, and it
+  prints the choice it made at every `pod install`.
+
+Measured, release build of the example (arm64):
+
+```
+detection ON  -> Runner 5,721,280 B, 216 TFLite symbols, Runner.app 21.5 MB
+detection OFF -> Runner 1,018,608 B,   0 TFLite symbols, Runner.app 16.8 MB
+                 saved 4,702,672 B = 4.49 MiB
+```
+
+**Within 2% of Android's 4.41 MB**, as it should be — same runtime. It
+lands in the app binary rather than a separate library because the pod
+is statically linked, which is the same fact that forced the mechanism.
+`tools/detection_free_ios.sh` (new CI job) asserts the symbol count is
+0, with the plugin's own `detector_create` as a positive control.
+
+**Getting here required fixing three pre-existing breaks** that stopped
+iOS compiling at all, none of them packaging-related: a call passing an
+argument the callee does not take, two renamed analyzer fields, and
+`object_detector.cpp`'s include of `tflite_runtime.h` — a header D4 only
+ever added to the Android tree. That last one is also why
+`check_native_sync.sh` was failing on main: D4 edited the Android copy
+without propagating it. The header is now vendored to iOS (inert there)
+and in the sync list; `tflite_runtime.cpp` stays Android-only.
+
+Still gated: on-iPhone runtime verification, per the standing rule. The
+builds are proven, the behaviour is not.
 
 **Work order for the rest**: `doc/packaging-d5-d7.md` carries the exact
 files, line numbers, snippets and traps for D5-D7 and the

@@ -20,9 +20,15 @@ into, so a camera-only app stops paying for it.
   reduction in native payload. Motion, human and low-light analysis
   are untouched and keep working without the package.
 
-  iOS still ships the runtime unconditionally — `TensorFlowLiteC` is a
-  static framework, so the same trick does not apply. macOS has never
-  shipped it. See the README's "Detection runtime" section.
+  **iOS opts in with the same pubspec line**, but the mechanism differs:
+  `TensorFlowLiteC` is a static framework, so there is no `dlopen` seam
+  and the choice is made at `pod install` time —
+  `duet_media_ios.podspec` looks for the provider package in the app's
+  Flutter plugin symlinks, and `DUET_MEDIA_DETECTION=0|1` overrides it.
+  **Changing the dependency needs a `pod install`**, not just a rebuild.
+  Measured: **4.49 MB** off the `Runner` binary, 0 TFLite symbols.
+  macOS has never shipped the runtime. See the README's "Detection
+  runtime" section.
 
 - **`DuetDeviceCapabilities.supportsObjectDetection`** — read the
   detection-free state instead of inferring it from a failed model load.
