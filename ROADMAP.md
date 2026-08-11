@@ -280,7 +280,7 @@ afford (inference is 41 ms; a Dart round-trip per frame is not viable).
 | D3 ✅ decided: **candidate (d)**, runtime-bound symbols + a provider package (verdict and the header/symbol distinction below) | **Decide the opt-in mechanism** (design gate) | Three candidates, to be chosen with D1/D2 in hand: **(a) build flags** — one package per platform, detection enabled by a Gradle property + a CocoaPods subspec/env var. No new packages, no federated conflict, least code; opt-in lives in build config, which is less discoverable. **(b) parallel implementation packages** — `duet_media_android` + `duet_media_android_ai`, app endorses one. Idiomatic to pub, but needs verification that a non-endorsed implementation in the graph does not double-register. **(c) separate detection plugin** — cleanest packaging, rejected on the frame path unless a native-to-native handoff proves cheap. Write the verdict down with the reason, as with every other rejected option in this file. | M |
 | D4 ✅ device-verified on a Galaxy Tab Active5 Pro (SM-X356B): logcat `TFLite runtime bound: yes`, inference at **45.8 ms/frame, 10.1 fps, 0% drops** — XNNPACK's measured range and ~50x the motion-only floor, so the resolved pointers really are carrying inference. ELF `DT_NEEDED` reduced to liblog/libm/libdl/libc | **Implement the chosen mechanism (Android)** | Conditional native build + conditional LiteRT dependency; default stays detection-ON so existing apps are unaffected by an upgrade. | M |
 | D5 | **Implement the chosen mechanism (iOS)** | Same, via subspec or podspec env var. macOS needs nothing — it is already detection-free. | M |
-| D6 | **Report the capability** | `queryDeviceCapabilities().supportsObjectDetection` (or equivalent) so an app can tell a detection-free build from a device limitation, instead of inferring it from a failed model load. Motion/human analysis keeps working in both builds and should say so. | S |
+| D6 ✅ `supportsObjectDetection` plumbed pigeon → Dart model → all three platforms. Android reports the honest runtime answer (`duet_tfl::available()` via a new `nObjectDetectionAvailable` JNI entry point), not the compile-time define. Verified in BOTH directions on an arm64 emulator — `true` with `duet_media_detection`, `false` without — by `tools/detection_capability_check.sh`; hardware gate below | **Report the capability** | `queryDeviceCapabilities().supportsObjectDetection` (or equivalent) so an app can tell a detection-free build from a device limitation, instead of inferring it from a failed model load. Motion/human analysis keeps working in both builds and should say so. | S |
 | D7 | **Document + CI both configurations** | README section on choosing a build, and a CI job that builds detection-off so the configuration cannot rot — it is exactly the kind of second configuration that silently breaks. | S |
 
 ### Candidate (d): a runtime-provider package — the leading design
@@ -345,8 +345,48 @@ without, at runtime          -> "TFLite runtime not present: dlopen failed:
 
 So a camera-only app now ships **4.41 MB lighter** with motion, human and
 low-light analysis intact; only model-backed detection reports itself
-unavailable. Remaining: D6 (`supportsObjectDetection`, so apps read that
-state instead of inferring it from a failed load), D5 (iOS), D7.
+unavailable.
+
+### D6: the capability is read, not inferred
+
+`queryDeviceCapabilities().supportsObjectDetection` now answers the
+question apps were previously answering by attempting a model load and
+reading the error string.
+
+The value Android reports is the *runtime* one — `duet_tfl::available()`,
+i.e. did `dlopen("libtensorflowlite_jni.so")` succeed — not the
+compile-time `GUARD_NEST_TFLITE`. That distinction is the whole point
+here: `GUARD_NEST_TFLITE` is defined identically in both configurations
+now (the source compiles the same either way; only the packaging
+differs), so reporting it would have returned `true` for every build and
+told apps nothing. Reaching the runtime answer from Kotlin needed a new
+JNI entry point, `nObjectDetectionAvailable` — `@JvmStatic`, registered
+in `gMethods`, and deliberately handle-free, since runtime presence is a
+property of the process rather than of any one stream.
+
+The flag is a property of the BUILD, not the hardware, which makes it the
+odd one out in `DuetDeviceCapabilities` — documented as such, since a UI
+should hide model-backed features on `false` while leaving motion/human
+analysis alone.
+
+**Verified in both directions**, which is the only test that means
+anything for a flag like this — one that reads `true` in both builds
+would look perfectly healthy while being useless.
+`tools/detection_capability_check.sh` runs the same integration test
+twice against one device, with and without `duet_media_detection` in the
+example's pubspec, and requires the answers to disagree:
+
+```
+with    duet_media_detection -> supportsObjectDetection=true
+without duet_media_detection -> supportsObjectDetection=false
+```
+
+Run on an arm64 emulator (API 28). **Hardware gate: not merged to main
+until the same script passes on the SM-X356B**, per the standing rule for
+native changes — an emulator exercises the JNI registration and the
+dlopen path, but it is not a device.
+
+Remaining: D5 (iOS), D7.
 
 **Work order for the rest**: `doc/packaging-d5-d7.md` carries the exact
 files, line numbers, snippets and traps for D5-D7 and the

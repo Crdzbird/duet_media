@@ -11,10 +11,27 @@ final class DuetDeviceCapabilities extends Equatable {
     required this.maxSingleResolution,
     required this.cameras,
     this.maxDualResolution,
+    this.supportsObjectDetection = false,
   });
 
   /// Whether the device supports simultaneous dual-camera capture.
   final bool supportsDualCamera;
+
+  /// Whether model-backed object detection can run in this build.
+  ///
+  /// Unlike every other field here this is a property of the BUILD, not the
+  /// hardware. An app opts the TensorFlow Lite runtime in by depending on
+  /// `duet_media_detection`; without it the runtime is not shipped (worth
+  /// about 4.4 MB of native payload per ABI) and this reports false.
+  ///
+  /// When false, `startFrameAnalysis(modelPath: ...)` fails with
+  /// `model_load_failed` — read this instead of inferring the state from
+  /// that failure. Motion, human and low-light analysis are unaffected and
+  /// keep working either way, so a UI should hide model-backed features
+  /// rather than the whole analysis surface.
+  ///
+  /// Always false on macOS, which has never shipped the runtime.
+  final bool supportsObjectDetection;
 
   /// The highest resolution supported for single-camera mode.
   final DuetResolutionPreset maxSingleResolution;
@@ -63,5 +80,6 @@ final class DuetDeviceCapabilities extends Equatable {
     maxSingleResolution,
     maxDualResolution,
     cameras,
+    supportsObjectDetection,
   ];
 }

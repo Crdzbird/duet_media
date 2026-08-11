@@ -1,3 +1,11 @@
+# 0.6.0 (unreleased)
+
+- Reports `supportsObjectDetection` in `queryDeviceCapabilities()`,
+  read from the native bridge so it tracks how the pod was actually
+  built. `TensorFlowLiteC` is still an unconditional dependency here —
+  a static framework has no runtime-binding seam — so this reports
+  `true` today.
+
 # 0.5.0
 
 - No functional changes; released in lockstep with the federated

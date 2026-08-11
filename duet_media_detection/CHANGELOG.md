@@ -1,3 +1,10 @@
+# 0.6.0 (unreleased)
+
+- No changes of its own; version tracks the federated set. Depending on
+  this package is what puts `libtensorflowlite_jni.so` in an Android
+  APK, and what makes
+  `queryDeviceCapabilities().supportsObjectDetection` report `true`.
+
 # 0.5.0
 
 - Initial release. Adds the on-device detection runtime to an app that

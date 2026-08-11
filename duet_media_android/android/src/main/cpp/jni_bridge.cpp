@@ -136,6 +136,14 @@ static jstring nativeDelegateName(JNIEnv* env, jclass /*cls*/, jlong handle) {
     return env->NewStringUTF(detector_delegate_name(asContext(handle)));
 }
 
+// Handle-free by design: whether the TFLite runtime is packaged in this app
+// is a property of the process, not of any one stream, so capability queries
+// can ask it without first creating a detector context.
+static jboolean nativeObjectDetectionAvailable(JNIEnv* /*env*/,
+                                               jclass /*cls*/) {
+    return detector_object_detection_available() ? JNI_TRUE : JNI_FALSE;
+}
+
 static jboolean nativeLoadModel(
     JNIEnv* env, jclass /*cls*/, jlong handle, jstring path,
     jint delegatePreference, jint numThreads
@@ -344,6 +352,11 @@ static const JNINativeMethod gMethods[] = {
         "nDelegateName",
         "(J)Ljava/lang/String;",
         reinterpret_cast<void*>(nativeDelegateName)
+    },
+    {
+        "nObjectDetectionAvailable",
+        "()Z",
+        reinterpret_cast<void*>(nativeObjectDetectionAvailable)
     },
     {
         "nDetectObjects",
