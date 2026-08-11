@@ -1,0 +1,40 @@
+name: camera_only
+description: >
+  duet_media without the detection runtime — the smaller half of the
+  plugin, and the smaller binary.
+publish_to: none
+version: 1.0.0+1
+
+environment:
+  sdk: ^3.11.0
+
+dependencies:
+  duet_media:
+    path: ../../duet_media
+  flutter:
+    sdk: flutter
+  permission_handler: ^12.0.1
+
+  # NOTE: duet_media_detection is deliberately ABSENT.
+  #
+  # That single omission is what this example demonstrates. Without it the
+  # TFLite runtime is not packaged, and the app ships 4.41 MB lighter per
+  # ABI on Android / 4.49 MB on iOS. Everything below still works:
+  # preview, photos, recording, camera controls, and motion/human/
+  # low-light frame analysis, none of which touch TFLite.
+  #
+  # Add it back and object detection starts working with no code change —
+  # see ../detection.
+
+dev_dependencies:
+  flutter_test:
+    sdk: flutter
+  very_good_analysis: ^10.2.0
+
+flutter:
+  uses-material-design: true
+  config:
+    # duet_media_ios links its C++ bridge through the CocoaPods target;
+    # SwiftPM cannot express that, so pin CocoaPods as the plugin example
+    # does.
+    enable-swift-package-manager: false

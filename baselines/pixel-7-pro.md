@@ -466,6 +466,49 @@ retire before the packaging work could be justified.
 **Verdict: proceed.** 4.4 MB off a camera-only app is worth the
 mechanism in Part 3 (D3-D7).
 
+## Correction: the SHIPPED mechanism saves 4.27 MB, not 4.41 (2026-08-11)
+
+D1's 4.41 MB came from a throwaway spike that removed three things at
+once: the LiteRT dependency, `object_detector.cpp`, and the
+`GUARD_NEST_TFLITE` define. **The mechanism that actually shipped
+removes only the first.** Since D4 the detector is bound at runtime, so
+Android compiles `object_detector.cpp` in every configuration and simply
+finds nothing to `dlopen` — which is the whole point, but it means our
+own 148 KB stays.
+
+Measured by building the SAME app (the example) both ways, so the Dart
+code is identical and only the packaging differs — release,
+`--target-platform android-arm64`:
+
+```
+                                    detection ON   detection OFF
+lib/arm64-v8a/libflutter.so            11,581,856     11,581,856
+lib/arm64-v8a/libapp.so                 4,588,432      4,588,432
+lib/arm64-v8a/libtensorflowlite_jni.so  4,475,248         absent
+lib/arm64-v8a/libduet_media_native.so     430,008        430,008   <- identical
+lib/arm64-v8a/libdartjni.so               131,432        131,432
+                                       ----------     ----------
+arm64-v8a native payload               21,206,976     16,731,728
+                                              delta   4,475,248 B = 4.27 MB
+```
+
+**The delta is exactly `libtensorflowlite_jni.so`, to the byte**, and
+`libduet_media_native.so` is byte-identical in both — which is the
+positive proof that the runtime is the only thing the opt-in moves.
+
+So the honest figures for the shipped mechanism are:
+
+| | saved | why they differ |
+|---|---|---|
+| **Android arm64** | **4.27 MB** | runtime only; the detector still compiles (runtime-bound) |
+| **iOS arm64** | **4.49 MB** | runtime **and** `object_detector.cpp`, which the podspec excludes |
+
+iOS saves ~220 KB more because its opt-in is compile-time, so the
+detector source is genuinely dropped. Android's is a packaging decision
+made after compilation. Docs corrected from 4.41 to 4.27; the D1 table
+below is left as it was measured, with this note as its correction — it
+answered "is the prize worth chasing", and at 4.27 MB it still is.
+
 ## D5/D6: iOS opt-in size, and the capability on device (2026-08-11, Part 3)
 
 Not this device — an iPhone build, measured on the build machine, kept

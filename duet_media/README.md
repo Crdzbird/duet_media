@@ -72,7 +72,7 @@ Add usage descriptions to your `Info.plist`:
 ### Detection runtime (LiteRT / TensorFlow Lite)
 
 **The runtime is opt-in.** A camera-only app ships without it and saves
-**4.41 MB** per ABI on Android and **4.49 MB** on iOS (measured — see
+**4.27 MB** per ABI on Android and **4.49 MB** on iOS (measured — see
 below). Add one dependency to get detection back:
 
 ```yaml
@@ -180,25 +180,32 @@ is the configuration the other two now borrow.
 **App size.** The runtime is the plugin's dominant size contribution.
 Measured on the example app, release builds:
 
-| Android | detection on | detection off | saved |
-|---|---|---|---|
-| **arm64-v8a native payload** | 24.58 MB | 20.16 MB | **4.41 MB** |
-| armeabi-v7a native payload | 20.10 MB | 17.49 MB | 2.61 MB |
-| APK, all three ABIs | 94.60 MB | 80.59 MB | 13.36 MB |
+The same app built both ways, release, arm64:
+
+| Android (`lib/arm64-v8a/`) | detection on | detection off |
+|---|---|---|
+| `libflutter.so` | 11,581,856 | 11,581,856 |
+| `libapp.so` | 4,588,432 | 4,588,432 |
+| `libtensorflowlite_jni.so` | **4,475,248** | **absent** |
+| `libduet_media_native.so` | 430,008 | 430,008 |
+| **native payload** | **21,206,976** | **16,731,728** |
+| | | **saved 4.27 MB** |
 
 | iOS (arm64) | detection on | detection off | saved |
 |---|---|---|---|
 | `Runner.app` | 21.5 MB | 16.8 MB | 4.7 MB |
 | **`Runner` binary** | 5.72 MB | 1.02 MB | **4.49 MB** |
 
-**Roughly 4.4-4.5 MB per device, either platform** — it is the same
-runtime, so the two agree within 2%. On Android an app bundle delivers
-one ABI, so a modern phone downloads the arm64 row rather than the
-13.36 MB total; that is 18% of the app's native payload, and TFLite is
-its largest native artifact after `libflutter.so`. Only 148 KB of the
-saving is this plugin's own code — the rest is the runtime. On iOS the
-saving lands in the app binary itself, because the pod is statically
-linked.
+**Android saves 4.27 MB, iOS 4.49 MB.** On Android the delta is
+*exactly* `libtensorflowlite_jni.so` — `libduet_media_native.so` is
+byte-identical in both builds, which is the mechanism working as
+designed: the detector still compiles, it just finds no runtime to
+`dlopen`. iOS saves ~220 KB more because its opt-in is compile-time, so
+`object_detector.cpp` is genuinely excluded from the build.
+
+An Android app bundle delivers one ABI, so a phone downloads the arm64
+column; across all three ABIs the runtime is 13.4 MB. On iOS the saving
+lands in the app binary itself, because the pod is statically linked.
 
 Ship an Android app bundle (`flutter build appbundle`) so Play delivers
 one ABI per device, or set `ndk.abiFilters` if you distribute APKs
@@ -228,11 +235,18 @@ frames from a camera session, so import it *alongside* `camera.dart`.
 Importing only `camera.dart` keeps autocomplete and the API docs to the
 half you are working in; it has no effect on what ships. What removes
 the TFLite runtime is *omitting `duet_media_detection` from your
-dependencies* — worth about 4.4 MB per device on either platform. See
+dependencies* — worth 4.27 MB on Android, 4.49 MB on iOS. See
 [Detection runtime](#detection-runtime-litert--tensorflow-lite).
 
 The two go together in practice: an app that imports only `camera.dart`
 is exactly the app that should leave `duet_media_detection` out.
+
+Two runnable apps make the pair concrete — the same plugin, one
+dependency apart:
+[`examples/camera_only`](../examples/camera_only) (no runtime, live
+motion analysis, 16.7 MB of arm64 native payload) and
+[`examples/detection`](../examples/detection) (model, boxes,
+auto-actions, power profiles, 21.2 MB).
 
 ## Quick start
 
@@ -825,7 +839,7 @@ Two separate costs, often confused:
 
 | | What it is | Where it comes from | Size |
 |---|---|---|---|
-| **Runtime** | The TFLite interpreter every model runs on | `duet_media_detection`, if you depend on it | ~4.4 MB/device |
+| **Runtime** | The TFLite interpreter every model runs on | `duet_media_detection`, if you depend on it | 4.27 MB (Android) / 4.49 MB (iOS) |
 | **Model** | The weights — EfficientDet-Lite0 etc. | You, at a file path | your choice (~4.5 MB for Lite0 int8) |
 
 Neither is bundled by default, and they are independent: without
@@ -891,7 +905,7 @@ rest are resolved for you.
 | `duet_media_android` | Camera2 sessions, recording engines, GL compositor, foreground service, and the C++ core | `libduet_media_native.so`, ~470 KB/ABI |
 | `duet_media_ios` | AVFoundation sessions, writer, the same C++ core | linked into your app binary, ~1 MB |
 | `duet_media_macos` | AVFoundation, the TFLite-free subset of the C++ core | linked into your app binary |
-| **`duet_media_detection`** | **Optional.** The detection runtime, and nothing else — no Dart API, no native sources of its own | **the ~4.4 MB TFLite runtime** |
+| **`duet_media_detection`** | **Optional.** The detection runtime, and nothing else — no Dart API, no native sources of its own | **the TFLite runtime, 4.27 MB (Android) / 4.49 MB (iOS)** |
 
 Only the two bold packages go in your `pubspec.yaml`. The three platform
 implementations are pulled in automatically by `duet_media`; adding them
@@ -908,7 +922,7 @@ never a channel round-trip.
 ### Why the runtime is a separate package
 
 The C++ core is small; the TensorFlow Lite runtime it drives is not.
-Splitting them lets a camera-only app skip **4.41 MB per ABI on Android
+Splitting them lets a camera-only app skip **4.27 MB per ABI on Android
 and 4.49 MB on iOS** while keeping motion, human and low-light analysis,
 which do not touch TFLite at all.
 
@@ -940,8 +954,8 @@ The detection **model** has never been bundled by this plugin, in any
 configuration — see [Model asset setup](#model-asset-setup). It is
 loaded from a file path you provide, so its size is yours to choose
 (EfficientDet-Lite0 int8 is ~4.5 MB) and it can be downloaded on first
-use rather than shipped. The 4.4 MB above is the *runtime*, a separate
-cost that every model shares.
+use rather than shipped. The 4.3-4.5 MB above is the *runtime*, a
+separate cost that every model shares.
 
 [license_badge]: https://img.shields.io/badge/license-MIT-blue.svg
 [license_link]: https://opensource.org/licenses/MIT

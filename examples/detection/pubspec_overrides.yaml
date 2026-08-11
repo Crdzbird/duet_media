@@ -1,0 +1,13 @@
+# Local development wiring for this federated monorepo: the packages'
+# pubspecs declare hosted versions (required to publish), and this file —
+# which pub excludes from published archives — points them back at the
+# sibling directories.
+dependency_overrides:
+  duet_media_android:
+    path: ../../duet_media_android
+  duet_media_ios:
+    path: ../../duet_media_ios
+  duet_media_macos:
+    path: ../../duet_media_macos
+  duet_media_platform_interface:
+    path: ../../duet_media_platform_interface
