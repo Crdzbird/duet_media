@@ -29,6 +29,10 @@ into, so a camera-only app stops paying for it.
   It is a property of the *build*, not the device: on Android it reports
   whether the runtime actually resolves, so it follows the pubspec.
 
+- The README's claim that the three-library split "changes what you
+  import, not what you ship" was true in 0.5.0 and is not any more.
+  Corrected, with the measured numbers.
+
 # 0.5.0
 
 Ergonomics release: same capabilities, less to learn. No breaking

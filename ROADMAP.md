@@ -281,7 +281,7 @@ afford (inference is 41 ms; a Dart round-trip per frame is not viable).
 | D4 ✅ device-verified on a Galaxy Tab Active5 Pro (SM-X356B): logcat `TFLite runtime bound: yes`, inference at **45.8 ms/frame, 10.1 fps, 0% drops** — XNNPACK's measured range and ~50x the motion-only floor, so the resolved pointers really are carrying inference. ELF `DT_NEEDED` reduced to liblog/libm/libdl/libc | **Implement the chosen mechanism (Android)** | Conditional native build + conditional LiteRT dependency; default stays detection-ON so existing apps are unaffected by an upgrade. | M |
 | D5 | **Implement the chosen mechanism (iOS)** | Same, via subspec or podspec env var. macOS needs nothing — it is already detection-free. | M |
 | D6 ✅ `supportsObjectDetection` plumbed pigeon → Dart model → all three platforms. Android reports the honest runtime answer (`duet_tfl::available()` via a new `nObjectDetectionAvailable` JNI entry point), not the compile-time define. Verified in BOTH directions on an arm64 emulator — `true` with `duet_media_detection`, `false` without — by `tools/detection_capability_check.sh`; hardware gate below | **Report the capability** | `queryDeviceCapabilities().supportsObjectDetection` (or equivalent) so an app can tell a detection-free build from a device limitation, instead of inferring it from a failed model load. Motion/human analysis keeps working in both builds and should say so. | S |
-| D7 | **Document + CI both configurations** | README section on choosing a build, and a CI job that builds detection-off so the configuration cannot rot — it is exactly the kind of second configuration that silently breaks. | S |
+| D7 ✅ README rewritten around the opt-in (with the measured 4.41 MB, and the now-false "changes what you import, not what you ship" sentence corrected); `detection_free_build` CI job runs `tools/detection_free_build.sh`, which builds the example without the package and asserts `unzip -l` finds **0** `tensorflowlite` entries — plus a positive control so a broken APK cannot pass vacuously. Run locally: 0 entries, `libduet_media_native.so` present | **Document + CI both configurations** | README section on choosing a build, and a CI job that builds detection-off so the configuration cannot rot — it is exactly the kind of second configuration that silently breaks. | S |
 
 ### Candidate (d): a runtime-provider package — the leading design
 
@@ -386,7 +386,31 @@ until the same script passes on the SM-X356B**, per the standing rule for
 native changes — an emulator exercises the JNI registration and the
 dlopen path, but it is not a device.
 
-Remaining: D5 (iOS), D7.
+### D7: the detection-free build is documented and defended
+
+The README's "Detection runtime" section now leads with the opt-in and
+carries the measured table rather than "roughly 4.3 MB". One sentence in
+"Three imports, pick one" had to be **corrected, not extended**: it said
+the split "changes what you import, not what you ship", which was true
+when 0.5.0 shipped and stopped being true the moment the provider
+package existed. The two are now cross-referenced, since the app that
+imports only `camera.dart` is exactly the app that should drop
+`duet_media_detection`.
+
+CI gains a `detection_free_build` job running
+`tools/detection_free_build.sh`: it removes the dependency from the
+example's pubspec, builds a release APK, and asserts
+
+```
+unzip -l app-release.apk | grep -c tensorflowlite   -> 0
+unzip -l app-release.apk | grep -c libduet_media_native.so -> >= 1
+```
+
+The second line is a positive control. Without it the job would pass on
+an empty or broken APK, or on a typo in the pattern — a green
+"found nothing" that proves nothing. Verified locally: 0 and 3.
+
+Remaining: D5 (iOS).
 
 **Work order for the rest**: `doc/packaging-d5-d7.md` carries the exact
 files, line numbers, snippets and traps for D5-D7 and the
