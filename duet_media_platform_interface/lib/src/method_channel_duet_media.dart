@@ -50,6 +50,10 @@ extension on ApiDeviceCapabilities {
         ? DuetResolutionPreset.values.byName(maxDualResolution!.name)
         : null,
     cameras: cameras.map((c) => c.toModel()).toList(),
+    // Nullable on the wire for compatibility with hosts that predate the
+    // field; absent means the host cannot report it, which is the same
+    // user-visible state as "no".
+    supportsObjectDetection: supportsObjectDetection ?? false,
   );
 }
 
@@ -518,7 +522,8 @@ class MethodChannelDuetMedia extends DuetMediaPlatform {
   /// [analysisStream] and no auto-actions — and resumes on subscribe.
   void _syncAnalysisSuspension() {
     if (!_analysisSuspendWhenIdle) return;
-    final idle = !(_analysisController?.hasListener ?? false) &&
+    final idle =
+        !(_analysisController?.hasListener ?? false) &&
         !_analysisHasSideEffects;
     if (idle == _analysisSuspended) return;
     _analysisSuspended = idle;

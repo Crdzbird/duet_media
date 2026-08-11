@@ -1,3 +1,10 @@
+# 0.6.0 (unreleased)
+
+- Reports `supportsObjectDetection: false` in
+  `queryDeviceCapabilities()`. macOS has never compiled the object
+  detector, so this states the long-standing behaviour rather than
+  changing it.
+
 # 0.5.0
 
 - No functional changes; released in lockstep with the federated

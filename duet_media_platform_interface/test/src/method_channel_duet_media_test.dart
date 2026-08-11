@@ -177,6 +177,21 @@ class _RecordingHostApi extends DuetMediaHostApi {
     exposureArgs = [x, y, cameraId];
     _record('setExposurePoint');
   }
+
+  /// What the host reports for object detection. `null` is the wire state
+  /// of a host that predates the field.
+  bool? supportsObjectDetection;
+
+  @override
+  Future<ApiDeviceCapabilities> queryDeviceCapabilities() async {
+    _record('queryDeviceCapabilities');
+    return ApiDeviceCapabilities(
+      supportsDualCamera: false,
+      maxSingleResolution: ApiResolutionPreset.hd720,
+      cameras: [],
+      supportsObjectDetection: supportsObjectDetection,
+    );
+  }
 }
 
 void main() {
@@ -364,8 +379,7 @@ void main() {
       expect(hostApi.frameAnalysisConfig!.analysisThreads, 2);
     });
 
-    test('the eco profile gates on motion and caps load and threads',
-        () async {
+    test('the eco profile gates on motion and caps load and threads', () async {
       await platform.startFrameAnalysis(
         DuetFrameAnalysisConfig.forProfile(DuetPowerProfile.eco),
       );
@@ -387,8 +401,7 @@ void main() {
       expect(api.skipFrames, 1);
     });
 
-    test('an explicit value overrides what the profile would pick',
-        () async {
+    test('an explicit value overrides what the profile would pick', () async {
       await platform.startFrameAnalysis(
         DuetFrameAnalysisConfig.forProfile(
           DuetPowerProfile.eco,
@@ -403,8 +416,7 @@ void main() {
       expect(api.analysisLoadTarget, 0.2);
     });
 
-    test('previewEnabled defaults true and is forwarded when false',
-        () async {
+    test('previewEnabled defaults true and is forwarded when false', () async {
       await platform.initialize(
         mode: const SingleCameraMode(cameraId: '0'),
       );
@@ -442,8 +454,7 @@ void main() {
       expect(continuous.ratio, 1.0);
     });
 
-    test('suspendWhenIdle suspends with no listener and no actions',
-        () async {
+    test('suspendWhenIdle suspends with no listener and no actions', () async {
       hostApi.suspendCalls.clear();
       await platform.startFrameAnalysis(
         const DuetFrameAnalysisConfig(suspendWhenIdle: true),
@@ -1123,6 +1134,28 @@ void main() {
 
       expect(events, isEmpty);
       expect(platform.state, isA<DuetUninitialized>());
+    });
+  });
+
+  group('queryDeviceCapabilities', () {
+    test('carries supportsObjectDetection through from the host', () async {
+      hostApi.supportsObjectDetection = true;
+      final caps = await platform.queryDeviceCapabilities();
+      expect(caps.supportsObjectDetection, isTrue);
+    });
+
+    test('maps a host that reports no runtime to false', () async {
+      hostApi.supportsObjectDetection = false;
+      final caps = await platform.queryDeviceCapabilities();
+      expect(caps.supportsObjectDetection, isFalse);
+    });
+
+    test('treats an absent field as false rather than failing', () async {
+      // The field is nullable on the wire so an older host still decodes;
+      // "cannot report it" and "no" are the same state to an app.
+      hostApi.supportsObjectDetection = null;
+      final caps = await platform.queryDeviceCapabilities();
+      expect(caps.supportsObjectDetection, isFalse);
     });
   });
 

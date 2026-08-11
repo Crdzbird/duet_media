@@ -11,10 +11,17 @@ IOS="$ROOT/duet_media_ios/ios/duet_media_ios/Sources/duet_media_native"
 MACOS="$ROOT/duet_media_macos/macos/Classes/native"
 
 status=0
+# tflite_runtime.h is in this list but tflite_runtime.cpp is NOT: the
+# header is included unconditionally by object_detector.cpp and must
+# therefore exist wherever that file compiles, but its whole body is
+# behind `#if defined(__ANDROID__) && defined(GUARD_NEST_TFLITE)`, so on
+# Apple it is inert. The .cpp is the dlopen implementation and is Android
+# -only — copying it would try to bind symbols that iOS links statically.
 for f in bridge.cpp detector_context.h \
          motion_detector.cpp motion_detector.h \
          human_detector.cpp human_detector.h \
-         object_detector.cpp object_detector.h resample.h; do
+         object_detector.cpp object_detector.h \
+         tflite_runtime.h resample.h; do
     if ! cmp -s "$ANDROID/$f" "$IOS/$f"; then
         echo "DRIFT: $f differs between the Android and iOS copies" >&2
         status=1

@@ -1,3 +1,9 @@
+# 0.6.0 (unreleased)
+
+- `DuetDeviceCapabilities.supportsObjectDetection`, and the matching
+  `ApiDeviceCapabilities` field. Nullable on the wire so a host that
+  predates it still decodes; absent maps to `false`.
+
 # 0.5.0
 
 - `DuetDeviceCapabilities.backCamera` / `.frontCamera` /

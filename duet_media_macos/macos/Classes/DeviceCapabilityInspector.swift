@@ -67,7 +67,12 @@ enum DeviceCapabilityInspector {
             supportsDualCamera: false,
             maxSingleResolution: maxSingle,
             maxDualResolution: nil,
-            cameras: cameras
+            cameras: cameras,
+            // macOS has never compiled object_detector.cpp or defined
+            // GUARD_NEST_TFLITE — it is the detection-free configuration the
+            // other platforms are now able to choose. A compile-time no, so
+            // it is stated here rather than asked of the bridge.
+            supportsObjectDetection: false
         )
     }
 

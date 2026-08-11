@@ -466,6 +466,47 @@ retire before the packaging work could be justified.
 **Verdict: proceed.** 4.4 MB off a camera-only app is worth the
 mechanism in Part 3 (D3-D7).
 
+## D5/D6: iOS opt-in size, and the capability on device (2026-08-11, Part 3)
+
+Not this device — an iPhone build, measured on the build machine, kept
+here because it is the counterpart to the D1 Android table above and the
+same decision.
+
+`flutter build ios --release --no-codesign`, example app, arm64:
+
+| | detection ON | detection OFF | saved |
+|---|---|---|---|
+| `Runner.app` | 21.5 MB | 16.8 MB | 4.7 MB |
+| **`Runner` binary** | **5,721,280 B** | **1,018,608 B** | **4,702,672 B (4.49 MiB)** |
+| TFLite symbols in the binary (`nm`) | 216 | **0** | — |
+
+**iOS saves 4.49 MiB, within 2% of Android's 4.41 MB** — expected, since
+both are the same runtime. It lands in the app binary rather than a
+separate `.so` because `TensorFlowLiteC` is a static framework linked
+into `Runner` (`s.static_framework = true`), which is also why the iOS
+opt-in had to be compile-time rather than a `dlopen` (see D5 in the
+roadmap).
+
+The `nm` count is the assertion that matters: 0 TFLite symbols in the
+detection-free binary. A size delta alone could be anything.
+
+### D6 on hardware (Pixel 7 Pro, Android 16)
+
+`tools/detection_capability_check.sh`, the same integration test run
+twice against the device:
+
+```
+with    duet_media_detection -> supportsObjectDetection=true
+without duet_media_detection -> supportsObjectDetection=false
+```
+
+So the Android value follows the dlopen, not the compile-time define.
+`tools/hardware_smoke.sh` passed on the same device and build (init →
+preview → photo → record + thumbnail + gallery save → switch → dispose),
+confirming the new JNI entry point did not disturb the camera path — the
+registration failure mode this repo has hit before would have killed the
+app at library load.
+
 ## Readings
 
 - **Inference is the budget: ~42 ms/frame** (XNNPACK CPU). Motion+human

@@ -15,7 +15,11 @@ PlatformException _createConnectionError(String channelName) {
   );
 }
 
-List<Object?> wrapResponse({Object? result, PlatformException? error, bool empty = false}) {
+List<Object?> wrapResponse({
+  Object? result,
+  PlatformException? error,
+  bool empty = false,
+}) {
   if (empty) {
     return <Object?>[];
   }
@@ -448,6 +452,7 @@ class ApiDeviceCapabilities {
     required this.maxSingleResolution,
     this.maxDualResolution,
     required this.cameras,
+    this.supportsObjectDetection,
   });
 
   bool supportsDualCamera;
@@ -458,12 +463,25 @@ class ApiDeviceCapabilities {
 
   List<ApiCameraDescription> cameras;
 
+  /// Whether model-backed object detection can run in this build.
+  ///
+  /// Nullable for wire compatibility: an older host that predates this
+  /// field sends nothing, and the Dart side treats absent as false rather
+  /// than failing to decode.
+  ///
+  /// False is a statement about the BUILD, not the device — an app that
+  /// omits `duet_media_detection` does not ship the TFLite runtime, so
+  /// `startFrameAnalysis(modelPath: ...)` will report it unavailable while
+  /// motion, human and low-light analysis keep working.
+  bool? supportsObjectDetection;
+
   Object encode() {
     return <Object?>[
       supportsDualCamera,
       maxSingleResolution,
       maxDualResolution,
       cameras,
+      supportsObjectDetection,
     ];
   }
 
@@ -474,6 +492,7 @@ class ApiDeviceCapabilities {
       maxSingleResolution: result[1]! as ApiResolutionPreset,
       maxDualResolution: result[2] as ApiResolutionPreset?,
       cameras: (result[3] as List<Object?>?)!.cast<ApiCameraDescription>(),
+      supportsObjectDetection: result[4] as bool?,
     );
   }
 }
@@ -854,7 +873,8 @@ class ApiFrameAnalysisConfig {
       modelPath: result[4] as String?,
       detectionThreshold: result[5] as double?,
       actions: result[6] as ApiDetectionActionConfig?,
-      classActions: (result[7] as List<Object?>?)?.cast<ApiClassActionOverride>(),
+      classActions: (result[7] as List<Object?>?)
+          ?.cast<ApiClassActionOverride>(),
       debounceMs: result[8] as int?,
       stream: result[9] as ApiStreamConfig?,
       camera: result[10] as ApiDetectionCamera?,
@@ -1140,7 +1160,6 @@ class ApiCaptureEvent {
   }
 }
 
-
 class _PigeonCodec extends StandardMessageCodec {
   const _PigeonCodec();
   @override
@@ -1148,70 +1167,70 @@ class _PigeonCodec extends StandardMessageCodec {
     if (value is int) {
       buffer.putUint8(4);
       buffer.putInt64(value);
-    }    else if (value is ApiLensDirection) {
+    } else if (value is ApiLensDirection) {
       buffer.putUint8(129);
       writeValue(buffer, value.index);
-    }    else if (value is ApiResolutionPreset) {
+    } else if (value is ApiResolutionPreset) {
       buffer.putUint8(130);
       writeValue(buffer, value.index);
-    }    else if (value is ApiCameraModeType) {
+    } else if (value is ApiCameraModeType) {
       buffer.putUint8(131);
       writeValue(buffer, value.index);
-    }    else if (value is ApiAutoCaptureType) {
+    } else if (value is ApiAutoCaptureType) {
       buffer.putUint8(132);
       writeValue(buffer, value.index);
-    }    else if (value is ApiDetectionCamera) {
+    } else if (value is ApiDetectionCamera) {
       buffer.putUint8(133);
       writeValue(buffer, value.index);
-    }    else if (value is ApiDetectionActionConfig) {
+    } else if (value is ApiDetectionActionConfig) {
       buffer.putUint8(134);
       writeValue(buffer, value.encode());
-    }    else if (value is ApiClassActionOverride) {
+    } else if (value is ApiClassActionOverride) {
       buffer.putUint8(135);
       writeValue(buffer, value.encode());
-    }    else if (value is ApiCompositeConfig) {
+    } else if (value is ApiCompositeConfig) {
       buffer.putUint8(136);
       writeValue(buffer, value.encode());
-    }    else if (value is ApiBackgroundRecordingConfig) {
+    } else if (value is ApiBackgroundRecordingConfig) {
       buffer.putUint8(137);
       writeValue(buffer, value.encode());
-    }    else if (value is ApiCameraDescription) {
+    } else if (value is ApiCameraDescription) {
       buffer.putUint8(138);
       writeValue(buffer, value.encode());
-    }    else if (value is ApiCameraMode) {
+    } else if (value is ApiCameraMode) {
       buffer.putUint8(139);
       writeValue(buffer, value.encode());
-    }    else if (value is ApiResolutionConfig) {
+    } else if (value is ApiResolutionConfig) {
       buffer.putUint8(140);
       writeValue(buffer, value.encode());
-    }    else if (value is ApiDeviceCapabilities) {
+    } else if (value is ApiDeviceCapabilities) {
       buffer.putUint8(141);
       writeValue(buffer, value.encode());
-    }    else if (value is ApiTextureIds) {
+    } else if (value is ApiTextureIds) {
       buffer.putUint8(142);
       writeValue(buffer, value.encode());
-    }    else if (value is ApiAutoCaptureConfig) {
+    } else if (value is ApiAutoCaptureConfig) {
       buffer.putUint8(143);
       writeValue(buffer, value.encode());
-    }    else if (value is ApiStreamConfig) {
+    } else if (value is ApiStreamConfig) {
       buffer.putUint8(144);
       writeValue(buffer, value.encode());
-    }    else if (value is ApiStreamFrame) {
+    } else if (value is ApiStreamFrame) {
       buffer.putUint8(145);
       writeValue(buffer, value.encode());
-    }    else if (value is ApiFrameAnalysisConfig) {
+    } else if (value is ApiFrameAnalysisConfig) {
       buffer.putUint8(146);
       writeValue(buffer, value.encode());
-    }    else if (value is ApiDetectionBox) {
+    } else if (value is ApiDetectionBox) {
       buffer.putUint8(147);
       writeValue(buffer, value.encode());
-    }    else if (value is ApiAnalysisResult) {
+    } else if (value is ApiAnalysisResult) {
       buffer.putUint8(148);
       writeValue(buffer, value.encode());
-    }    else if (value is ApiCameraPerfStats) {
+    } else if (value is ApiCameraPerfStats) {
       buffer.putUint8(149);
       writeValue(buffer, value.encode());
-    }    else if (value is ApiCaptureEvent) {
+    } else if (value is ApiCaptureEvent) {
       buffer.putUint8(150);
       writeValue(buffer, value.encode());
     } else {
@@ -1222,54 +1241,54 @@ class _PigeonCodec extends StandardMessageCodec {
   @override
   Object? readValueOfType(int type, ReadBuffer buffer) {
     switch (type) {
-      case 129: 
+      case 129:
         final int? value = readValue(buffer) as int?;
         return value == null ? null : ApiLensDirection.values[value];
-      case 130: 
+      case 130:
         final int? value = readValue(buffer) as int?;
         return value == null ? null : ApiResolutionPreset.values[value];
-      case 131: 
+      case 131:
         final int? value = readValue(buffer) as int?;
         return value == null ? null : ApiCameraModeType.values[value];
-      case 132: 
+      case 132:
         final int? value = readValue(buffer) as int?;
         return value == null ? null : ApiAutoCaptureType.values[value];
-      case 133: 
+      case 133:
         final int? value = readValue(buffer) as int?;
         return value == null ? null : ApiDetectionCamera.values[value];
-      case 134: 
+      case 134:
         return ApiDetectionActionConfig.decode(readValue(buffer)!);
-      case 135: 
+      case 135:
         return ApiClassActionOverride.decode(readValue(buffer)!);
-      case 136: 
+      case 136:
         return ApiCompositeConfig.decode(readValue(buffer)!);
-      case 137: 
+      case 137:
         return ApiBackgroundRecordingConfig.decode(readValue(buffer)!);
-      case 138: 
+      case 138:
         return ApiCameraDescription.decode(readValue(buffer)!);
-      case 139: 
+      case 139:
         return ApiCameraMode.decode(readValue(buffer)!);
-      case 140: 
+      case 140:
         return ApiResolutionConfig.decode(readValue(buffer)!);
-      case 141: 
+      case 141:
         return ApiDeviceCapabilities.decode(readValue(buffer)!);
-      case 142: 
+      case 142:
         return ApiTextureIds.decode(readValue(buffer)!);
-      case 143: 
+      case 143:
         return ApiAutoCaptureConfig.decode(readValue(buffer)!);
-      case 144: 
+      case 144:
         return ApiStreamConfig.decode(readValue(buffer)!);
-      case 145: 
+      case 145:
         return ApiStreamFrame.decode(readValue(buffer)!);
-      case 146: 
+      case 146:
         return ApiFrameAnalysisConfig.decode(readValue(buffer)!);
-      case 147: 
+      case 147:
         return ApiDetectionBox.decode(readValue(buffer)!);
-      case 148: 
+      case 148:
         return ApiAnalysisResult.decode(readValue(buffer)!);
-      case 149: 
+      case 149:
         return ApiCameraPerfStats.decode(readValue(buffer)!);
-      case 150: 
+      case 150:
         return ApiCaptureEvent.decode(readValue(buffer)!);
       default:
         return super.readValueOfType(type, buffer);
@@ -1281,9 +1300,13 @@ class DuetMediaHostApi {
   /// Constructor for [DuetMediaHostApi].  The [binaryMessenger] named argument is
   /// available for dependency injection.  If it is left null, the default
   /// BinaryMessenger will be used which routes to the host platform.
-  DuetMediaHostApi({BinaryMessenger? binaryMessenger, String messageChannelSuffix = ''})
-      : pigeonVar_binaryMessenger = binaryMessenger,
-        pigeonVar_messageChannelSuffix = messageChannelSuffix.isNotEmpty ? '.$messageChannelSuffix' : '';
+  DuetMediaHostApi({
+    BinaryMessenger? binaryMessenger,
+    String messageChannelSuffix = '',
+  }) : pigeonVar_binaryMessenger = binaryMessenger,
+       pigeonVar_messageChannelSuffix = messageChannelSuffix.isNotEmpty
+           ? '.$messageChannelSuffix'
+           : '';
   final BinaryMessenger? pigeonVar_binaryMessenger;
 
   static const MessageCodec<Object?> pigeonChannelCodec = _PigeonCodec();
@@ -1291,12 +1314,14 @@ class DuetMediaHostApi {
   final String pigeonVar_messageChannelSuffix;
 
   Future<String> getPlatformName() async {
-    final String pigeonVar_channelName = 'dev.flutter.pigeon.duet_media_platform_interface.DuetMediaHostApi.getPlatformName$pigeonVar_messageChannelSuffix';
-    final BasicMessageChannel<Object?> pigeonVar_channel = BasicMessageChannel<Object?>(
-      pigeonVar_channelName,
-      pigeonChannelCodec,
-      binaryMessenger: pigeonVar_binaryMessenger,
-    );
+    final String pigeonVar_channelName =
+        'dev.flutter.pigeon.duet_media_platform_interface.DuetMediaHostApi.getPlatformName$pigeonVar_messageChannelSuffix';
+    final BasicMessageChannel<Object?> pigeonVar_channel =
+        BasicMessageChannel<Object?>(
+          pigeonVar_channelName,
+          pigeonChannelCodec,
+          binaryMessenger: pigeonVar_binaryMessenger,
+        );
     final List<Object?>? pigeonVar_replyList =
         await pigeonVar_channel.send(null) as List<Object?>?;
     if (pigeonVar_replyList == null) {
@@ -1321,12 +1346,14 @@ class DuetMediaHostApi {
   /// main thread — a synchronous handler would block it for tens of ms and
   /// drop preview frames when queried while previewing.
   Future<ApiDeviceCapabilities> queryDeviceCapabilities() async {
-    final String pigeonVar_channelName = 'dev.flutter.pigeon.duet_media_platform_interface.DuetMediaHostApi.queryDeviceCapabilities$pigeonVar_messageChannelSuffix';
-    final BasicMessageChannel<Object?> pigeonVar_channel = BasicMessageChannel<Object?>(
-      pigeonVar_channelName,
-      pigeonChannelCodec,
-      binaryMessenger: pigeonVar_binaryMessenger,
-    );
+    final String pigeonVar_channelName =
+        'dev.flutter.pigeon.duet_media_platform_interface.DuetMediaHostApi.queryDeviceCapabilities$pigeonVar_messageChannelSuffix';
+    final BasicMessageChannel<Object?> pigeonVar_channel =
+        BasicMessageChannel<Object?>(
+          pigeonVar_channelName,
+          pigeonChannelCodec,
+          binaryMessenger: pigeonVar_binaryMessenger,
+        );
     final List<Object?>? pigeonVar_replyList =
         await pigeonVar_channel.send(null) as List<Object?>?;
     if (pigeonVar_replyList == null) {
@@ -1352,15 +1379,28 @@ class DuetMediaHostApi {
   /// only the analysis stream (roadmap P5.6). Android single-camera
   /// only — iOS feeds preview and analysis from one video output, so
   /// there is nothing to switch off there.
-  Future<ApiTextureIds> initialize(ApiCameraMode mode, ApiResolutionConfig? primaryResolution, ApiResolutionConfig? secondaryResolution, bool? previewEnabled) async {
-    final String pigeonVar_channelName = 'dev.flutter.pigeon.duet_media_platform_interface.DuetMediaHostApi.initialize$pigeonVar_messageChannelSuffix';
-    final BasicMessageChannel<Object?> pigeonVar_channel = BasicMessageChannel<Object?>(
-      pigeonVar_channelName,
-      pigeonChannelCodec,
-      binaryMessenger: pigeonVar_binaryMessenger,
-    );
+  Future<ApiTextureIds> initialize(
+    ApiCameraMode mode,
+    ApiResolutionConfig? primaryResolution,
+    ApiResolutionConfig? secondaryResolution,
+    bool? previewEnabled,
+  ) async {
+    final String pigeonVar_channelName =
+        'dev.flutter.pigeon.duet_media_platform_interface.DuetMediaHostApi.initialize$pigeonVar_messageChannelSuffix';
+    final BasicMessageChannel<Object?> pigeonVar_channel =
+        BasicMessageChannel<Object?>(
+          pigeonVar_channelName,
+          pigeonChannelCodec,
+          binaryMessenger: pigeonVar_binaryMessenger,
+        );
     final List<Object?>? pigeonVar_replyList =
-        await pigeonVar_channel.send(<Object?>[mode, primaryResolution, secondaryResolution, previewEnabled]) as List<Object?>?;
+        await pigeonVar_channel.send(<Object?>[
+              mode,
+              primaryResolution,
+              secondaryResolution,
+              previewEnabled,
+            ])
+            as List<Object?>?;
     if (pigeonVar_replyList == null) {
       throw _createConnectionError(pigeonVar_channelName);
     } else if (pigeonVar_replyList.length > 1) {
@@ -1380,12 +1420,14 @@ class DuetMediaHostApi {
   }
 
   Future<void> startPreview() async {
-    final String pigeonVar_channelName = 'dev.flutter.pigeon.duet_media_platform_interface.DuetMediaHostApi.startPreview$pigeonVar_messageChannelSuffix';
-    final BasicMessageChannel<Object?> pigeonVar_channel = BasicMessageChannel<Object?>(
-      pigeonVar_channelName,
-      pigeonChannelCodec,
-      binaryMessenger: pigeonVar_binaryMessenger,
-    );
+    final String pigeonVar_channelName =
+        'dev.flutter.pigeon.duet_media_platform_interface.DuetMediaHostApi.startPreview$pigeonVar_messageChannelSuffix';
+    final BasicMessageChannel<Object?> pigeonVar_channel =
+        BasicMessageChannel<Object?>(
+          pigeonVar_channelName,
+          pigeonChannelCodec,
+          binaryMessenger: pigeonVar_binaryMessenger,
+        );
     final List<Object?>? pigeonVar_replyList =
         await pigeonVar_channel.send(null) as List<Object?>?;
     if (pigeonVar_replyList == null) {
@@ -1409,12 +1451,14 @@ class DuetMediaHostApi {
   /// session already runs both cameras), and with `no_camera` for an
   /// unknown id.
   Future<void> switchCamera(String cameraId) async {
-    final String pigeonVar_channelName = 'dev.flutter.pigeon.duet_media_platform_interface.DuetMediaHostApi.switchCamera$pigeonVar_messageChannelSuffix';
-    final BasicMessageChannel<Object?> pigeonVar_channel = BasicMessageChannel<Object?>(
-      pigeonVar_channelName,
-      pigeonChannelCodec,
-      binaryMessenger: pigeonVar_binaryMessenger,
-    );
+    final String pigeonVar_channelName =
+        'dev.flutter.pigeon.duet_media_platform_interface.DuetMediaHostApi.switchCamera$pigeonVar_messageChannelSuffix';
+    final BasicMessageChannel<Object?> pigeonVar_channel =
+        BasicMessageChannel<Object?>(
+          pigeonVar_channelName,
+          pigeonChannelCodec,
+          binaryMessenger: pigeonVar_binaryMessenger,
+        );
     final List<Object?>? pigeonVar_replyList =
         await pigeonVar_channel.send(<Object?>[cameraId]) as List<Object?>?;
     if (pigeonVar_replyList == null) {
@@ -1434,12 +1478,14 @@ class DuetMediaHostApi {
   /// no frame analysis runs). Cheap lock-free snapshots — poll at ~1 Hz
   /// for perf overlays and the benchmark harness.
   Future<List<ApiCameraPerfStats>> getPerfStats() async {
-    final String pigeonVar_channelName = 'dev.flutter.pigeon.duet_media_platform_interface.DuetMediaHostApi.getPerfStats$pigeonVar_messageChannelSuffix';
-    final BasicMessageChannel<Object?> pigeonVar_channel = BasicMessageChannel<Object?>(
-      pigeonVar_channelName,
-      pigeonChannelCodec,
-      binaryMessenger: pigeonVar_binaryMessenger,
-    );
+    final String pigeonVar_channelName =
+        'dev.flutter.pigeon.duet_media_platform_interface.DuetMediaHostApi.getPerfStats$pigeonVar_messageChannelSuffix';
+    final BasicMessageChannel<Object?> pigeonVar_channel =
+        BasicMessageChannel<Object?>(
+          pigeonVar_channelName,
+          pigeonChannelCodec,
+          binaryMessenger: pigeonVar_binaryMessenger,
+        );
     final List<Object?>? pigeonVar_replyList =
         await pigeonVar_channel.send(null) as List<Object?>?;
     if (pigeonVar_replyList == null) {
@@ -1456,7 +1502,8 @@ class DuetMediaHostApi {
         message: 'Host platform returned null value for non-null return value.',
       );
     } else {
-      return (pigeonVar_replyList[0] as List<Object?>?)!.cast<ApiCameraPerfStats>();
+      return (pigeonVar_replyList[0] as List<Object?>?)!
+          .cast<ApiCameraPerfStats>();
     }
   }
 
@@ -1480,15 +1527,38 @@ class DuetMediaHostApi {
   /// backgrounded via an Android foreground service; null (default)
   /// stops with the app. iOS ignores it — see
   /// [ApiBackgroundRecordingConfig].
-  Future<void> startRecording(String? outputDirectory, int? videoBitrate, int? maxDurationMs, bool? audioEnabled, String? videoCodec, String? engine, double? timelapseSpeed, ApiCompositeConfig? composite, ApiBackgroundRecordingConfig? background) async {
-    final String pigeonVar_channelName = 'dev.flutter.pigeon.duet_media_platform_interface.DuetMediaHostApi.startRecording$pigeonVar_messageChannelSuffix';
-    final BasicMessageChannel<Object?> pigeonVar_channel = BasicMessageChannel<Object?>(
-      pigeonVar_channelName,
-      pigeonChannelCodec,
-      binaryMessenger: pigeonVar_binaryMessenger,
-    );
+  Future<void> startRecording(
+    String? outputDirectory,
+    int? videoBitrate,
+    int? maxDurationMs,
+    bool? audioEnabled,
+    String? videoCodec,
+    String? engine,
+    double? timelapseSpeed,
+    ApiCompositeConfig? composite,
+    ApiBackgroundRecordingConfig? background,
+  ) async {
+    final String pigeonVar_channelName =
+        'dev.flutter.pigeon.duet_media_platform_interface.DuetMediaHostApi.startRecording$pigeonVar_messageChannelSuffix';
+    final BasicMessageChannel<Object?> pigeonVar_channel =
+        BasicMessageChannel<Object?>(
+          pigeonVar_channelName,
+          pigeonChannelCodec,
+          binaryMessenger: pigeonVar_binaryMessenger,
+        );
     final List<Object?>? pigeonVar_replyList =
-        await pigeonVar_channel.send(<Object?>[outputDirectory, videoBitrate, maxDurationMs, audioEnabled, videoCodec, engine, timelapseSpeed, composite, background]) as List<Object?>?;
+        await pigeonVar_channel.send(<Object?>[
+              outputDirectory,
+              videoBitrate,
+              maxDurationMs,
+              audioEnabled,
+              videoCodec,
+              engine,
+              timelapseSpeed,
+              composite,
+              background,
+            ])
+            as List<Object?>?;
     if (pigeonVar_replyList == null) {
       throw _createConnectionError(pigeonVar_channelName);
     } else if (pigeonVar_replyList.length > 1) {
@@ -1503,12 +1573,14 @@ class DuetMediaHostApi {
   }
 
   Future<void> pauseRecording() async {
-    final String pigeonVar_channelName = 'dev.flutter.pigeon.duet_media_platform_interface.DuetMediaHostApi.pauseRecording$pigeonVar_messageChannelSuffix';
-    final BasicMessageChannel<Object?> pigeonVar_channel = BasicMessageChannel<Object?>(
-      pigeonVar_channelName,
-      pigeonChannelCodec,
-      binaryMessenger: pigeonVar_binaryMessenger,
-    );
+    final String pigeonVar_channelName =
+        'dev.flutter.pigeon.duet_media_platform_interface.DuetMediaHostApi.pauseRecording$pigeonVar_messageChannelSuffix';
+    final BasicMessageChannel<Object?> pigeonVar_channel =
+        BasicMessageChannel<Object?>(
+          pigeonVar_channelName,
+          pigeonChannelCodec,
+          binaryMessenger: pigeonVar_binaryMessenger,
+        );
     final List<Object?>? pigeonVar_replyList =
         await pigeonVar_channel.send(null) as List<Object?>?;
     if (pigeonVar_replyList == null) {
@@ -1525,12 +1597,14 @@ class DuetMediaHostApi {
   }
 
   Future<void> resumeRecording() async {
-    final String pigeonVar_channelName = 'dev.flutter.pigeon.duet_media_platform_interface.DuetMediaHostApi.resumeRecording$pigeonVar_messageChannelSuffix';
-    final BasicMessageChannel<Object?> pigeonVar_channel = BasicMessageChannel<Object?>(
-      pigeonVar_channelName,
-      pigeonChannelCodec,
-      binaryMessenger: pigeonVar_binaryMessenger,
-    );
+    final String pigeonVar_channelName =
+        'dev.flutter.pigeon.duet_media_platform_interface.DuetMediaHostApi.resumeRecording$pigeonVar_messageChannelSuffix';
+    final BasicMessageChannel<Object?> pigeonVar_channel =
+        BasicMessageChannel<Object?>(
+          pigeonVar_channelName,
+          pigeonChannelCodec,
+          binaryMessenger: pigeonVar_binaryMessenger,
+        );
     final List<Object?>? pigeonVar_replyList =
         await pigeonVar_channel.send(null) as List<Object?>?;
     if (pigeonVar_replyList == null) {
@@ -1547,12 +1621,14 @@ class DuetMediaHostApi {
   }
 
   Future<void> stopRecording() async {
-    final String pigeonVar_channelName = 'dev.flutter.pigeon.duet_media_platform_interface.DuetMediaHostApi.stopRecording$pigeonVar_messageChannelSuffix';
-    final BasicMessageChannel<Object?> pigeonVar_channel = BasicMessageChannel<Object?>(
-      pigeonVar_channelName,
-      pigeonChannelCodec,
-      binaryMessenger: pigeonVar_binaryMessenger,
-    );
+    final String pigeonVar_channelName =
+        'dev.flutter.pigeon.duet_media_platform_interface.DuetMediaHostApi.stopRecording$pigeonVar_messageChannelSuffix';
+    final BasicMessageChannel<Object?> pigeonVar_channel =
+        BasicMessageChannel<Object?>(
+          pigeonVar_channelName,
+          pigeonChannelCodec,
+          binaryMessenger: pigeonVar_binaryMessenger,
+        );
     final List<Object?>? pigeonVar_replyList =
         await pigeonVar_channel.send(null) as List<Object?>?;
     if (pigeonVar_replyList == null) {
@@ -1569,12 +1645,14 @@ class DuetMediaHostApi {
   }
 
   Future<void> stopPreview() async {
-    final String pigeonVar_channelName = 'dev.flutter.pigeon.duet_media_platform_interface.DuetMediaHostApi.stopPreview$pigeonVar_messageChannelSuffix';
-    final BasicMessageChannel<Object?> pigeonVar_channel = BasicMessageChannel<Object?>(
-      pigeonVar_channelName,
-      pigeonChannelCodec,
-      binaryMessenger: pigeonVar_binaryMessenger,
-    );
+    final String pigeonVar_channelName =
+        'dev.flutter.pigeon.duet_media_platform_interface.DuetMediaHostApi.stopPreview$pigeonVar_messageChannelSuffix';
+    final BasicMessageChannel<Object?> pigeonVar_channel =
+        BasicMessageChannel<Object?>(
+          pigeonVar_channelName,
+          pigeonChannelCodec,
+          binaryMessenger: pigeonVar_binaryMessenger,
+        );
     final List<Object?>? pigeonVar_replyList =
         await pigeonVar_channel.send(null) as List<Object?>?;
     if (pigeonVar_replyList == null) {
@@ -1591,12 +1669,14 @@ class DuetMediaHostApi {
   }
 
   Future<void> disposeCamera() async {
-    final String pigeonVar_channelName = 'dev.flutter.pigeon.duet_media_platform_interface.DuetMediaHostApi.disposeCamera$pigeonVar_messageChannelSuffix';
-    final BasicMessageChannel<Object?> pigeonVar_channel = BasicMessageChannel<Object?>(
-      pigeonVar_channelName,
-      pigeonChannelCodec,
-      binaryMessenger: pigeonVar_binaryMessenger,
-    );
+    final String pigeonVar_channelName =
+        'dev.flutter.pigeon.duet_media_platform_interface.DuetMediaHostApi.disposeCamera$pigeonVar_messageChannelSuffix';
+    final BasicMessageChannel<Object?> pigeonVar_channel =
+        BasicMessageChannel<Object?>(
+          pigeonVar_channelName,
+          pigeonChannelCodec,
+          binaryMessenger: pigeonVar_binaryMessenger,
+        );
     final List<Object?>? pigeonVar_replyList =
         await pigeonVar_channel.send(null) as List<Object?>?;
     if (pigeonVar_replyList == null) {
@@ -1614,15 +1694,26 @@ class DuetMediaHostApi {
 
   /// [flashMode] is 'off', 'auto' or 'always' (null keeps off) — one-shot
   /// flash for this still only, independent of the torch state.
-  Future<String> takePicture(String? cameraId, int? jpegQuality, String? flashMode) async {
-    final String pigeonVar_channelName = 'dev.flutter.pigeon.duet_media_platform_interface.DuetMediaHostApi.takePicture$pigeonVar_messageChannelSuffix';
-    final BasicMessageChannel<Object?> pigeonVar_channel = BasicMessageChannel<Object?>(
-      pigeonVar_channelName,
-      pigeonChannelCodec,
-      binaryMessenger: pigeonVar_binaryMessenger,
-    );
+  Future<String> takePicture(
+    String? cameraId,
+    int? jpegQuality,
+    String? flashMode,
+  ) async {
+    final String pigeonVar_channelName =
+        'dev.flutter.pigeon.duet_media_platform_interface.DuetMediaHostApi.takePicture$pigeonVar_messageChannelSuffix';
+    final BasicMessageChannel<Object?> pigeonVar_channel =
+        BasicMessageChannel<Object?>(
+          pigeonVar_channelName,
+          pigeonChannelCodec,
+          binaryMessenger: pigeonVar_binaryMessenger,
+        );
     final List<Object?>? pigeonVar_replyList =
-        await pigeonVar_channel.send(<Object?>[cameraId, jpegQuality, flashMode]) as List<Object?>?;
+        await pigeonVar_channel.send(<Object?>[
+              cameraId,
+              jpegQuality,
+              flashMode,
+            ])
+            as List<Object?>?;
     if (pigeonVar_replyList == null) {
       throw _createConnectionError(pigeonVar_channelName);
     } else if (pigeonVar_replyList.length > 1) {
@@ -1642,12 +1733,14 @@ class DuetMediaHostApi {
   }
 
   Future<void> startAutoCapture(ApiAutoCaptureConfig config) async {
-    final String pigeonVar_channelName = 'dev.flutter.pigeon.duet_media_platform_interface.DuetMediaHostApi.startAutoCapture$pigeonVar_messageChannelSuffix';
-    final BasicMessageChannel<Object?> pigeonVar_channel = BasicMessageChannel<Object?>(
-      pigeonVar_channelName,
-      pigeonChannelCodec,
-      binaryMessenger: pigeonVar_binaryMessenger,
-    );
+    final String pigeonVar_channelName =
+        'dev.flutter.pigeon.duet_media_platform_interface.DuetMediaHostApi.startAutoCapture$pigeonVar_messageChannelSuffix';
+    final BasicMessageChannel<Object?> pigeonVar_channel =
+        BasicMessageChannel<Object?>(
+          pigeonVar_channelName,
+          pigeonChannelCodec,
+          binaryMessenger: pigeonVar_binaryMessenger,
+        );
     final List<Object?>? pigeonVar_replyList =
         await pigeonVar_channel.send(<Object?>[config]) as List<Object?>?;
     if (pigeonVar_replyList == null) {
@@ -1664,12 +1757,14 @@ class DuetMediaHostApi {
   }
 
   Future<void> stopAutoCapture() async {
-    final String pigeonVar_channelName = 'dev.flutter.pigeon.duet_media_platform_interface.DuetMediaHostApi.stopAutoCapture$pigeonVar_messageChannelSuffix';
-    final BasicMessageChannel<Object?> pigeonVar_channel = BasicMessageChannel<Object?>(
-      pigeonVar_channelName,
-      pigeonChannelCodec,
-      binaryMessenger: pigeonVar_binaryMessenger,
-    );
+    final String pigeonVar_channelName =
+        'dev.flutter.pigeon.duet_media_platform_interface.DuetMediaHostApi.stopAutoCapture$pigeonVar_messageChannelSuffix';
+    final BasicMessageChannel<Object?> pigeonVar_channel =
+        BasicMessageChannel<Object?>(
+          pigeonVar_channelName,
+          pigeonChannelCodec,
+          binaryMessenger: pigeonVar_binaryMessenger,
+        );
     final List<Object?>? pigeonVar_replyList =
         await pigeonVar_channel.send(null) as List<Object?>?;
     if (pigeonVar_replyList == null) {
@@ -1691,12 +1786,14 @@ class DuetMediaHostApi {
   /// without sending pixel data across the channel. Async because it loads
   /// the TFLite model from [ApiFrameAnalysisConfig.modelPath].
   Future<void> startFrameAnalysis(ApiFrameAnalysisConfig config) async {
-    final String pigeonVar_channelName = 'dev.flutter.pigeon.duet_media_platform_interface.DuetMediaHostApi.startFrameAnalysis$pigeonVar_messageChannelSuffix';
-    final BasicMessageChannel<Object?> pigeonVar_channel = BasicMessageChannel<Object?>(
-      pigeonVar_channelName,
-      pigeonChannelCodec,
-      binaryMessenger: pigeonVar_binaryMessenger,
-    );
+    final String pigeonVar_channelName =
+        'dev.flutter.pigeon.duet_media_platform_interface.DuetMediaHostApi.startFrameAnalysis$pigeonVar_messageChannelSuffix';
+    final BasicMessageChannel<Object?> pigeonVar_channel =
+        BasicMessageChannel<Object?>(
+          pigeonVar_channelName,
+          pigeonChannelCodec,
+          binaryMessenger: pigeonVar_binaryMessenger,
+        );
     final List<Object?>? pigeonVar_replyList =
         await pigeonVar_channel.send(<Object?>[config]) as List<Object?>?;
     if (pigeonVar_replyList == null) {
@@ -1714,12 +1811,14 @@ class DuetMediaHostApi {
 
   /// Stops native-side frame analysis.
   Future<void> stopFrameAnalysis() async {
-    final String pigeonVar_channelName = 'dev.flutter.pigeon.duet_media_platform_interface.DuetMediaHostApi.stopFrameAnalysis$pigeonVar_messageChannelSuffix';
-    final BasicMessageChannel<Object?> pigeonVar_channel = BasicMessageChannel<Object?>(
-      pigeonVar_channelName,
-      pigeonChannelCodec,
-      binaryMessenger: pigeonVar_binaryMessenger,
-    );
+    final String pigeonVar_channelName =
+        'dev.flutter.pigeon.duet_media_platform_interface.DuetMediaHostApi.stopFrameAnalysis$pigeonVar_messageChannelSuffix';
+    final BasicMessageChannel<Object?> pigeonVar_channel =
+        BasicMessageChannel<Object?>(
+          pigeonVar_channelName,
+          pigeonChannelCodec,
+          binaryMessenger: pigeonVar_binaryMessenger,
+        );
     final List<Object?>? pigeonVar_replyList =
         await pigeonVar_channel.send(null) as List<Object?>?;
     if (pigeonVar_replyList == null) {
@@ -1739,12 +1838,14 @@ class DuetMediaHostApi {
   /// model or analyzer state (roadmap P5.5). A suspended analyzer drops
   /// frames at the cheapest possible gate; resuming is immediate.
   Future<void> setAnalysisSuspended(bool suspended) async {
-    final String pigeonVar_channelName = 'dev.flutter.pigeon.duet_media_platform_interface.DuetMediaHostApi.setAnalysisSuspended$pigeonVar_messageChannelSuffix';
-    final BasicMessageChannel<Object?> pigeonVar_channel = BasicMessageChannel<Object?>(
-      pigeonVar_channelName,
-      pigeonChannelCodec,
-      binaryMessenger: pigeonVar_binaryMessenger,
-    );
+    final String pigeonVar_channelName =
+        'dev.flutter.pigeon.duet_media_platform_interface.DuetMediaHostApi.setAnalysisSuspended$pigeonVar_messageChannelSuffix';
+    final BasicMessageChannel<Object?> pigeonVar_channel =
+        BasicMessageChannel<Object?>(
+          pigeonVar_channelName,
+          pigeonChannelCodec,
+          binaryMessenger: pigeonVar_binaryMessenger,
+        );
     final List<Object?>? pigeonVar_replyList =
         await pigeonVar_channel.send(<Object?>[suspended]) as List<Object?>?;
     if (pigeonVar_replyList == null) {
@@ -1769,15 +1870,28 @@ class DuetMediaHostApi {
   /// attached at the PhotoKit level for videos too. Returns the gallery
   /// identifier (content URI / PHAsset localIdentifier). The source
   /// file is left in place.
-  Future<String> saveToGallery(String filePath, String? album, double? latitude, double? longitude) async {
-    final String pigeonVar_channelName = 'dev.flutter.pigeon.duet_media_platform_interface.DuetMediaHostApi.saveToGallery$pigeonVar_messageChannelSuffix';
-    final BasicMessageChannel<Object?> pigeonVar_channel = BasicMessageChannel<Object?>(
-      pigeonVar_channelName,
-      pigeonChannelCodec,
-      binaryMessenger: pigeonVar_binaryMessenger,
-    );
+  Future<String> saveToGallery(
+    String filePath,
+    String? album,
+    double? latitude,
+    double? longitude,
+  ) async {
+    final String pigeonVar_channelName =
+        'dev.flutter.pigeon.duet_media_platform_interface.DuetMediaHostApi.saveToGallery$pigeonVar_messageChannelSuffix';
+    final BasicMessageChannel<Object?> pigeonVar_channel =
+        BasicMessageChannel<Object?>(
+          pigeonVar_channelName,
+          pigeonChannelCodec,
+          binaryMessenger: pigeonVar_binaryMessenger,
+        );
     final List<Object?>? pigeonVar_replyList =
-        await pigeonVar_channel.send(<Object?>[filePath, album, latitude, longitude]) as List<Object?>?;
+        await pigeonVar_channel.send(<Object?>[
+              filePath,
+              album,
+              latitude,
+              longitude,
+            ])
+            as List<Object?>?;
     if (pigeonVar_replyList == null) {
       throw _createConnectionError(pigeonVar_channelName);
     } else if (pigeonVar_replyList.length > 1) {
@@ -1805,12 +1919,14 @@ class DuetMediaHostApi {
   /// active. The consecutive-hit filter resets — class ids change meaning
   /// with the model.
   Future<void> setDetectionModel(String modelPath) async {
-    final String pigeonVar_channelName = 'dev.flutter.pigeon.duet_media_platform_interface.DuetMediaHostApi.setDetectionModel$pigeonVar_messageChannelSuffix';
-    final BasicMessageChannel<Object?> pigeonVar_channel = BasicMessageChannel<Object?>(
-      pigeonVar_channelName,
-      pigeonChannelCodec,
-      binaryMessenger: pigeonVar_binaryMessenger,
-    );
+    final String pigeonVar_channelName =
+        'dev.flutter.pigeon.duet_media_platform_interface.DuetMediaHostApi.setDetectionModel$pigeonVar_messageChannelSuffix';
+    final BasicMessageChannel<Object?> pigeonVar_channel =
+        BasicMessageChannel<Object?>(
+          pigeonVar_channelName,
+          pigeonChannelCodec,
+          binaryMessenger: pigeonVar_binaryMessenger,
+        );
     final List<Object?>? pigeonVar_replyList =
         await pigeonVar_channel.send(<Object?>[modelPath]) as List<Object?>?;
     if (pigeonVar_replyList == null) {
@@ -1829,12 +1945,14 @@ class DuetMediaHostApi {
   /// Starts streaming JPEG frames to [DuetMediaFlutterApi.onStreamFrame],
   /// independent of detection. Replaces any active stream config.
   Future<void> startStreaming(ApiStreamConfig config) async {
-    final String pigeonVar_channelName = 'dev.flutter.pigeon.duet_media_platform_interface.DuetMediaHostApi.startStreaming$pigeonVar_messageChannelSuffix';
-    final BasicMessageChannel<Object?> pigeonVar_channel = BasicMessageChannel<Object?>(
-      pigeonVar_channelName,
-      pigeonChannelCodec,
-      binaryMessenger: pigeonVar_binaryMessenger,
-    );
+    final String pigeonVar_channelName =
+        'dev.flutter.pigeon.duet_media_platform_interface.DuetMediaHostApi.startStreaming$pigeonVar_messageChannelSuffix';
+    final BasicMessageChannel<Object?> pigeonVar_channel =
+        BasicMessageChannel<Object?>(
+          pigeonVar_channelName,
+          pigeonChannelCodec,
+          binaryMessenger: pigeonVar_binaryMessenger,
+        );
     final List<Object?>? pigeonVar_replyList =
         await pigeonVar_channel.send(<Object?>[config]) as List<Object?>?;
     if (pigeonVar_replyList == null) {
@@ -1852,12 +1970,14 @@ class DuetMediaHostApi {
 
   /// Stops frame streaming (manual or detection-triggered).
   Future<void> stopStreaming() async {
-    final String pigeonVar_channelName = 'dev.flutter.pigeon.duet_media_platform_interface.DuetMediaHostApi.stopStreaming$pigeonVar_messageChannelSuffix';
-    final BasicMessageChannel<Object?> pigeonVar_channel = BasicMessageChannel<Object?>(
-      pigeonVar_channelName,
-      pigeonChannelCodec,
-      binaryMessenger: pigeonVar_binaryMessenger,
-    );
+    final String pigeonVar_channelName =
+        'dev.flutter.pigeon.duet_media_platform_interface.DuetMediaHostApi.stopStreaming$pigeonVar_messageChannelSuffix';
+    final BasicMessageChannel<Object?> pigeonVar_channel =
+        BasicMessageChannel<Object?>(
+          pigeonVar_channelName,
+          pigeonChannelCodec,
+          binaryMessenger: pigeonVar_binaryMessenger,
+        );
     final List<Object?>? pigeonVar_replyList =
         await pigeonVar_channel.send(null) as List<Object?>?;
     if (pigeonVar_replyList == null) {
@@ -1877,14 +1997,17 @@ class DuetMediaHostApi {
   /// (null = the camera that has a torch, typically back). No-op with an
   /// error event if the camera has no flash unit.
   Future<void> setTorch(bool enabled, String? cameraId) async {
-    final String pigeonVar_channelName = 'dev.flutter.pigeon.duet_media_platform_interface.DuetMediaHostApi.setTorch$pigeonVar_messageChannelSuffix';
-    final BasicMessageChannel<Object?> pigeonVar_channel = BasicMessageChannel<Object?>(
-      pigeonVar_channelName,
-      pigeonChannelCodec,
-      binaryMessenger: pigeonVar_binaryMessenger,
-    );
+    final String pigeonVar_channelName =
+        'dev.flutter.pigeon.duet_media_platform_interface.DuetMediaHostApi.setTorch$pigeonVar_messageChannelSuffix';
+    final BasicMessageChannel<Object?> pigeonVar_channel =
+        BasicMessageChannel<Object?>(
+          pigeonVar_channelName,
+          pigeonChannelCodec,
+          binaryMessenger: pigeonVar_binaryMessenger,
+        );
     final List<Object?>? pigeonVar_replyList =
-        await pigeonVar_channel.send(<Object?>[enabled, cameraId]) as List<Object?>?;
+        await pigeonVar_channel.send(<Object?>[enabled, cameraId])
+            as List<Object?>?;
     if (pigeonVar_replyList == null) {
       throw _createConnectionError(pigeonVar_channelName);
     } else if (pigeonVar_replyList.length > 1) {
@@ -1904,15 +2027,22 @@ class DuetMediaHostApi {
   /// (iOS ramps natively; Android steps the repeating request) instead
   /// of jumping. Null/0 keeps the instant behavior. The future resolves
   /// when the ramp has STARTED, not when it lands.
-  Future<void> setZoom(double zoom, String? cameraId, int? rampDurationMs) async {
-    final String pigeonVar_channelName = 'dev.flutter.pigeon.duet_media_platform_interface.DuetMediaHostApi.setZoom$pigeonVar_messageChannelSuffix';
-    final BasicMessageChannel<Object?> pigeonVar_channel = BasicMessageChannel<Object?>(
-      pigeonVar_channelName,
-      pigeonChannelCodec,
-      binaryMessenger: pigeonVar_binaryMessenger,
-    );
+  Future<void> setZoom(
+    double zoom,
+    String? cameraId,
+    int? rampDurationMs,
+  ) async {
+    final String pigeonVar_channelName =
+        'dev.flutter.pigeon.duet_media_platform_interface.DuetMediaHostApi.setZoom$pigeonVar_messageChannelSuffix';
+    final BasicMessageChannel<Object?> pigeonVar_channel =
+        BasicMessageChannel<Object?>(
+          pigeonVar_channelName,
+          pigeonChannelCodec,
+          binaryMessenger: pigeonVar_binaryMessenger,
+        );
     final List<Object?>? pigeonVar_replyList =
-        await pigeonVar_channel.send(<Object?>[zoom, cameraId, rampDurationMs]) as List<Object?>?;
+        await pigeonVar_channel.send(<Object?>[zoom, cameraId, rampDurationMs])
+            as List<Object?>?;
     if (pigeonVar_replyList == null) {
       throw _createConnectionError(pigeonVar_channelName);
     } else if (pigeonVar_replyList.length > 1) {
@@ -1931,14 +2061,17 @@ class DuetMediaHostApi {
   /// supported range — see ApiCameraDescription.min/maxExposureOffset.
   /// 0.0 resets to default exposure.
   Future<void> setExposureOffset(double offset, String? cameraId) async {
-    final String pigeonVar_channelName = 'dev.flutter.pigeon.duet_media_platform_interface.DuetMediaHostApi.setExposureOffset$pigeonVar_messageChannelSuffix';
-    final BasicMessageChannel<Object?> pigeonVar_channel = BasicMessageChannel<Object?>(
-      pigeonVar_channelName,
-      pigeonChannelCodec,
-      binaryMessenger: pigeonVar_binaryMessenger,
-    );
+    final String pigeonVar_channelName =
+        'dev.flutter.pigeon.duet_media_platform_interface.DuetMediaHostApi.setExposureOffset$pigeonVar_messageChannelSuffix';
+    final BasicMessageChannel<Object?> pigeonVar_channel =
+        BasicMessageChannel<Object?>(
+          pigeonVar_channelName,
+          pigeonChannelCodec,
+          binaryMessenger: pigeonVar_binaryMessenger,
+        );
     final List<Object?>? pigeonVar_replyList =
-        await pigeonVar_channel.send(<Object?>[offset, cameraId]) as List<Object?>?;
+        await pigeonVar_channel.send(<Object?>[offset, cameraId])
+            as List<Object?>?;
     if (pigeonVar_replyList == null) {
       throw _createConnectionError(pigeonVar_channelName);
     } else if (pigeonVar_replyList.length > 1) {
@@ -1956,14 +2089,17 @@ class DuetMediaHostApi {
   /// position. Locking holds focus through scene changes until released
   /// or a new focus point is set.
   Future<void> setFocusMode(String mode, String? cameraId) async {
-    final String pigeonVar_channelName = 'dev.flutter.pigeon.duet_media_platform_interface.DuetMediaHostApi.setFocusMode$pigeonVar_messageChannelSuffix';
-    final BasicMessageChannel<Object?> pigeonVar_channel = BasicMessageChannel<Object?>(
-      pigeonVar_channelName,
-      pigeonChannelCodec,
-      binaryMessenger: pigeonVar_binaryMessenger,
-    );
+    final String pigeonVar_channelName =
+        'dev.flutter.pigeon.duet_media_platform_interface.DuetMediaHostApi.setFocusMode$pigeonVar_messageChannelSuffix';
+    final BasicMessageChannel<Object?> pigeonVar_channel =
+        BasicMessageChannel<Object?>(
+          pigeonVar_channelName,
+          pigeonChannelCodec,
+          binaryMessenger: pigeonVar_binaryMessenger,
+        );
     final List<Object?>? pigeonVar_replyList =
-        await pigeonVar_channel.send(<Object?>[mode, cameraId]) as List<Object?>?;
+        await pigeonVar_channel.send(<Object?>[mode, cameraId])
+            as List<Object?>?;
     if (pigeonVar_replyList == null) {
       throw _createConnectionError(pigeonVar_channelName);
     } else if (pigeonVar_replyList.length > 1) {
@@ -1980,14 +2116,17 @@ class DuetMediaHostApi {
   /// Locks ('locked') or releases ('auto') the auto-exposure at its
   /// current values.
   Future<void> setExposureMode(String mode, String? cameraId) async {
-    final String pigeonVar_channelName = 'dev.flutter.pigeon.duet_media_platform_interface.DuetMediaHostApi.setExposureMode$pigeonVar_messageChannelSuffix';
-    final BasicMessageChannel<Object?> pigeonVar_channel = BasicMessageChannel<Object?>(
-      pigeonVar_channelName,
-      pigeonChannelCodec,
-      binaryMessenger: pigeonVar_binaryMessenger,
-    );
+    final String pigeonVar_channelName =
+        'dev.flutter.pigeon.duet_media_platform_interface.DuetMediaHostApi.setExposureMode$pigeonVar_messageChannelSuffix';
+    final BasicMessageChannel<Object?> pigeonVar_channel =
+        BasicMessageChannel<Object?>(
+          pigeonVar_channelName,
+          pigeonChannelCodec,
+          binaryMessenger: pigeonVar_binaryMessenger,
+        );
     final List<Object?>? pigeonVar_replyList =
-        await pigeonVar_channel.send(<Object?>[mode, cameraId]) as List<Object?>?;
+        await pigeonVar_channel.send(<Object?>[mode, cameraId])
+            as List<Object?>?;
     if (pigeonVar_replyList == null) {
       throw _createConnectionError(pigeonVar_channelName);
     } else if (pigeonVar_replyList.length > 1) {
@@ -2006,14 +2145,17 @@ class DuetMediaHostApi {
   /// coordinates reset to continuous auto-focus. [cameraId] selects the
   /// camera in dual mode (null = primary).
   Future<void> setFocusPoint(double? x, double? y, String? cameraId) async {
-    final String pigeonVar_channelName = 'dev.flutter.pigeon.duet_media_platform_interface.DuetMediaHostApi.setFocusPoint$pigeonVar_messageChannelSuffix';
-    final BasicMessageChannel<Object?> pigeonVar_channel = BasicMessageChannel<Object?>(
-      pigeonVar_channelName,
-      pigeonChannelCodec,
-      binaryMessenger: pigeonVar_binaryMessenger,
-    );
+    final String pigeonVar_channelName =
+        'dev.flutter.pigeon.duet_media_platform_interface.DuetMediaHostApi.setFocusPoint$pigeonVar_messageChannelSuffix';
+    final BasicMessageChannel<Object?> pigeonVar_channel =
+        BasicMessageChannel<Object?>(
+          pigeonVar_channelName,
+          pigeonChannelCodec,
+          binaryMessenger: pigeonVar_binaryMessenger,
+        );
     final List<Object?>? pigeonVar_replyList =
-        await pigeonVar_channel.send(<Object?>[x, y, cameraId]) as List<Object?>?;
+        await pigeonVar_channel.send(<Object?>[x, y, cameraId])
+            as List<Object?>?;
     if (pigeonVar_replyList == null) {
       throw _createConnectionError(pigeonVar_channelName);
     } else if (pigeonVar_replyList.length > 1) {
@@ -2030,14 +2172,17 @@ class DuetMediaHostApi {
   /// Sets the auto-exposure metering point (same coordinate contract as
   /// [setFocusPoint]); null coordinates reset to default metering.
   Future<void> setExposurePoint(double? x, double? y, String? cameraId) async {
-    final String pigeonVar_channelName = 'dev.flutter.pigeon.duet_media_platform_interface.DuetMediaHostApi.setExposurePoint$pigeonVar_messageChannelSuffix';
-    final BasicMessageChannel<Object?> pigeonVar_channel = BasicMessageChannel<Object?>(
-      pigeonVar_channelName,
-      pigeonChannelCodec,
-      binaryMessenger: pigeonVar_binaryMessenger,
-    );
+    final String pigeonVar_channelName =
+        'dev.flutter.pigeon.duet_media_platform_interface.DuetMediaHostApi.setExposurePoint$pigeonVar_messageChannelSuffix';
+    final BasicMessageChannel<Object?> pigeonVar_channel =
+        BasicMessageChannel<Object?>(
+          pigeonVar_channelName,
+          pigeonChannelCodec,
+          binaryMessenger: pigeonVar_binaryMessenger,
+        );
     final List<Object?>? pigeonVar_replyList =
-        await pigeonVar_channel.send(<Object?>[x, y, cameraId]) as List<Object?>?;
+        await pigeonVar_channel.send(<Object?>[x, y, cameraId])
+            as List<Object?>?;
     if (pigeonVar_replyList == null) {
       throw _createConnectionError(pigeonVar_channelName);
     } else if (pigeonVar_replyList.length > 1) {
@@ -2072,104 +2217,146 @@ abstract class DuetMediaFlutterApi {
   /// front camera: (sensorOrientation + rotation) % 360 (then mirrored).
   void onDeviceOrientationChanged(int displayRotationDegrees);
 
-  static void setUp(DuetMediaFlutterApi? api, {BinaryMessenger? binaryMessenger, String messageChannelSuffix = '',}) {
-    messageChannelSuffix = messageChannelSuffix.isNotEmpty ? '.$messageChannelSuffix' : '';
+  static void setUp(
+    DuetMediaFlutterApi? api, {
+    BinaryMessenger? binaryMessenger,
+    String messageChannelSuffix = '',
+  }) {
+    messageChannelSuffix = messageChannelSuffix.isNotEmpty
+        ? '.$messageChannelSuffix'
+        : '';
     {
-      final BasicMessageChannel<Object?> pigeonVar_channel = BasicMessageChannel<Object?>(
-          'dev.flutter.pigeon.duet_media_platform_interface.DuetMediaFlutterApi.onCaptureEvent$messageChannelSuffix', pigeonChannelCodec,
-          binaryMessenger: binaryMessenger);
+      final BasicMessageChannel<Object?>
+      pigeonVar_channel = BasicMessageChannel<Object?>(
+        'dev.flutter.pigeon.duet_media_platform_interface.DuetMediaFlutterApi.onCaptureEvent$messageChannelSuffix',
+        pigeonChannelCodec,
+        binaryMessenger: binaryMessenger,
+      );
       if (api == null) {
         pigeonVar_channel.setMessageHandler(null);
       } else {
         pigeonVar_channel.setMessageHandler((Object? message) async {
-          assert(message != null,
-          'Argument for dev.flutter.pigeon.duet_media_platform_interface.DuetMediaFlutterApi.onCaptureEvent was null.');
+          assert(
+            message != null,
+            'Argument for dev.flutter.pigeon.duet_media_platform_interface.DuetMediaFlutterApi.onCaptureEvent was null.',
+          );
           final List<Object?> args = (message as List<Object?>?)!;
           final ApiCaptureEvent? arg_event = (args[0] as ApiCaptureEvent?);
-          assert(arg_event != null,
-              'Argument for dev.flutter.pigeon.duet_media_platform_interface.DuetMediaFlutterApi.onCaptureEvent was null, expected non-null ApiCaptureEvent.');
+          assert(
+            arg_event != null,
+            'Argument for dev.flutter.pigeon.duet_media_platform_interface.DuetMediaFlutterApi.onCaptureEvent was null, expected non-null ApiCaptureEvent.',
+          );
           try {
             api.onCaptureEvent(arg_event!);
             return wrapResponse(empty: true);
           } on PlatformException catch (e) {
             return wrapResponse(error: e);
-          }          catch (e) {
-            return wrapResponse(error: PlatformException(code: 'error', message: e.toString()));
+          } catch (e) {
+            return wrapResponse(
+              error: PlatformException(code: 'error', message: e.toString()),
+            );
           }
         });
       }
     }
     {
-      final BasicMessageChannel<Object?> pigeonVar_channel = BasicMessageChannel<Object?>(
-          'dev.flutter.pigeon.duet_media_platform_interface.DuetMediaFlutterApi.onAnalysisResult$messageChannelSuffix', pigeonChannelCodec,
-          binaryMessenger: binaryMessenger);
+      final BasicMessageChannel<Object?>
+      pigeonVar_channel = BasicMessageChannel<Object?>(
+        'dev.flutter.pigeon.duet_media_platform_interface.DuetMediaFlutterApi.onAnalysisResult$messageChannelSuffix',
+        pigeonChannelCodec,
+        binaryMessenger: binaryMessenger,
+      );
       if (api == null) {
         pigeonVar_channel.setMessageHandler(null);
       } else {
         pigeonVar_channel.setMessageHandler((Object? message) async {
-          assert(message != null,
-          'Argument for dev.flutter.pigeon.duet_media_platform_interface.DuetMediaFlutterApi.onAnalysisResult was null.');
+          assert(
+            message != null,
+            'Argument for dev.flutter.pigeon.duet_media_platform_interface.DuetMediaFlutterApi.onAnalysisResult was null.',
+          );
           final List<Object?> args = (message as List<Object?>?)!;
           final ApiAnalysisResult? arg_result = (args[0] as ApiAnalysisResult?);
-          assert(arg_result != null,
-              'Argument for dev.flutter.pigeon.duet_media_platform_interface.DuetMediaFlutterApi.onAnalysisResult was null, expected non-null ApiAnalysisResult.');
+          assert(
+            arg_result != null,
+            'Argument for dev.flutter.pigeon.duet_media_platform_interface.DuetMediaFlutterApi.onAnalysisResult was null, expected non-null ApiAnalysisResult.',
+          );
           try {
             api.onAnalysisResult(arg_result!);
             return wrapResponse(empty: true);
           } on PlatformException catch (e) {
             return wrapResponse(error: e);
-          }          catch (e) {
-            return wrapResponse(error: PlatformException(code: 'error', message: e.toString()));
+          } catch (e) {
+            return wrapResponse(
+              error: PlatformException(code: 'error', message: e.toString()),
+            );
           }
         });
       }
     }
     {
-      final BasicMessageChannel<Object?> pigeonVar_channel = BasicMessageChannel<Object?>(
-          'dev.flutter.pigeon.duet_media_platform_interface.DuetMediaFlutterApi.onStreamFrame$messageChannelSuffix', pigeonChannelCodec,
-          binaryMessenger: binaryMessenger);
+      final BasicMessageChannel<Object?>
+      pigeonVar_channel = BasicMessageChannel<Object?>(
+        'dev.flutter.pigeon.duet_media_platform_interface.DuetMediaFlutterApi.onStreamFrame$messageChannelSuffix',
+        pigeonChannelCodec,
+        binaryMessenger: binaryMessenger,
+      );
       if (api == null) {
         pigeonVar_channel.setMessageHandler(null);
       } else {
         pigeonVar_channel.setMessageHandler((Object? message) async {
-          assert(message != null,
-          'Argument for dev.flutter.pigeon.duet_media_platform_interface.DuetMediaFlutterApi.onStreamFrame was null.');
+          assert(
+            message != null,
+            'Argument for dev.flutter.pigeon.duet_media_platform_interface.DuetMediaFlutterApi.onStreamFrame was null.',
+          );
           final List<Object?> args = (message as List<Object?>?)!;
           final ApiStreamFrame? arg_frame = (args[0] as ApiStreamFrame?);
-          assert(arg_frame != null,
-              'Argument for dev.flutter.pigeon.duet_media_platform_interface.DuetMediaFlutterApi.onStreamFrame was null, expected non-null ApiStreamFrame.');
+          assert(
+            arg_frame != null,
+            'Argument for dev.flutter.pigeon.duet_media_platform_interface.DuetMediaFlutterApi.onStreamFrame was null, expected non-null ApiStreamFrame.',
+          );
           try {
             api.onStreamFrame(arg_frame!);
             return wrapResponse(empty: true);
           } on PlatformException catch (e) {
             return wrapResponse(error: e);
-          }          catch (e) {
-            return wrapResponse(error: PlatformException(code: 'error', message: e.toString()));
+          } catch (e) {
+            return wrapResponse(
+              error: PlatformException(code: 'error', message: e.toString()),
+            );
           }
         });
       }
     }
     {
-      final BasicMessageChannel<Object?> pigeonVar_channel = BasicMessageChannel<Object?>(
-          'dev.flutter.pigeon.duet_media_platform_interface.DuetMediaFlutterApi.onDeviceOrientationChanged$messageChannelSuffix', pigeonChannelCodec,
-          binaryMessenger: binaryMessenger);
+      final BasicMessageChannel<Object?>
+      pigeonVar_channel = BasicMessageChannel<Object?>(
+        'dev.flutter.pigeon.duet_media_platform_interface.DuetMediaFlutterApi.onDeviceOrientationChanged$messageChannelSuffix',
+        pigeonChannelCodec,
+        binaryMessenger: binaryMessenger,
+      );
       if (api == null) {
         pigeonVar_channel.setMessageHandler(null);
       } else {
         pigeonVar_channel.setMessageHandler((Object? message) async {
-          assert(message != null,
-          'Argument for dev.flutter.pigeon.duet_media_platform_interface.DuetMediaFlutterApi.onDeviceOrientationChanged was null.');
+          assert(
+            message != null,
+            'Argument for dev.flutter.pigeon.duet_media_platform_interface.DuetMediaFlutterApi.onDeviceOrientationChanged was null.',
+          );
           final List<Object?> args = (message as List<Object?>?)!;
           final int? arg_displayRotationDegrees = (args[0] as int?);
-          assert(arg_displayRotationDegrees != null,
-              'Argument for dev.flutter.pigeon.duet_media_platform_interface.DuetMediaFlutterApi.onDeviceOrientationChanged was null, expected non-null int.');
+          assert(
+            arg_displayRotationDegrees != null,
+            'Argument for dev.flutter.pigeon.duet_media_platform_interface.DuetMediaFlutterApi.onDeviceOrientationChanged was null, expected non-null int.',
+          );
           try {
             api.onDeviceOrientationChanged(arg_displayRotationDegrees!);
             return wrapResponse(empty: true);
           } on PlatformException catch (e) {
             return wrapResponse(error: e);
-          }          catch (e) {
-            return wrapResponse(error: PlatformException(code: 'error', message: e.toString()));
+          } catch (e) {
+            return wrapResponse(
+              error: PlatformException(code: 'error', message: e.toString()),
+            );
           }
         });
       }

@@ -29,6 +29,16 @@ FFI_PLUGIN_EXPORT const char* detector_last_error(const DetectorContext* ctx) {
     return ctx->last_error;
 }
 
+FFI_PLUGIN_EXPORT int32_t detector_object_detection_available(void) {
+#ifdef GUARD_NEST_TFLITE
+    return object_detector_available() ? 1 : 0;
+#else
+    // The configuration macOS ships: the object detector is not compiled in,
+    // so the answer is a compile-time no.
+    return 0;
+#endif
+}
+
 FFI_PLUGIN_EXPORT int32_t detector_load_model(
     DetectorContext* ctx,
     const char* model_path,

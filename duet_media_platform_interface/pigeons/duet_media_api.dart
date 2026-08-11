@@ -274,12 +274,25 @@ class ApiDeviceCapabilities {
     required this.maxSingleResolution,
     required this.cameras,
     this.maxDualResolution,
+    this.supportsObjectDetection,
   });
 
   final bool supportsDualCamera;
   final ApiResolutionPreset maxSingleResolution;
   final ApiResolutionPreset? maxDualResolution;
   final List<ApiCameraDescription> cameras;
+
+  /// Whether model-backed object detection can run in this build.
+  ///
+  /// Nullable for wire compatibility: an older host that predates this
+  /// field sends nothing, and the Dart side treats absent as false rather
+  /// than failing to decode.
+  ///
+  /// False is a statement about the BUILD, not the device — an app that
+  /// omits `duet_media_detection` does not ship the TFLite runtime, so
+  /// `startFrameAnalysis(modelPath: ...)` will report it unavailable while
+  /// motion, human and low-light analysis keep working.
+  final bool? supportsObjectDetection;
 }
 
 class ApiTextureIds {

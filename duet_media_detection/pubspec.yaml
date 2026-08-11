@@ -27,3 +27,5 @@ flutter:
       android:
         package: ni.devotion.duet_media_detection
         pluginClass: DuetMediaDetectionPlugin
+      ios:
+        pluginClass: DuetMediaDetectionPlugin

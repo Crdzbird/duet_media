@@ -1,3 +1,44 @@
+# 0.6.0 (unreleased)
+
+Packaging release: the detection runtime becomes something an app opts
+into, so a camera-only app stops paying for it.
+
+- **The TFLite runtime is now opt-in on Android.** `duet_media_android`
+  binds the ~18 TFLite C API functions with `dlopen`/`dlsym` at
+  model-load time instead of linking them, so `libduet_media_native.so`
+  carries no `DT_NEEDED` on `libtensorflowlite_jni.so` and the runtime
+  is a packaging decision. The new **`duet_media_detection`** package
+  carries the LiteRT dependency; depend on it to get object detection.
+
+  **Upgrading:** an app that uses `startFrameAnalysis(modelPath: ...)`
+  must add `duet_media_detection` to its `dependencies`, or model
+  loading will report the runtime unavailable. Nothing else changes —
+  same imports, same API.
+
+  Measured on the example app: **4.41 MB smaller per ABI** on arm64
+  (13.36 MB across all three, but a bundle delivers one), an 18%
+  reduction in native payload. Motion, human and low-light analysis
+  are untouched and keep working without the package.
+
+  **iOS opts in with the same pubspec line**, but the mechanism differs:
+  `TensorFlowLiteC` is a static framework, so there is no `dlopen` seam
+  and the choice is made at `pod install` time —
+  `duet_media_ios.podspec` looks for the provider package in the app's
+  Flutter plugin symlinks, and `DUET_MEDIA_DETECTION=0|1` overrides it.
+  **Changing the dependency needs a `pod install`**, not just a rebuild.
+  Measured: **4.49 MB** off the `Runner` binary, 0 TFLite symbols.
+  macOS has never shipped the runtime. See the README's "Detection
+  runtime" section.
+
+- **`DuetDeviceCapabilities.supportsObjectDetection`** — read the
+  detection-free state instead of inferring it from a failed model load.
+  It is a property of the *build*, not the device: on Android it reports
+  whether the runtime actually resolves, so it follows the pubspec.
+
+- The README's claim that the three-library split "changes what you
+  import, not what you ship" was true in 0.5.0 and is not any more.
+  Corrected, with the measured numbers.
+
 # 0.5.0
 
 Ergonomics release: same capabilities, less to learn. No breaking
