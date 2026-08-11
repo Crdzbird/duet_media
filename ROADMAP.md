@@ -277,7 +277,7 @@ afford (inference is 41 ms; a Dart round-trip per frame is not viable).
 |---|------|--------|--------|
 | D1 ✅ GO (arm64 delivered saving **4.41 MB** — 18% of the app's native payload; 13.36 MB across all 3 ABIs, but a bundle ships one. 4.27 MB is the TFLite runtime, 148 KB our object detector. See baselines/pixel-7-pro.md) | **Measure the prize first** | Build the example twice (detection on/off) and compare per-ABI `.so` totals, APK, and app-bundle delivery size. Everything below is gated on this number being worth the complexity: ~4.5 MB/ABI is the expectation, but an app bundle already delivers one ABI, so the user-visible delta is what counts. Roadmap rule — no packaging change without a before/after. | S |
 | D2 ✅ Android (the D1 spike build passed the full hardware smoke — the native library loads and the camera path is intact with no TFLite present; iOS podspec variant still to prove) | **Prove the detection-free build on device** | Android: CMake without `object_detector.cpp`/`GUARD_NEST_TFLITE` and without the LiteRT dep. iOS: podspec without `TensorFlowLiteC`. Run the hardware smoke on both, and confirm `startFrameAnalysis(modelPath: ...)` fails with a clear `model_load_failed` rather than crashing — the macOS path already behaves this way. | M |
-| D3 | **Decide the opt-in mechanism** (design gate) | Three candidates, to be chosen with D1/D2 in hand: **(a) build flags** — one package per platform, detection enabled by a Gradle property + a CocoaPods subspec/env var. No new packages, no federated conflict, least code; opt-in lives in build config, which is less discoverable. **(b) parallel implementation packages** — `duet_media_android` + `duet_media_android_ai`, app endorses one. Idiomatic to pub, but needs verification that a non-endorsed implementation in the graph does not double-register. **(c) separate detection plugin** — cleanest packaging, rejected on the frame path unless a native-to-native handoff proves cheap. Write the verdict down with the reason, as with every other rejected option in this file. | M |
+| D3 ✅ decided: **candidate (d)**, runtime-bound symbols + a provider package (verdict and the header/symbol distinction below) | **Decide the opt-in mechanism** (design gate) | Three candidates, to be chosen with D1/D2 in hand: **(a) build flags** — one package per platform, detection enabled by a Gradle property + a CocoaPods subspec/env var. No new packages, no federated conflict, least code; opt-in lives in build config, which is less discoverable. **(b) parallel implementation packages** — `duet_media_android` + `duet_media_android_ai`, app endorses one. Idiomatic to pub, but needs verification that a non-endorsed implementation in the graph does not double-register. **(c) separate detection plugin** — cleanest packaging, rejected on the frame path unless a native-to-native handoff proves cheap. Write the verdict down with the reason, as with every other rejected option in this file. | M |
 | D4 | **Implement the chosen mechanism (Android)** | Conditional native build + conditional LiteRT dependency; default stays detection-ON so existing apps are unaffected by an upgrade. | M |
 | D5 | **Implement the chosen mechanism (iOS)** | Same, via subspec or podspec env var. macOS needs nothing — it is already detection-free. | M |
 | D6 | **Report the capability** | `queryDeviceCapabilities().supportsObjectDetection` (or equivalent) so an app can tell a detection-free build from a device limitation, instead of inferring it from a failed model load. Motion/human analysis keeps working in both builds and should say so. | S |
@@ -330,6 +330,48 @@ into parallel packages, and any federated double-registration question.
 
 Still gated on D1 — if the delivered-size win is small once app bundles
 pick one ABI, none of this is worth building.
+
+### D3 verdict: candidate (d), with headers and symbols separated
+
+Chosen. The detail that makes it work — and that none of the earlier
+sketches accounted for — is that **headers and symbols are separable**:
+
+- **Headers are a build-time concern.** `object_detector.cpp` needs
+  `tflite/c/c_api.h` for opaque struct and enum declarations. The
+  `unpackLiteRt` Gradle task keeps supplying them in BOTH
+  configurations, so nothing is re-vendored (P2.1 stays undone) and the
+  source compiles identically either way.
+- **Symbols are a runtime concern.** Today CMake links the imported
+  `tensorflowlite` target, which puts a `DT_NEEDED` on
+  `libtensorflowlite_jni.so` — the reason the runtime must ship. Binding
+  the ~18 C API functions through `dlopen` + `dlsym` at model-load time
+  removes that dependency, so `libduet_media_native.so` loads with or
+  without the runtime present.
+- **Packaging is the app's choice.** `duet_media_detection` carries the
+  `implementation` dependency that puts the `.so` in the APK. Present →
+  `dlopen` succeeds and detection runs. Absent → the existing
+  `GUARD_NEST_TFLITE` degradation reports "TFLite is not linked", which
+  D2 proved is a working state on Android, not just macOS.
+
+Precedent for the mechanism is already in this repo: XNNPACK's delegate
+symbols are resolved with `dlsym` today (P2.1 left them that way because
+the vendored headers lacked `xnnpack_delegate.h`), and they work — the
+Pixel run reports `dg=xnnpack` with 253/267 nodes delegated.
+
+Rejected, with reasons, so they are not revisited on intuition:
+**(a) build flags** — works, but puts the opt-in in `gradle.properties`
+and a Podfile rather than a pubspec, where a Flutter developer looks.
+**(b) parallel implementation packages** — would fork the Kotlin and
+Swift camera sessions, the most intricate code in the repo, into two
+packages that must stay in step. **(c) separate detection plugin** —
+puts a channel boundary in a frame path where P5 measured inference at
+41 ms; a per-frame Dart round-trip is not affordable.
+
+**The one assumption still unproven**, and therefore the first task of
+D4: that `dlopen("libtensorflowlite_jni.so")` resolves by soname from
+the APK's native library directory under Android's linker namespaces.
+Everything else in this design is either measured (D1, D2) or already
+running in production (the XNNPACK `dlsym` path).
 
 **Explicitly not in scope**: splitting the Dart facade into more pub
 packages. The 0.5.0 library split already gives a focused import surface,
