@@ -435,6 +435,37 @@ one-rung shift (x4 vs x2), but the two profiles also carry different
 load targets (0.2 vs 0.5), which alone moves the adaptive multiplier —
 so this measures the profiles as shipped, not the bias in isolation.
 
+## D1: what a detection-free build saves (2026-08-09, Part 3)
+
+Measured by building the example twice — once as shipped, once with
+`object_detector.cpp`, the `GUARD_NEST_TFLITE` define and the LiteRT
+Maven dependency removed (a throwaway spike branch, reverted).
+
+| | detection ON | detection OFF | saved |
+|---|---|---|---|
+| APK, all 3 ABIs | 94.60 MB | 80.59 MB | 13.36 MB |
+| **arm64-v8a native payload** | **24.58 MB** | **20.16 MB** | **4.41 MB** |
+| armeabi-v7a native payload | 20.10 MB | 17.49 MB | 2.61 MB |
+| `libtensorflowlite_jni.so` (arm64) | 4.27 MB | absent | 4.27 MB |
+| `libduet_media_native.so` (arm64) | 470 KB | 319 KB | 148 KB |
+
+**The decision number is 4.41 MB**, not 13.36: an app bundle delivers
+one ABI, so a modern phone downloads the arm64 column. That is an 18%
+reduction in the app's native payload, and TFLite is its second-largest
+native artifact after `libflutter.so` (12.4 MB).
+
+Only 148 KB of the saving is our own code — the rest is the runtime, as
+predicted. Motion, human and resample stay in the library either way.
+
+**The detection-free build works**: the hardware smoke passed on it
+(init → preview → photo → record + thumbnail + gallery save → switch →
+dispose, no capture errors). `libduet_media_native.so` loads with no
+TFLite present, which is the load-time risk this measurement had to
+retire before the packaging work could be justified.
+
+**Verdict: proceed.** 4.4 MB off a camera-only app is worth the
+mechanism in Part 3 (D3-D7).
+
 ## Readings
 
 - **Inference is the budget: ~42 ms/frame** (XNNPACK CPU). Motion+human
