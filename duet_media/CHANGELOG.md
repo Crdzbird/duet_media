@@ -38,6 +38,12 @@ into, so a camera-only app stops paying for it.
 - The README's claim that the three-library split "changes what you
   import, not what you ship" was true in 0.5.0 and is not any more.
   Corrected, with the measured numbers.
+- README rewritten around the six-package roster (it still described
+  four, and omitted macOS): what each package ships, why the runtime is
+  a package rather than a build flag, and — the distinction that was
+  missing — that the **runtime** (~4.4 MB, from
+  `duet_media_detection`) and the **model** (yours, never bundled) are
+  two separate costs.
 
 # 0.5.0
 
