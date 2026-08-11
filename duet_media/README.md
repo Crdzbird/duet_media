@@ -33,11 +33,19 @@ This is the app-facing package of the federated `duet_media` plugin.
 | Single camera | API 24+ | iOS 15+ |
 | Dual camera | API 30+ (device must support `getConcurrentCameraIds()`) | iOS 15+ (`AVCaptureMultiCamSession.isMultiCamSupported`, A12 Bionic+ — iPhone XS/XR and newer) |
 | Default dual resolution | 720p @ 30fps | 1080p @ 30fps |
-| Object detection | Yes — LiteRT, XNNPACK-accelerated | Yes — TensorFlowLiteC, XNNPACK-accelerated |
+| Motion / human / low-light analysis | Always | Always |
+| Object detection | Opt-in — LiteRT, XNNPACK-accelerated | Opt-in — TensorFlowLiteC, XNNPACK-accelerated |
+
+macOS is also supported for single-camera capture and motion/human
+analysis; it has never shipped the object detector.
 
 Always check `queryDeviceCapabilities().supportsDualCamera` before using
 `DualCameraMode` — the plugin throws a `PlatformException` with code
-`DUAL_CAMERA_NOT_SUPPORTED` if the device cannot handle it.
+`DUAL_CAMERA_NOT_SUPPORTED` if the device cannot handle it. Object
+detection has the same rule and its own flag:
+`queryDeviceCapabilities().supportsObjectDetection` is false when the
+app did not add `duet_media_detection`, and model loading then fails
+rather than crashing.
 
 ## Setup
 
@@ -813,13 +821,37 @@ final id = await media.saveToGallery(
 
 ## Model asset setup
 
-The TFLite model is loaded from a **file path**, not a Flutter asset. Either
-bundle a model as an asset and copy it to disk once, or download it on first
-use (see the example app, which downloads
+Two separate costs, often confused:
+
+| | What it is | Where it comes from | Size |
+|---|---|---|---|
+| **Runtime** | The TFLite interpreter every model runs on | `duet_media_detection`, if you depend on it | ~4.4 MB/device |
+| **Model** | The weights — EfficientDet-Lite0 etc. | You, at a file path | your choice (~4.5 MB for Lite0 int8) |
+
+Neither is bundled by default, and they are independent: without
+`duet_media_detection` the runtime is absent and no model will load;
+with it, you still have to supply a model.
+
+The model is loaded from a **file path**, not a Flutter asset. Either
+bundle a model as an asset and copy it to disk once, or download it on
+first use (see the example app, which downloads
 [EfficientDet-Lite0](https://www.kaggle.com/models/tensorflow/efficientdet)
 — Apache-2.0, © The TensorFlow Authors — into the app-support directory).
+Downloading is usually the better trade: it keeps the model out of your
+store listing and lets you swap it without a release.
 Any single-input object-detection model with the standard
 boxes/classes/scores/count output signature works.
+
+Check `supportsObjectDetection` before you spend a download:
+
+```dart
+final caps = await media.queryDeviceCapabilities();
+if (!caps.supportsObjectDetection) {
+  // This build has no runtime — motion and human analysis still work.
+  return;
+}
+await ensureModelDownloaded();
+```
 
 ### Choosing a model
 
@@ -849,17 +881,67 @@ input-area scaling, not measurements. Related knobs on
 
 ## Architecture
 
-Federated plugin with 4 packages:
+Federated plugin, six packages. You depend on one or two of them; the
+rest are resolved for you.
 
-```
-duet_media/                    # Public facade (this package)
-duet_media_platform_interface/ # Abstract contract + Pigeon schema
-duet_media_android/            # Kotlin/Camera2 implementation
-duet_media_ios/                # Swift/AVFoundation implementation
-```
+| Package | Role | Native it ships |
+|---|---|---|
+| **`duet_media`** | Public facade — this package. The three libraries, controller, recovery, preview widget, tracker, zones, overlays | none |
+| `duet_media_platform_interface` | The contract: Pigeon schema + models (detection types included — they are just data) | none |
+| `duet_media_android` | Camera2 sessions, recording engines, GL compositor, foreground service, and the C++ core | `libduet_media_native.so`, ~470 KB/ABI |
+| `duet_media_ios` | AVFoundation sessions, writer, the same C++ core | linked into your app binary, ~1 MB |
+| `duet_media_macos` | AVFoundation, the TFLite-free subset of the C++ core | linked into your app binary |
+| **`duet_media_detection`** | **Optional.** The detection runtime, and nothing else — no Dart API, no native sources of its own | **the ~4.4 MB TFLite runtime** |
 
-Native detection (motion + TFLite inference) is implemented in C++ in the
-platform packages themselves and compiled by the standard plugin build.
+Only the two bold packages go in your `pubspec.yaml`. The three platform
+implementations are pulled in automatically by `duet_media`; adding them
+by hand does nothing.
+
+**The C++ detection core is shared, not duplicated.** Motion, human
+heuristics, the resampler, the bridge and the object detector are one
+set of sources vendored byte-identically into each platform package
+(`tools/check_native_sync.sh` fails the build on drift), compiled by the
+standard plugin build — CMake/NDK on Android, the CocoaPods target on
+Apple. Analysis therefore runs on the camera thread as a function call,
+never a channel round-trip.
+
+### Why the runtime is a separate package
+
+The C++ core is small; the TensorFlow Lite runtime it drives is not.
+Splitting them lets a camera-only app skip **4.41 MB per ABI on Android
+and 4.49 MB on iOS** while keeping motion, human and low-light analysis,
+which do not touch TFLite at all.
+
+It is a separate *package* rather than a build flag because Flutter
+resolves one implementation per platform — two packages both claiming
+to implement Android cannot coexist. `duet_media_detection` sidesteps
+that by implementing **nothing**: it declares no `implements:`, carries
+no Dart API, and exists only to bring `com.google.ai.edge.litert`
+(Android) and `TensorFlowLiteC` (iOS) into the build. Its Kotlin and
+Swift classes are empty registrars, present because Flutter wants a
+plugin class.
+
+What that buys, and what it costs:
+
+- Android binds the TFLite C API with `dlopen`/`dlsym` at model-load
+  time, so `libduet_media_native.so` has no link-time dependency on the
+  runtime and loads identically with or without it.
+- iOS cannot do the same — `TensorFlowLiteC` is a static framework — so
+  the choice is made at `pod install` time instead. Same pubspec
+  gesture, different binding moment; see
+  [Detection runtime](#detection-runtime-litert--tensorflow-lite).
+- Either way `queryDeviceCapabilities().supportsObjectDetection` tells
+  you which build you are in, so nothing has to be inferred from a
+  failed model load.
+
+### What is NOT in any package: the model
+
+The detection **model** has never been bundled by this plugin, in any
+configuration — see [Model asset setup](#model-asset-setup). It is
+loaded from a file path you provide, so its size is yours to choose
+(EfficientDet-Lite0 int8 is ~4.5 MB) and it can be downloaded on first
+use rather than shipped. The 4.4 MB above is the *runtime*, a separate
+cost that every model shares.
 
 [license_badge]: https://img.shields.io/badge/license-MIT-blue.svg
 [license_link]: https://opensource.org/licenses/MIT

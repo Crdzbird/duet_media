@@ -1,12 +1,24 @@
 # Publishing
 
-The five packages must reach pub.dev in dependency order — each hosted
+The six packages must reach pub.dev in dependency order — each hosted
 constraint has to resolve before its dependents can publish:
 
-1. `duet_media_platform_interface`
-2. `duet_media_android`, `duet_media_ios`, `duet_media_macos`
+1. `duet_media_detection` (or any time — see below)
+2. `duet_media_platform_interface`
+3. `duet_media_android`, `duet_media_ios`, `duet_media_macos`
    (any order; each depends only on the interface)
-3. `duet_media`
+4. `duet_media`
+
+`duet_media_detection` depends on nothing of ours — it carries the
+detection runtime and no Dart API — so it has no position forced on it.
+It is listed first because an app adds it *alongside* `duet_media`, and
+a missing provider package would make the documented opt-in fail at the
+moment the release lands.
+
+Note it is **not** a dependency of `duet_media`, and must never become
+one: the whole point is that an app chooses whether to ship the runtime.
+It also declares no `implements:` — claiming to implement `duet_media`
+would make Flutter treat it as a competing platform implementation.
 
 From each package directory:
 
@@ -41,6 +53,13 @@ Current local score (`pana duet_media_platform_interface`): 150/160.
 - [ ] `dart format .`, `flutter analyze`, `flutter test` in
       `duet_media_platform_interface/` and `duet_media/`.
 - [ ] `tools/check_native_sync.sh` and `tools/native_tests/run_tests.sh`.
+- [ ] Both packaging configurations still hold:
+      `tools/detection_free_build.sh` (Android APK, 0 `tensorflowlite`
+      entries) and `tools/detection_free_ios.sh` (iOS binary, 0 TFLite
+      symbols). CI runs both, but a release should not be the first
+      place a regression is noticed.
+- [ ] `tools/detection_capability_check.sh` on a device —
+      `supportsObjectDetection` must disagree between the two builds.
 - [ ] Example app profile build + the flask benchmark on a device;
       compare against `baselines/`.
 - [ ] `flutter pub publish --dry-run` in publish order.
