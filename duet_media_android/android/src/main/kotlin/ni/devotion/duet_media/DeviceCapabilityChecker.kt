@@ -165,6 +165,32 @@ object DeviceCapabilityChecker {
             maxSingleResolution = resolutionPreset(maxSingleSize),
             maxDualResolution = maxDualResolution,
             cameras = cameras,
+            supportsObjectDetection = objectDetectionAvailable(),
         )
+    }
+
+    /**
+     * Whether model-backed object detection can run in this build.
+     *
+     * The honest answer on Android is whether the TFLite runtime resolves,
+     * not whether the code path was compiled in: the symbols are bound with
+     * `dlopen` at first use, so an app that omits `duet_media_detection`
+     * compiles the same library and simply has no runtime to open.
+     *
+     * A capability query must never throw, and every failure mode here means
+     * the same thing — no native analysis at all, so certainly no detection.
+     * `UnsatisfiedLinkError` is a missing/mismatched
+     * `libduet_media_native.so`; the two initializer errors are that library
+     * failing `System.loadLibrary` in [NativeDetector]'s companion (first
+     * touch, then every touch after).
+     */
+    private fun objectDetectionAvailable(): Boolean = try {
+        NativeDetector.nObjectDetectionAvailable()
+    } catch (_: UnsatisfiedLinkError) {
+        false
+    } catch (_: ExceptionInInitializerError) {
+        false
+    } catch (_: NoClassDefFoundError) {
+        false
     }
 }

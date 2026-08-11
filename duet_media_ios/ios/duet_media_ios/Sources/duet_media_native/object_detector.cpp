@@ -47,6 +47,12 @@
 #define GN_NNAPI_HEADER 0
 #endif
 #endif
+
+// Runtime-bound TFLite on Android (roadmap D4): redirects the C API
+// names above to dlsym-resolved wrappers, so this library carries no
+// link-time dependency on libtensorflowlite_jni.so. A no-op elsewhere —
+// Apple links TensorFlowLiteC statically.
+#include "tflite_runtime.h"
 #ifndef GN_NNAPI_HEADER
 #define GN_NNAPI_HEADER 0
 #endif
@@ -248,6 +254,17 @@ int32_t run_and_parse(
 bool object_detector_load(DetectorContext* ctx, const char* model_path,
                           int32_t delegate_preference,
                           int32_t requested_threads) {
+#if defined(__ANDROID__)
+    // The runtime is resolved at load time, not linked (roadmap D4), so
+    // its absence is a normal state: an app that did not opt into
+    // detection reports the same "not linked" error macOS has always
+    // returned, instead of failing to load this library at all.
+    if (!duet_tfl::available()) {
+        std::snprintf(ctx->last_error, sizeof(ctx->last_error),
+                      "TFLite is not linked on this platform");
+        return false;
+    }
+#endif
     if (ctx == nullptr || model_path == nullptr) return false;
     ctx->last_error[0] = '\0';
 
@@ -485,6 +502,19 @@ bool object_detector_load(DetectorContext* ctx, const char* model_path,
     object_detector_free(ctx);
     ctx->object_detector = st;
     return true;
+}
+
+bool object_detector_available() {
+#if defined(__ANDROID__)
+    // dlopen + dlsym, memoized behind a local static: the same resolution
+    // a model load would do, just asked earlier. Costs one dlopen of an
+    // already-mapped-or-absent library.
+    return duet_tfl::available();
+#else
+    // TensorFlowLiteC is a static framework; its symbols are inside this
+    // binary. Nothing to resolve, nothing that can be missing at runtime.
+    return true;
+#endif
 }
 
 const char* object_detector_delegate_name(const DetectorContext* ctx) {

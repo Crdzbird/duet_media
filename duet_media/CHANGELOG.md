@@ -1,3 +1,34 @@
+# 0.6.0 (unreleased)
+
+Packaging release: the detection runtime becomes something an app opts
+into, so a camera-only app stops paying for it.
+
+- **The TFLite runtime is now opt-in on Android.** `duet_media_android`
+  binds the ~18 TFLite C API functions with `dlopen`/`dlsym` at
+  model-load time instead of linking them, so `libduet_media_native.so`
+  carries no `DT_NEEDED` on `libtensorflowlite_jni.so` and the runtime
+  is a packaging decision. The new **`duet_media_detection`** package
+  carries the LiteRT dependency; depend on it to get object detection.
+
+  **Upgrading:** an app that uses `startFrameAnalysis(modelPath: ...)`
+  must add `duet_media_detection` to its `dependencies`, or model
+  loading will report the runtime unavailable. Nothing else changes —
+  same imports, same API.
+
+  Measured on the example app: **4.41 MB smaller per ABI** on arm64
+  (13.36 MB across all three, but a bundle delivers one), an 18%
+  reduction in native payload. Motion, human and low-light analysis
+  are untouched and keep working without the package.
+
+  iOS still ships the runtime unconditionally — `TensorFlowLiteC` is a
+  static framework, so the same trick does not apply. macOS has never
+  shipped it. See the README's "Detection runtime" section.
+
+- **`DuetDeviceCapabilities.supportsObjectDetection`** — read the
+  detection-free state instead of inferring it from a failed model load.
+  It is a property of the *build*, not the device: on Android it reports
+  whether the runtime actually resolves, so it follows the pubspec.
+
 # 0.5.0
 
 Ergonomics release: same capabilities, less to learn. No breaking

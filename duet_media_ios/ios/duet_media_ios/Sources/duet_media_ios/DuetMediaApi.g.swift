@@ -458,6 +458,17 @@ struct ApiDeviceCapabilities {
   var maxSingleResolution: ApiResolutionPreset
   var maxDualResolution: ApiResolutionPreset? = nil
   var cameras: [ApiCameraDescription]
+  /// Whether model-backed object detection can run in this build.
+  ///
+  /// Nullable for wire compatibility: an older host that predates this
+  /// field sends nothing, and the Dart side treats absent as false rather
+  /// than failing to decode.
+  ///
+  /// False is a statement about the BUILD, not the device — an app that
+  /// omits `duet_media_detection` does not ship the TFLite runtime, so
+  /// `startFrameAnalysis(modelPath: ...)` will report it unavailable while
+  /// motion, human and low-light analysis keep working.
+  var supportsObjectDetection: Bool? = nil
 
 
   // swift-format-ignore: AlwaysUseLowerCamelCase
@@ -466,12 +477,14 @@ struct ApiDeviceCapabilities {
     let maxSingleResolution = pigeonVar_list[1] as! ApiResolutionPreset
     let maxDualResolution: ApiResolutionPreset? = nilOrValue(pigeonVar_list[2])
     let cameras = pigeonVar_list[3] as! [ApiCameraDescription]
+    let supportsObjectDetection: Bool? = nilOrValue(pigeonVar_list[4])
 
     return ApiDeviceCapabilities(
       supportsDualCamera: supportsDualCamera,
       maxSingleResolution: maxSingleResolution,
       maxDualResolution: maxDualResolution,
-      cameras: cameras
+      cameras: cameras,
+      supportsObjectDetection: supportsObjectDetection
     )
   }
   func toList() -> [Any?] {
@@ -480,6 +493,7 @@ struct ApiDeviceCapabilities {
       maxSingleResolution,
       maxDualResolution,
       cameras,
+      supportsObjectDetection,
     ]
   }
 }

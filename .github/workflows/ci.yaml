@@ -88,3 +88,7 @@ jobs:
     steps:
       - uses: actions/checkout@v4
       - run: ./tools/hardware_smoke.sh
+      # supportsObjectDetection has to DISAGREE between the two builds
+      # (roadmap D6). Needs a device: the Android value comes from
+      # dlopen'ing the runtime, which no host test can exercise.
+      - run: ./tools/detection_capability_check.sh

@@ -1,5 +1,6 @@
 import AVFoundation
 import Foundation
+import duet_media_native
 
 /// Queries the device for available cameras and capabilities,
 /// returning Pigeon-generated types.
@@ -75,7 +76,12 @@ enum DeviceCapabilityInspector {
             supportsDualCamera: supportsDual,
             maxSingleResolution: maxSingle,
             maxDualResolution: maxDual,
-            cameras: cameras
+            cameras: cameras,
+            // Asked of the native bridge rather than hardcoded, so this
+            // stays honest if the pod is ever built without TensorFlowLiteC:
+            // the bridge reports the configuration it was actually compiled
+            // in, exactly as it does for detector_load_model().
+            supportsObjectDetection: detector_object_detection_available() != 0
         )
     }
 

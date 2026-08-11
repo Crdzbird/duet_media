@@ -10,6 +10,15 @@
 // so each camera stream owns its own interpreter (interpreters are not
 // thread-safe).
 
+/// Whether the TFLite runtime this file was compiled against can actually
+/// be reached. On Android the symbols are resolved with dlopen at first use
+/// (see tflite_runtime.h), so this loads the runtime to find out — the
+/// answer is "is libtensorflowlite_jni.so packaged in this app", i.e. did
+/// the app depend on duet_media_detection. On Apple TensorFlowLiteC is a
+/// static framework linked into the pod binary, so reaching this file at
+/// all means the runtime is present.
+bool object_detector_available();
+
 /// Loads `model_path` into `ctx`. Returns true on success.
 bool object_detector_load(DetectorContext* ctx, const char* model_path,
                           int32_t delegate_preference,
