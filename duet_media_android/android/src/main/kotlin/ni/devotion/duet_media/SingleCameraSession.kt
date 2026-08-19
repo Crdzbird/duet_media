@@ -230,6 +230,35 @@ class SingleCameraSession(
     // Camera-thread-confined.
     private var pendingSwitchResult: ((Result<Unit>) -> Unit)? = null
 
+    // Bumped every time a capture session is created and every time the
+    // device or session is torn down, so a configuration callback can tell
+    // whether it is still the current one.
+    //
+    // createCaptureSession is asynchronous: its onConfigured/onConfigureFailed
+    // land on cameraHandler whenever the HAL finishes, which can be AFTER a
+    // switch (or a release) has already closed that device. Everything here
+    // is camera-thread confined, so the callback cannot interleave with the
+    // teardown — it simply runs after it, holding a session belonging to a
+    // camera that no longer exists. Without this guard such a callback
+    // overwrote `captureSession` with a dead session and then reported the
+    // resulting IllegalStateException to the app as `session_error`, which
+    // is how a normal front->back switch produced "Session closed:
+    // CameraDevice was already closed" on a Galaxy Tab Active5 Pro.
+    //
+    // Camera-thread confined, like the rest of this state.
+    private var sessionGeneration = 0
+
+    /**
+     * Invalidates any capture-session configuration still in flight.
+     *
+     * Call before/while tearing down the device or session, so a late
+     * onConfigured recognizes itself as stale instead of adopting a session
+     * on a closed camera.
+     */
+    private fun invalidateInFlightSessions() {
+        sessionGeneration++
+    }
+
     // elapsedRealtime at switchCamera entry; only read while a switch is
     // pending, for the first-frame latency diagnostic (roadmap P3.5).
     private var switchStartedMs = 0L
@@ -360,6 +389,7 @@ class SingleCameraSession(
     private fun handleDeviceLost(camera: CameraDevice, errorCode: String, errorMessage: String) {
         camera.close()
         cameraDevice = null
+        invalidateInFlightSessions()
         failPendingSwitch(errorCode, errorMessage)
 
         if (isRecording) {
@@ -1049,6 +1079,9 @@ class SingleCameraSession(
             // win — the switch cost is HAL-side stream teardown/bring-up,
             // not camera-thread serialization (see
             // baselines/pixel-7-pro.md, P3.5).
+            // Any session still configuring on the outgoing camera is now
+            // irrelevant — its onConfigured lands after this teardown.
+            invalidateInFlightSessions()
             captureSession?.close()
             captureSession = null
             repeatingBuilder = null
@@ -1406,6 +1439,7 @@ class SingleCameraSession(
         pendingPhotoPath = null
         pendingPhotoTimestamp = null
         failPendingSwitch("session_error", "Session released")
+        invalidateInFlightSessions()
         cameraDevice?.close()
         cameraDevice = null
     }
@@ -1749,6 +1783,12 @@ class SingleCameraSession(
 
         // Close the old session before creating a new one to prevent
         // the race where the old onConfigured fires on a closed session.
+        // The invalidation matters even on the paths that return early
+        // below without creating a replacement: a session still
+        // configuring on this same device would otherwise still look
+        // current and be adopted, targeting a surface we just decided to
+        // stop using.
+        invalidateInFlightSessions()
         captureSession?.close()
         captureSession = null
 
@@ -1794,10 +1834,15 @@ class SingleCameraSession(
             return
         }
 
+        val generation = ++sessionGeneration
         device.createCaptureSession(
             surfaces,
             object : CameraCaptureSession.StateCallback() {
                 override fun onConfigured(session: CameraCaptureSession) {
+                    if (isStaleConfiguration(generation, device)) {
+                        session.close()
+                        return
+                    }
                     captureSession = session
                     try {
                         val builder = device.createCaptureRequest(CameraDevice.TEMPLATE_PREVIEW)
@@ -1811,12 +1856,21 @@ class SingleCameraSession(
                         )
                         sessionManager.sendStateChanged("previewing")
                     } catch (e: IllegalStateException) {
-                        // Session was closed between onConfigured and setRepeatingRequest
+                        // Past the staleness guard this is a real failure,
+                        // not a teardown that raced us.
                         sessionManager.sendError("session_error", "Session closed: ${e.message}", cameraId)
                     }
                 }
 
                 override fun onConfigureFailed(session: CameraCaptureSession) {
+                    // A session belonging to a camera we have already torn
+                    // down failing to configure is expected and irrelevant;
+                    // reporting it would blame the CURRENT camera, and
+                    // failing the pending switch would fail the NEW one.
+                    if (isStaleConfiguration(generation, device)) {
+                        session.close()
+                        return
+                    }
                     failPendingSwitch(
                         "session_error", "Failed to configure preview session",
                     )
@@ -1826,6 +1880,20 @@ class SingleCameraSession(
             cameraHandler,
         )
     }
+
+    /**
+     * Whether a session-configuration callback belongs to a configuration
+     * that has since been superseded or torn down.
+     *
+     * True when another session was created after this one, or when the
+     * device it was configured on is no longer the open device — the switch
+     * case, where [switchCamera] closed the camera while the HAL was still
+     * configuring.
+     */
+    private fun isStaleConfiguration(
+        generation: Int,
+        device: CameraDevice,
+    ): Boolean = generation != sessionGeneration || cameraDevice !== device
 
     /**
      * Builds and prepares the [MediaRecorder]. [videoBitrate] (bits/second)
@@ -1925,10 +1993,26 @@ class SingleCameraSession(
         analysisSurface?.let { surfaces.add(it) }
         photoReader?.surface?.let { surfaces.add(it) }
 
+        val generation = ++sessionGeneration
         device.createCaptureSession(
             surfaces,
             object : CameraCaptureSession.StateCallback() {
                 override fun onConfigured(session: CameraCaptureSession) {
+                    if (isStaleConfiguration(generation, device)) {
+                        // The device went away mid-configuration (release,
+                        // or a device error). The recorder was prepared but
+                        // never started, so drop it and the empty file
+                        // rather than leaving an unstoppable pending start.
+                        session.close()
+                        recordingStartPending = false
+                        recordingStartAborted = false
+                        cancelRecordingAutoStop()
+                        recordingEngine?.abandonAndRelease()
+                        recordingEngine = null
+                        currentOutputPath?.let { File(it).delete() }
+                        currentOutputPath = null
+                        return
+                    }
                     if (recordingStartAborted) {
                         // stopRecording arrived while this session was
                         // configuring: never start the recorder. Tear the
@@ -1973,6 +2057,17 @@ class SingleCameraSession(
                 }
 
                 override fun onConfigureFailed(session: CameraCaptureSession) {
+                    if (isStaleConfiguration(generation, device)) {
+                        // Same reasoning as the preview path: this belongs
+                        // to a camera already torn down. Rebuilding a
+                        // preview here would target the wrong device.
+                        session.close()
+                        recordingStartPending = false
+                        recordingStartAborted = false
+                        recordingEngine?.abandonAndRelease()
+                        recordingEngine = null
+                        return
+                    }
                     // Fresh start: the prepared recorder never started.
                     // Mid-recording rebuild: the live recording is dead with
                     // the session — either way release the recorder, clear
