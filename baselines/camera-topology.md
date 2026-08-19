@@ -114,13 +114,45 @@ The one passing run was the outlier. Reverting the branch's Kotlin, then
 its hand-written Dart, changed nothing — which is how the pigeon regen
 briefly became a suspect before the `main` re-runs settled it.
 
-Not fixed here: it is a camera-lifecycle race in the switch path, which
-is its own device-verified piece of work, and the Pixel 7 Pro passes the
-same smoke. Recorded so the next person to see a red smoke on this
-tablet does not re-bisect it. `switchCamera`'s contract says the future
-resolves on the new camera's first frame; either it resolves early here,
-or teardown of the outgoing session is not sequenced behind the incoming
-one's configuration.
+**Fixed 2026-08-19.** The cause was neither of the two guesses above —
+`switchCamera`'s future resolves correctly, and everything is already
+serialized on the camera thread. Logcat shows both switches completing
+cleanly:
+
+```
+36.341  DuetMedia: switch to 1 first-frame latency=456ms    <- switch #1 resolved
+36.460  CameraService: disconnect: Disconnected client for camera 1
+37.426  DuetMedia: switch to 0 first-frame latency=1083ms   <- switch #2 resolved
+```
+
+`createCaptureSession` is asynchronous, so a session's `onConfigured`
+lands on the camera handler *whenever the HAL finishes* — which can be
+after a switch has already closed that camera. Being camera-thread
+confined does not help: the callback cannot interleave with the
+teardown, it simply runs after it, holding a session on a device that no
+longer exists. `onConfigured` then assigned it to `captureSession`
+unconditionally and reported the resulting `IllegalStateException` to
+the app.
+
+Fixed with a `sessionGeneration` counter (the idiom `zoomRampGeneration`
+already uses in the same file): each configuration captures the
+generation, every teardown and every new session bumps it, and a
+callback whose generation is stale — or whose device is no longer the
+open one — closes its session and returns silently. That is a normal
+teardown, not an error.
+
+Worth noting the two secondary bugs the guard also removes: a stale
+callback used to overwrite `captureSession` with a session belonging to
+a closed camera, and a stale `onConfigureFailed` used to fail the
+*pending switch to the new camera* and report the failure against the
+*current* camera id.
+
+Before/after on this tablet, same device state (unlocked, `stayon usb`):
+
+```
+main            7 runs, 7 failures, always session_error on camera 1
+fix branch      8 runs, 8 passes
+```
 
 ## Pixel 7 Pro — 2026-08-11 (partial, `dumpsys` only)
 
