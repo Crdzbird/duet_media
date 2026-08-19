@@ -182,14 +182,23 @@ class _RecordingHostApi extends DuetMediaHostApi {
   /// of a host that predates the field.
   bool? supportsObjectDetection;
 
+  /// Concurrency as the host reports it. `null` is a host predating the
+  /// field (roadmap N4).
+  int? maxConcurrentCameras;
+  List<ApiConcurrentCameraSet>? concurrentCameraSets;
+  bool capsSupportsDual = false;
+  List<ApiCameraDescription> capsCameras = [];
+
   @override
   Future<ApiDeviceCapabilities> queryDeviceCapabilities() async {
     _record('queryDeviceCapabilities');
     return ApiDeviceCapabilities(
-      supportsDualCamera: false,
+      supportsDualCamera: capsSupportsDual,
       maxSingleResolution: ApiResolutionPreset.hd720,
-      cameras: [],
+      cameras: capsCameras,
       supportsObjectDetection: supportsObjectDetection,
+      maxConcurrentCameras: maxConcurrentCameras,
+      concurrentCameraSets: concurrentCameraSets,
     );
   }
 }
@@ -1156,6 +1165,82 @@ void main() {
       hostApi.supportsObjectDetection = null;
       final caps = await platform.queryDeviceCapabilities();
       expect(caps.supportsObjectDetection, isFalse);
+    });
+  });
+
+  group('queryDeviceCapabilities concurrency (N4)', () {
+    test('carries the reported limit and sets through', () async {
+      hostApi
+        ..maxConcurrentCameras = 2
+        ..concurrentCameraSets = [
+          ApiConcurrentCameraSet(cameraIds: ['0', '1']),
+          ApiConcurrentCameraSet(cameraIds: ['0', '2']),
+        ];
+      final caps = await platform.queryDeviceCapabilities();
+
+      expect(caps.maxConcurrentCameras, 2);
+      expect(caps.supportsConcurrentCameras, isTrue);
+      expect(caps.concurrentCameraSets, [
+        ['0', '1'],
+        ['0', '2'],
+      ]);
+    });
+
+    test('a limit of 1 with cameras present is a valid answer', () async {
+      // The Galaxy Tab Active5 Pro shape: three cameras, no concurrent
+      // combination at all. This must NOT be mistaken for "no cameras".
+      hostApi
+        ..maxConcurrentCameras = 1
+        ..concurrentCameraSets = []
+        ..capsCameras = [
+          ApiCameraDescription(
+            id: '0',
+            lensDirection: ApiLensDirection.back,
+            sensorOrientation: 90,
+          ),
+          ApiCameraDescription(
+            id: '1',
+            lensDirection: ApiLensDirection.front,
+            sensorOrientation: 270,
+          ),
+          ApiCameraDescription(
+            id: '2',
+            lensDirection: ApiLensDirection.front,
+            sensorOrientation: 270,
+          ),
+        ];
+      final caps = await platform.queryDeviceCapabilities();
+
+      expect(caps.cameras, hasLength(3));
+      expect(caps.maxConcurrentCameras, 1);
+      expect(caps.supportsConcurrentCameras, isFalse);
+      expect(caps.concurrentCameraSets, isEmpty);
+      expect(caps.camerasFacing(DuetLensDirection.front), hasLength(2));
+    });
+
+    test(
+      'an older host falls back to what dual implied, never below 1',
+      () async {
+        hostApi
+          ..maxConcurrentCameras = null
+          ..capsSupportsDual = true;
+        expect(
+          (await platform.queryDeviceCapabilities()).maxConcurrentCameras,
+          2,
+        );
+
+        hostApi.capsSupportsDual = false;
+        expect(
+          (await platform.queryDeviceCapabilities()).maxConcurrentCameras,
+          1,
+        );
+      },
+    );
+
+    test('absent sets decode as empty rather than failing', () async {
+      hostApi.concurrentCameraSets = null;
+      final caps = await platform.queryDeviceCapabilities();
+      expect(caps.concurrentCameraSets, isEmpty);
     });
   });
 

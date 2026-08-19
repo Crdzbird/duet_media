@@ -11,6 +11,11 @@
   probe, and the chosen configuration is printed. **A dependency change
   needs a `pod install`.** Measured: 4.49 MB off the `Runner` binary and
   0 TFLite symbols.
+- Reports `maxConcurrentCameras` (2 where `AVCaptureMultiCamSession`
+  is supported, else 1) and an empty `concurrentCameraSets` —
+  AVFoundation enumerates no camera combinations, so the count is the
+  whole answer here. A third input may fit some devices' `hardwareCost`
+  budget; that is unmeasured, so it is not claimed.
 - Reports `supportsObjectDetection` in `queryDeviceCapabilities()`,
   read from the native bridge so it tracks how the pod was actually
   built rather than assuming.

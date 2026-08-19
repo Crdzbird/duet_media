@@ -1,5 +1,7 @@
 # 0.6.0 (unreleased)
 
+- Reports `maxConcurrentCameras: 1` and an empty
+  `concurrentCameraSets`: `AVCaptureMultiCamSession` is iOS-only.
 - Reports `supportsObjectDetection: false` in
   `queryDeviceCapabilities()`. macOS has never compiled the object
   detector, so this states the long-standing behaviour rather than
