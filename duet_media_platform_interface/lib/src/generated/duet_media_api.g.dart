@@ -293,6 +293,7 @@ class ApiCameraDescription {
     this.hasFlash,
     this.maxFps,
     this.maxHighSpeedFps,
+    this.physicalCameraIds,
   });
 
   String id;
@@ -339,6 +340,20 @@ class ApiCameraDescription {
   /// [maxFps]".
   int? maxHighSpeedFps;
 
+  /// The physical sensors behind this camera, when it is a logical
+  /// multi-camera (roadmap N4).
+  ///
+  /// Android only, and usually the reason a phone with four visible
+  /// lenses reports two cameras: a Pixel 7 Pro hides five back sensors
+  /// behind logical id `0`. These ids are NOT usable with this plugin's
+  /// camera-id parameters — they are reported so an app can tell "this
+  /// device has one back camera" from "this device has five back sensors
+  /// presented as one".
+  ///
+  /// Empty when the camera is not a logical multi-camera, and on Apple
+  /// platforms, where every lens is already its own camera.
+  List<String>? physicalCameraIds;
+
   Object encode() {
     return <Object?>[
       id,
@@ -352,6 +367,7 @@ class ApiCameraDescription {
       hasFlash,
       maxFps,
       maxHighSpeedFps,
+      physicalCameraIds,
     ];
   }
 
@@ -369,6 +385,7 @@ class ApiCameraDescription {
       hasFlash: result[8] as bool?,
       maxFps: result[9] as int?,
       maxHighSpeedFps: result[10] as int?,
+      physicalCameraIds: (result[11] as List<Object?>?)?.cast<String>(),
     );
   }
 }
@@ -446,6 +463,33 @@ class ApiResolutionConfig {
   }
 }
 
+/// One combination of cameras the device can stream simultaneously.
+///
+/// A class rather than a bare `List<List<String>>` because Pigeon does
+/// not carry nested generic lists across every platform cleanly, and
+/// because the shape is worth naming: each set is a combination that the
+/// platform guarantees, not a pool to pick any N from.
+class ApiConcurrentCameraSet {
+  ApiConcurrentCameraSet({
+    required this.cameraIds,
+  });
+
+  List<String> cameraIds;
+
+  Object encode() {
+    return <Object?>[
+      cameraIds,
+    ];
+  }
+
+  static ApiConcurrentCameraSet decode(Object result) {
+    result as List<Object?>;
+    return ApiConcurrentCameraSet(
+      cameraIds: (result[0] as List<Object?>?)!.cast<String>(),
+    );
+  }
+}
+
 class ApiDeviceCapabilities {
   ApiDeviceCapabilities({
     required this.supportsDualCamera,
@@ -453,6 +497,8 @@ class ApiDeviceCapabilities {
     this.maxDualResolution,
     required this.cameras,
     this.supportsObjectDetection,
+    this.maxConcurrentCameras,
+    this.concurrentCameraSets,
   });
 
   bool supportsDualCamera;
@@ -475,6 +521,26 @@ class ApiDeviceCapabilities {
   /// motion, human and low-light analysis keep working.
   bool? supportsObjectDetection;
 
+  /// How many cameras this device can stream at once (roadmap N4).
+  ///
+  /// At least 1 — every device with a camera can run one. Measured on a
+  /// Galaxy Tab Active5 Pro: three cameras, `maxConcurrentCameras` 1,
+  /// because the platform advertises no concurrent combination at all.
+  /// **The camera count says nothing about this number**, which is
+  /// exactly why it is reported separately.
+  ///
+  /// Nullable for wire compatibility; absent means "not reported" and
+  /// the Dart side falls back to deriving it from [supportsDualCamera].
+  int? maxConcurrentCameras;
+
+  /// Which specific combinations can run together, when the platform
+  /// enumerates them (Android's `getConcurrentCameraIds()`).
+  ///
+  /// Empty on iOS and macOS, which expose no equivalent enumeration —
+  /// there [maxConcurrentCameras] is the only answer available. Empty on
+  /// Android too when the device advertises no concurrent support.
+  List<ApiConcurrentCameraSet>? concurrentCameraSets;
+
   Object encode() {
     return <Object?>[
       supportsDualCamera,
@@ -482,6 +548,8 @@ class ApiDeviceCapabilities {
       maxDualResolution,
       cameras,
       supportsObjectDetection,
+      maxConcurrentCameras,
+      concurrentCameraSets,
     ];
   }
 
@@ -493,6 +561,9 @@ class ApiDeviceCapabilities {
       maxDualResolution: result[2] as ApiResolutionPreset?,
       cameras: (result[3] as List<Object?>?)!.cast<ApiCameraDescription>(),
       supportsObjectDetection: result[4] as bool?,
+      maxConcurrentCameras: result[5] as int?,
+      concurrentCameraSets: (result[6] as List<Object?>?)
+          ?.cast<ApiConcurrentCameraSet>(),
     );
   }
 }
@@ -1203,35 +1274,38 @@ class _PigeonCodec extends StandardMessageCodec {
     } else if (value is ApiResolutionConfig) {
       buffer.putUint8(140);
       writeValue(buffer, value.encode());
-    } else if (value is ApiDeviceCapabilities) {
+    } else if (value is ApiConcurrentCameraSet) {
       buffer.putUint8(141);
       writeValue(buffer, value.encode());
-    } else if (value is ApiTextureIds) {
+    } else if (value is ApiDeviceCapabilities) {
       buffer.putUint8(142);
       writeValue(buffer, value.encode());
-    } else if (value is ApiAutoCaptureConfig) {
+    } else if (value is ApiTextureIds) {
       buffer.putUint8(143);
       writeValue(buffer, value.encode());
-    } else if (value is ApiStreamConfig) {
+    } else if (value is ApiAutoCaptureConfig) {
       buffer.putUint8(144);
       writeValue(buffer, value.encode());
-    } else if (value is ApiStreamFrame) {
+    } else if (value is ApiStreamConfig) {
       buffer.putUint8(145);
       writeValue(buffer, value.encode());
-    } else if (value is ApiFrameAnalysisConfig) {
+    } else if (value is ApiStreamFrame) {
       buffer.putUint8(146);
       writeValue(buffer, value.encode());
-    } else if (value is ApiDetectionBox) {
+    } else if (value is ApiFrameAnalysisConfig) {
       buffer.putUint8(147);
       writeValue(buffer, value.encode());
-    } else if (value is ApiAnalysisResult) {
+    } else if (value is ApiDetectionBox) {
       buffer.putUint8(148);
       writeValue(buffer, value.encode());
-    } else if (value is ApiCameraPerfStats) {
+    } else if (value is ApiAnalysisResult) {
       buffer.putUint8(149);
       writeValue(buffer, value.encode());
-    } else if (value is ApiCaptureEvent) {
+    } else if (value is ApiCameraPerfStats) {
       buffer.putUint8(150);
+      writeValue(buffer, value.encode());
+    } else if (value is ApiCaptureEvent) {
+      buffer.putUint8(151);
       writeValue(buffer, value.encode());
     } else {
       super.writeValue(buffer, value);
@@ -1271,24 +1345,26 @@ class _PigeonCodec extends StandardMessageCodec {
       case 140:
         return ApiResolutionConfig.decode(readValue(buffer)!);
       case 141:
-        return ApiDeviceCapabilities.decode(readValue(buffer)!);
+        return ApiConcurrentCameraSet.decode(readValue(buffer)!);
       case 142:
-        return ApiTextureIds.decode(readValue(buffer)!);
+        return ApiDeviceCapabilities.decode(readValue(buffer)!);
       case 143:
-        return ApiAutoCaptureConfig.decode(readValue(buffer)!);
+        return ApiTextureIds.decode(readValue(buffer)!);
       case 144:
-        return ApiStreamConfig.decode(readValue(buffer)!);
+        return ApiAutoCaptureConfig.decode(readValue(buffer)!);
       case 145:
-        return ApiStreamFrame.decode(readValue(buffer)!);
+        return ApiStreamConfig.decode(readValue(buffer)!);
       case 146:
-        return ApiFrameAnalysisConfig.decode(readValue(buffer)!);
+        return ApiStreamFrame.decode(readValue(buffer)!);
       case 147:
-        return ApiDetectionBox.decode(readValue(buffer)!);
+        return ApiFrameAnalysisConfig.decode(readValue(buffer)!);
       case 148:
-        return ApiAnalysisResult.decode(readValue(buffer)!);
+        return ApiDetectionBox.decode(readValue(buffer)!);
       case 149:
-        return ApiCameraPerfStats.decode(readValue(buffer)!);
+        return ApiAnalysisResult.decode(readValue(buffer)!);
       case 150:
+        return ApiCameraPerfStats.decode(readValue(buffer)!);
+      case 151:
         return ApiCaptureEvent.decode(readValue(buffer)!);
       default:
         return super.readValueOfType(type, buffer);

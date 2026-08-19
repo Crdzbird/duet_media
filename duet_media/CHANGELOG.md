@@ -31,6 +31,27 @@ into, so a camera-only app stops paying for it.
   macOS has never shipped the runtime. See the README's "Detection
   runtime" section.
 
+- **`DuetDeviceCapabilities.maxConcurrentCameras`** and
+  **`.concurrentCameraSets`** (roadmap N4) — how many cameras can run at
+  once, and which combinations. **Not derivable from `cameras.length`**,
+  and measurably not: a Galaxy Tab Active5 Pro reports three cameras and
+  a limit of 1, a Pixel 7 Pro two cameras and a limit of 2. Read this
+  before offering a multi-camera mode. `supportsConcurrentCameras` is
+  the boolean shorthand; `supportsDualCamera` keeps its narrower meaning
+  of a front+back pair.
+- **`DuetDeviceCapabilities.camerasFacing(direction)`** and
+  **`DuetCameraController.start(cameraId: ...)`** (roadmap N10) — reach
+  *every* camera on a side, not just the first. Devices with two front
+  cameras exist, and their second one was previously invisible to any
+  app that did not iterate `cameras` itself, since `frontCamera` and
+  `start(lens:)` can only ever return the first. `cameraFacing` /
+  `frontCamera` / `backCamera` are unchanged and now documented as the
+  lossy shortcut they are.
+- **`DuetCameraDescription.physicalCameraIds`** — the sensors hidden
+  behind a logical multi-camera on Android. This is why a Pixel 7 Pro
+  reports two cameras for four visible lenses. Not usable as a
+  `cameraId`; reported so "one back camera" and "five back sensors
+  presented as one" are distinguishable.
 - **`DuetDeviceCapabilities.supportsObjectDetection`** — read the
   detection-free state instead of inferring it from a failed model load.
   It is a property of the *build*, not the device: on Android it reports

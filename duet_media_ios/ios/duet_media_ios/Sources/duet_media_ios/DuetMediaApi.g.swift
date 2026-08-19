@@ -339,6 +339,19 @@ struct ApiCameraDescription {
   /// apps can tell "this device cannot" from "this plugin caps at
   /// [maxFps]".
   var maxHighSpeedFps: Int64? = nil
+  /// The physical sensors behind this camera, when it is a logical
+  /// multi-camera (roadmap N4).
+  ///
+  /// Android only, and usually the reason a phone with four visible
+  /// lenses reports two cameras: a Pixel 7 Pro hides five back sensors
+  /// behind logical id `0`. These ids are NOT usable with this plugin's
+  /// camera-id parameters — they are reported so an app can tell "this
+  /// device has one back camera" from "this device has five back sensors
+  /// presented as one".
+  ///
+  /// Empty when the camera is not a logical multi-camera, and on Apple
+  /// platforms, where every lens is already its own camera.
+  var physicalCameraIds: [String]? = nil
 
 
   // swift-format-ignore: AlwaysUseLowerCamelCase
@@ -354,6 +367,7 @@ struct ApiCameraDescription {
     let hasFlash: Bool? = nilOrValue(pigeonVar_list[8])
     let maxFps: Int64? = nilOrValue(pigeonVar_list[9])
     let maxHighSpeedFps: Int64? = nilOrValue(pigeonVar_list[10])
+    let physicalCameraIds: [String]? = nilOrValue(pigeonVar_list[11])
 
     return ApiCameraDescription(
       id: id,
@@ -366,7 +380,8 @@ struct ApiCameraDescription {
       exposureOffsetStep: exposureOffsetStep,
       hasFlash: hasFlash,
       maxFps: maxFps,
-      maxHighSpeedFps: maxHighSpeedFps
+      maxHighSpeedFps: maxHighSpeedFps,
+      physicalCameraIds: physicalCameraIds
     )
   }
   func toList() -> [Any?] {
@@ -382,6 +397,7 @@ struct ApiCameraDescription {
       hasFlash,
       maxFps,
       maxHighSpeedFps,
+      physicalCameraIds,
     ]
   }
 }
@@ -452,6 +468,33 @@ struct ApiResolutionConfig {
   }
 }
 
+/// One combination of cameras the device can stream simultaneously.
+///
+/// A class rather than a bare `List<List<String>>` because Pigeon does
+/// not carry nested generic lists across every platform cleanly, and
+/// because the shape is worth naming: each set is a combination that the
+/// platform guarantees, not a pool to pick any N from.
+///
+/// Generated class from Pigeon that represents data sent in messages.
+struct ApiConcurrentCameraSet {
+  var cameraIds: [String]
+
+
+  // swift-format-ignore: AlwaysUseLowerCamelCase
+  static func fromList(_ pigeonVar_list: [Any?]) -> ApiConcurrentCameraSet? {
+    let cameraIds = pigeonVar_list[0] as! [String]
+
+    return ApiConcurrentCameraSet(
+      cameraIds: cameraIds
+    )
+  }
+  func toList() -> [Any?] {
+    return [
+      cameraIds
+    ]
+  }
+}
+
 /// Generated class from Pigeon that represents data sent in messages.
 struct ApiDeviceCapabilities {
   var supportsDualCamera: Bool
@@ -469,6 +512,24 @@ struct ApiDeviceCapabilities {
   /// `startFrameAnalysis(modelPath: ...)` will report it unavailable while
   /// motion, human and low-light analysis keep working.
   var supportsObjectDetection: Bool? = nil
+  /// How many cameras this device can stream at once (roadmap N4).
+  ///
+  /// At least 1 — every device with a camera can run one. Measured on a
+  /// Galaxy Tab Active5 Pro: three cameras, `maxConcurrentCameras` 1,
+  /// because the platform advertises no concurrent combination at all.
+  /// **The camera count says nothing about this number**, which is
+  /// exactly why it is reported separately.
+  ///
+  /// Nullable for wire compatibility; absent means "not reported" and
+  /// the Dart side falls back to deriving it from [supportsDualCamera].
+  var maxConcurrentCameras: Int64? = nil
+  /// Which specific combinations can run together, when the platform
+  /// enumerates them (Android's `getConcurrentCameraIds()`).
+  ///
+  /// Empty on iOS and macOS, which expose no equivalent enumeration —
+  /// there [maxConcurrentCameras] is the only answer available. Empty on
+  /// Android too when the device advertises no concurrent support.
+  var concurrentCameraSets: [ApiConcurrentCameraSet]? = nil
 
 
   // swift-format-ignore: AlwaysUseLowerCamelCase
@@ -478,13 +539,17 @@ struct ApiDeviceCapabilities {
     let maxDualResolution: ApiResolutionPreset? = nilOrValue(pigeonVar_list[2])
     let cameras = pigeonVar_list[3] as! [ApiCameraDescription]
     let supportsObjectDetection: Bool? = nilOrValue(pigeonVar_list[4])
+    let maxConcurrentCameras: Int64? = nilOrValue(pigeonVar_list[5])
+    let concurrentCameraSets: [ApiConcurrentCameraSet]? = nilOrValue(pigeonVar_list[6])
 
     return ApiDeviceCapabilities(
       supportsDualCamera: supportsDualCamera,
       maxSingleResolution: maxSingleResolution,
       maxDualResolution: maxDualResolution,
       cameras: cameras,
-      supportsObjectDetection: supportsObjectDetection
+      supportsObjectDetection: supportsObjectDetection,
+      maxConcurrentCameras: maxConcurrentCameras,
+      concurrentCameraSets: concurrentCameraSets
     )
   }
   func toList() -> [Any?] {
@@ -494,6 +559,8 @@ struct ApiDeviceCapabilities {
       maxDualResolution,
       cameras,
       supportsObjectDetection,
+      maxConcurrentCameras,
+      concurrentCameraSets,
     ]
   }
 }
@@ -1134,24 +1201,26 @@ private class DuetMediaApiPigeonCodecReader: FlutterStandardReader {
     case 140:
       return ApiResolutionConfig.fromList(self.readValue() as! [Any?])
     case 141:
-      return ApiDeviceCapabilities.fromList(self.readValue() as! [Any?])
+      return ApiConcurrentCameraSet.fromList(self.readValue() as! [Any?])
     case 142:
-      return ApiTextureIds.fromList(self.readValue() as! [Any?])
+      return ApiDeviceCapabilities.fromList(self.readValue() as! [Any?])
     case 143:
-      return ApiAutoCaptureConfig.fromList(self.readValue() as! [Any?])
+      return ApiTextureIds.fromList(self.readValue() as! [Any?])
     case 144:
-      return ApiStreamConfig.fromList(self.readValue() as! [Any?])
+      return ApiAutoCaptureConfig.fromList(self.readValue() as! [Any?])
     case 145:
-      return ApiStreamFrame.fromList(self.readValue() as! [Any?])
+      return ApiStreamConfig.fromList(self.readValue() as! [Any?])
     case 146:
-      return ApiFrameAnalysisConfig.fromList(self.readValue() as! [Any?])
+      return ApiStreamFrame.fromList(self.readValue() as! [Any?])
     case 147:
-      return ApiDetectionBox.fromList(self.readValue() as! [Any?])
+      return ApiFrameAnalysisConfig.fromList(self.readValue() as! [Any?])
     case 148:
-      return ApiAnalysisResult.fromList(self.readValue() as! [Any?])
+      return ApiDetectionBox.fromList(self.readValue() as! [Any?])
     case 149:
-      return ApiCameraPerfStats.fromList(self.readValue() as! [Any?])
+      return ApiAnalysisResult.fromList(self.readValue() as! [Any?])
     case 150:
+      return ApiCameraPerfStats.fromList(self.readValue() as! [Any?])
+    case 151:
       return ApiCaptureEvent.fromList(self.readValue() as! [Any?])
     default:
       return super.readValue(ofType: type)
@@ -1197,35 +1266,38 @@ private class DuetMediaApiPigeonCodecWriter: FlutterStandardWriter {
     } else if let value = value as? ApiResolutionConfig {
       super.writeByte(140)
       super.writeValue(value.toList())
-    } else if let value = value as? ApiDeviceCapabilities {
+    } else if let value = value as? ApiConcurrentCameraSet {
       super.writeByte(141)
       super.writeValue(value.toList())
-    } else if let value = value as? ApiTextureIds {
+    } else if let value = value as? ApiDeviceCapabilities {
       super.writeByte(142)
       super.writeValue(value.toList())
-    } else if let value = value as? ApiAutoCaptureConfig {
+    } else if let value = value as? ApiTextureIds {
       super.writeByte(143)
       super.writeValue(value.toList())
-    } else if let value = value as? ApiStreamConfig {
+    } else if let value = value as? ApiAutoCaptureConfig {
       super.writeByte(144)
       super.writeValue(value.toList())
-    } else if let value = value as? ApiStreamFrame {
+    } else if let value = value as? ApiStreamConfig {
       super.writeByte(145)
       super.writeValue(value.toList())
-    } else if let value = value as? ApiFrameAnalysisConfig {
+    } else if let value = value as? ApiStreamFrame {
       super.writeByte(146)
       super.writeValue(value.toList())
-    } else if let value = value as? ApiDetectionBox {
+    } else if let value = value as? ApiFrameAnalysisConfig {
       super.writeByte(147)
       super.writeValue(value.toList())
-    } else if let value = value as? ApiAnalysisResult {
+    } else if let value = value as? ApiDetectionBox {
       super.writeByte(148)
       super.writeValue(value.toList())
-    } else if let value = value as? ApiCameraPerfStats {
+    } else if let value = value as? ApiAnalysisResult {
       super.writeByte(149)
       super.writeValue(value.toList())
-    } else if let value = value as? ApiCaptureEvent {
+    } else if let value = value as? ApiCameraPerfStats {
       super.writeByte(150)
+      super.writeValue(value.toList())
+    } else if let value = value as? ApiCaptureEvent {
+      super.writeByte(151)
       super.writeValue(value.toList())
     } else {
       super.writeValue(value)

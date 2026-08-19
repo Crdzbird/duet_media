@@ -683,12 +683,12 @@ front camera. `SingleCameraMode(cameraId:)` already accepts any id from
 | **N1** 🟡 Android measured on SM-X356B (3 cameras, 0 concurrent — `baselines/camera-topology.md`); Pixel set list + physical streams + iOS `hardwareCost` still open | **Measure what the hardware actually allows** (gate for everything else) | An on-device probe, shipped in the example, that dumps: `cameraIdList`; every logical camera's `getPhysicalCameraIds()`; the full `getConcurrentCameraIds()` set list (not just "is there a front+back pair"); and on iOS, every `AVCaptureDevice.DiscoverySession` device plus the `hardwareCost` of each 2- and 3-input combination it can configure. Run on the Pixel 7 Pro, the Galaxy Tab Active5 Pro, and an iPhone. **No API change is designed before this file exists in `baselines/`.** If no device yields a concurrent set larger than 2 and no iPhone configures 3 inputs under cost 1.0, N2-N7 are cancelled and this part closes as "measured, not viable" — the same way P1.1/P1.2 closed. | S |
 | **N2** | **Decide the topology, per platform** (design gate) | Three candidates, chosen with N1 in hand. **(a) N logical cameras** — extend the current session to open K devices from one `getConcurrentCameraIds()` set. Natural on Android, but bounded by what that call returns (likely 2, i.e. no gain). **(b) N physical streams from one logical camera** — Android `setPhysicalCameraId` on a single session; gets wide+ultrawide+tele from the back cluster, which is what "all the cameras" usually means to a user, and needs only ONE opened device. **(c) iOS multi-input** — additional `AVCaptureDeviceInput`s under the existing cost budget. Likely verdict: **(b) on Android + (c) on iOS**, giving the same user-visible feature through two unrelated mechanisms. Write the verdict and the rejected options down, as with D3. | M |
 | **N3** | **Widen the wire format to N** | `ApiCameraMode` gains `cameraIds: List<String>` (with `type: multi`); `ApiTextureIds` gains `textures: List<ApiTextureInfo>` where each entry carries id/orientation/width/height. Keep `primary`/`secondary` populated for the first two entries so existing apps and the current `DuetCameraPreview` keep working unchanged — the same nullable-for-compatibility discipline `supportsObjectDetection` used. Dart: `MultiCameraMode(cameraIds: [...])` alongside `SingleCameraMode`/`DualCameraMode`, and `DuetTextureIds.all` as the N-safe accessor. **Pigeon regen + the macOS `DuetMediaApi.g.swift` re-copy.** | M |
-| **N4** | **Report the real limit** | `DuetDeviceCapabilities.maxConcurrentCameras` (an int, not a bool) plus `concurrentCameraSets: List<List<String>>` and, per camera, its `physicalCameraIds`. An app asks "how many can I open, and which ones" instead of discovering it from a failed configure. `supportsDualCamera` stays as the cheap common case, derived from the same data. This is D6's lesson applied before the fact: a capability that has to be inferred from a failure will be. | S |
+| **N4** ✅ `maxConcurrentCameras` + `concurrentCameraSets` + per-camera `physicalCameraIds`, device-verified on SM-X356B (`cameras=3 maxConcurrent=1 sets=[]`) | **Report the real limit** | `DuetDeviceCapabilities.maxConcurrentCameras` (an int, not a bool) plus `concurrentCameraSets: List<List<String>>` and, per camera, its `physicalCameraIds`. An app asks "how many can I open, and which ones" instead of discovering it from a failed configure. `supportsDualCamera` stays as the cheap common case, derived from the same data. This is D6's lesson applied before the fact: a capability that has to be inferred from a failure will be. | S |
 | **N5** | **Android: N-stream session** | Per N2's verdict. If (b): one `CameraDevice`, one session, K `OutputConfiguration`s each with `setPhysicalCameraId`, K `SurfaceProducer` textures. Generalize `DualCameraSession.kt`'s `primary`/`secondary` pairs into indexed collections — its lifecycle, error routing and stale-start guards are the parts that took device time to get right, so this is a widening rather than a rewrite. Torch/zoom/focus need a target index; physical cameras do not all support the same controls, so per-camera capability data (N4) is a prerequisite, not a nicety. | L |
 | **N6** | **iOS: N-input session** | Add inputs beyond two to `AVCaptureMultiCamSession`. The `enforceCostBudgetOnSessionQueue()` downgrade loop already implements the right policy (step the largest format down, then shave frame rate to a 15 fps floor); widen it from `[backDevice, frontDevice]` to an ordered list and let it run. First rename `frontDevice`/`backDevice` to indexed storage — the 37 name sites are the actual work. Cost budget is the acceptance test: the session must either configure under 1.0 or report which cameras it dropped and why. | L |
 | **N7** | **Analysis, recording and compositing at N** | The frame path assumes ≤2 in three places. **Analysis**: P5.3 moved dual to ONE shared worker because two XNNPACK pools cost 4.9x single; at N=3 that argument only gets stronger, so the shared worker generalizes, but N7 must re-measure — dual already costs 3x single CPU, and a third stream is not free. Expect the honest answer to be "analyse one or two of the N, not all of them", and expose which. **Recording**: N files or one composite; `GlComposer` currently renders a 2-quad PiP/side-by-side. **Compositing**: `DuetCompositeLayout` needs an N-aware layout (grid), which is a real design question — a 3-up layout has no obvious default. | L |
 | **N8** | **Power and thermal reality check** | Dual analysis measured **1.44 cores** and dual recording contends badly; three streams plus encoders is a thermal question before it is a feature. Re-run the P0.3 benchmark at N=3: analysed fps, drops, `cpu_cores`, thermal status over 10 minutes. **This item has the authority to cap N below what the hardware allows** — shipping a configuration that thermally throttles into uselessness would repeat the NNAPI mistake, which the delegate ladder measured and rejected rather than shipped. | M |
-| **N10** | **Reach every camera, without pretending they run at once** (the win N1 actually found) | `capabilities.cameras` already lists all three and `SingleCameraMode(cameraId:)` already opens any of them — but the convenience layer hides that: `frontCamera` returns the first front-facing camera, and `DuetCameraController.start(lens:)` cannot express "the other front one". Add `camerasFacing(direction)` (plural) and let `start()` take a `cameraId`, so an app can offer all three in a picker. No native change, no session change, no concurrency claim. **This is the item that serves "use every camera the device has" on hardware that refuses to run them together** — which, so far, is the hardware we have. | S |
+| **N10** ✅ `camerasFacing()` + `start(cameraId:)`, device-verified (`front count=2 ids=[1, 2]`, all three open by id) | **Reach every camera, without pretending they run at once** (the win N1 actually found) | `capabilities.cameras` already lists all three and `SingleCameraMode(cameraId:)` already opens any of them — but the convenience layer hides that: `frontCamera` returns the first front-facing camera, and `DuetCameraController.start(lens:)` cannot express "the other front one". Add `camerasFacing(direction)` (plural) and let `start()` take a `cameraId`, so an app can offer all three in a picker. No native change, no session change, no concurrency claim. **This is the item that serves "use every camera the device has" on hardware that refuses to run them together** — which, so far, is the hardware we have. | S |
 | **N9** | **Docs + CI + device gate** | README section on choosing N and reading the limit; the example gains an N-camera screen; `tools/hardware_smoke.sh` grows an N-camera case. Standing rule applies: **nothing here merges to main until a device runs it** — Android on the Pixel 7 Pro and the Galaxy Tab, iOS still iPhone-gated. | S |
 
 ### Sequencing, and where it can stop early
@@ -717,6 +717,46 @@ early, all of them acceptable outcomes:
    N5-N7. N3/N4 deliver it; N5 shrinks to a lens-selection API.
 3. **It works but N8 says it cooks the device.** Ship it capped, with
    the measurement in `baselines/` explaining the cap.
+
+### N4/N10 shipped — the reachable half of Part 4
+
+Both device-verified on the SM-X356B, which is the device that makes
+them meaningful:
+
+```
+N4_LIMIT   cameras=3 maxConcurrent=1 supportsConcurrent=false sets=[]
+N10_FACING front count=2 ids=[1, 2] first=1
+N10_START  id=0 OK / id=1 OK / id=2 OK
+```
+
+Three decisions worth recording:
+
+- **`maxConcurrentCameras` has a floor of 1, not 0.** The raw Android
+  answer on this device is an empty set list, but "no concurrent
+  combinations" is not "no cameras" — every device with a camera runs
+  one. The N1 probe still reports the raw 0; the public API reports what
+  an app can act on.
+- **The wire field is nullable and falls back to `supportsDualCamera`.**
+  A host predating the field maps to 2 when dual was supported, 1
+  otherwise — what the old format could actually express, rather than a
+  guess.
+- **`concurrentCameraSets` is a list of combinations, not a pool.** A
+  device may allow `{0,1}` and `{0,2}` without allowing `{1,2}`, so the
+  sets are reported verbatim. Empty on Apple platforms, which have no
+  equivalent enumeration — there the count is the whole answer, and iOS
+  reports 2/1 from `isMultiCamSupported` rather than claiming a third
+  input nobody has measured.
+
+`cameraFacing`/`frontCamera` are kept and documented as the lossy
+shortcut they are, since most apps genuinely want "a front camera".
+
+**A pre-existing defect surfaced during verification and is NOT fixed
+here**: `tools/hardware_smoke.sh` fails on this tablet, on `main`, with
+`session_error: Session closed: CameraDevice was already closed` when
+the smoke switches front→back back-to-back. It is a lifecycle race in
+`SingleCameraSession`, reproduces identically on `main` and on this
+branch, and the Pixel 7 Pro passes the same smoke. Details and the
+bisect are in `baselines/camera-topology.md` so nobody repeats it.
 
 ### Open questions to resolve in N2, not before
 

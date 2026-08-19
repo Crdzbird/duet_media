@@ -72,6 +72,56 @@ than a capture one: `capabilities.frontCamera` returns the *first*
 front-facing camera, so camera `2` is reachable only by an app that
 iterates `capabilities.cameras` itself.
 
+### N4/N10 verified here — and a pre-existing switch race found
+
+`camera_enumeration_test.dart`, on device:
+
+```
+N4_LIMIT cameras=3 maxConcurrent=1 supportsConcurrent=false supportsDual=false sets=[]
+N4_CAMERA id=0 facing=back  physical=[]
+N4_CAMERA id=1 facing=front physical=[]
+N4_CAMERA id=2 facing=front physical=[]
+N10_FACING front count=2 ids=[1, 2] first=1
+N10_FACING back  count=1 ids=[0]    first=0
+N10_START id=0 OK texture=0
+N10_START id=1 OK texture=1
+N10_START id=2 OK texture=2
+```
+
+`maxConcurrent=1` against `cameras=3` is the number N4 exists to report,
+and `front count=2 ids=[1, 2] first=1` is the camera N10 exists to
+reach: `frontCamera` returns `1`, and `2` was previously invisible to
+any app not iterating the list.
+
+**Unrelated defect found while verifying: `tools/hardware_smoke.sh`
+fails on this device, on `main`.** The switch step
+
+```dart
+await media.switchCamera(front.id);
+await media.switchCamera(back.id);
+```
+
+produces `session_error: Session closed: CameraDevice was already
+closed` for camera `1`. Native, in `SingleCameraSession.onConfigured`:
+the front camera's capture session finishes configuring *after* the
+second switch has already closed its `CameraDevice`, so
+`setRepeatingRequest` throws `IllegalStateException` on a dead device.
+
+Bisected carefully, because the first `main` run passed and made this
+look like a regression: **it is not.** `main` failed the next 4 runs
+with the identical error, and the N4/N10 branch failed at the same rate.
+The one passing run was the outlier. Reverting the branch's Kotlin, then
+its hand-written Dart, changed nothing — which is how the pigeon regen
+briefly became a suspect before the `main` re-runs settled it.
+
+Not fixed here: it is a camera-lifecycle race in the switch path, which
+is its own device-verified piece of work, and the Pixel 7 Pro passes the
+same smoke. Recorded so the next person to see a red smoke on this
+tablet does not re-bisect it. `switchCamera`'s contract says the future
+resolves on the new camera's first frame; either it resolves early here,
+or teardown of the outgoing session is not sequenced behind the incoming
+one's configuration.
+
 ## Pixel 7 Pro — 2026-08-11 (partial, `dumpsys` only)
 
 ```

@@ -62,7 +62,13 @@ enum DeviceCapabilityInspector {
                 exposureOffsetStep: nil,
                 hasFlash: device.hasFlash,
                 maxFps: maxFrameRate(for: device, highSpeedOnly: false),
-                maxHighSpeedFps: maxFrameRate(for: device, highSpeedOnly: true)
+                maxHighSpeedFps: maxFrameRate(for: device, highSpeedOnly: true),
+                // Always empty on Apple platforms: every lens is already
+                // its own AVCaptureDevice, so there is nothing hidden
+                // behind a logical id the way Android hides five back
+                // sensors behind camera "0". An empty list here means
+                // "no sensors are being concealed", not "unknown".
+                physicalCameraIds: []
             ))
         }
 
@@ -81,7 +87,19 @@ enum DeviceCapabilityInspector {
             // stays honest if the pod is ever built without TensorFlowLiteC:
             // the bridge reports the configuration it was actually compiled
             // in, exactly as it does for detector_load_model().
-            supportsObjectDetection: detector_object_detection_available() != 0
+            supportsObjectDetection: detector_object_detection_available() != 0,
+            // AVFoundation exposes no enumeration of runnable camera
+            // COMBINATIONS the way Android's getConcurrentCameraIds()
+            // does — only whether multi-cam is supported at all, and a
+            // per-configuration hardwareCost you can read after building
+            // a session graph. So the set list stays empty here and the
+            // number is what the platform will commit to up front: 2
+            // where multi-cam is supported (the pair this plugin
+            // implements), 1 otherwise. Devices may manage a third input
+            // under the cost budget; until that is measured on hardware
+            // (roadmap N1), claiming it would be a guess.
+            maxConcurrentCameras: supportsDual ? 2 : 1,
+            concurrentCameraSets: []
         )
     }
 
