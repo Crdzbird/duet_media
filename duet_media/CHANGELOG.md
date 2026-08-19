@@ -57,6 +57,12 @@ into, so a camera-only app stops paying for it.
   It is a property of the *build*, not the device: on Android it reports
   whether the runtime actually resolves, so it follows the pubspec.
 
+- The example's streaming and detection camera selectors are gated by
+  what the session and device can do. `both` on a single-camera session
+  streams only the active camera (the native side accepts it), and
+  detection aimed at the non-active lens yields nothing at all — silent
+  failures that read as broken features. The impossible choices are now
+  disabled and explained with the device's own `maxConcurrentCameras`.
 - **The example app now exercises the options it was missing.** A new
   ⚙ sheet covers the whole `DuetStreamConfig` (camera, fps, JPEG
   quality, max width, auto-stop — streaming was hardcoded to "both

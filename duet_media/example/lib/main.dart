@@ -275,6 +275,26 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
     }
   }
 
+  /// Whether the running session actually owns two cameras.
+  bool _isDualSession(DuetCameraValue value) =>
+      value.textureIds?.secondary != null;
+
+  /// Whether [c] is a detection target this session can honor.
+  ///
+  /// In a single-camera session the analyzer only runs when the active
+  /// camera's lens matches, so the other lens yields nothing at all —
+  /// worth disabling rather than letting it look like detection failed.
+  bool _detectionCameraEnabled(DuetDetectionCamera c, DuetCameraValue value) {
+    if (_isDualSession(value) || c == DuetDetectionCamera.both) return true;
+    final lens = value.activeCamera?.lensDirection;
+    if (lens == null) return true;
+    return switch (c) {
+      DuetDetectionCamera.back => lens == DuetLensDirection.back,
+      DuetDetectionCamera.front => lens == DuetLensDirection.front,
+      DuetDetectionCamera.both => true,
+    };
+  }
+
   DuetCameraMode _buildCameraMode(DuetDeviceCapabilities caps) {
     if (_isDualMode && caps.supportsDualCamera) {
       final front = caps.cameras.firstWhere(
@@ -666,9 +686,24 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
               },
             ),
             onSelected: (v) => setState(() => _detectionCamera = v),
-            itemBuilder: (_) => DuetDetectionCamera.values
-                .map((c) => PopupMenuItem(value: c, child: Text(c.name)))
-                .toList(),
+            // Same gating as the streaming target, and for the same
+            // reason: a single-camera session analyses only its own
+            // lens, so picking the other one produces NO detections and
+            // no error — silence that reads as a broken detector. `both`
+            // is honest only in a dual session; elsewhere it analyses
+            // the one camera there is.
+            itemBuilder: (_) => [
+              for (final c in DuetDetectionCamera.values)
+                PopupMenuItem(
+                  value: c,
+                  enabled: _detectionCameraEnabled(c, value),
+                  child: Text(
+                    c == DuetDetectionCamera.both && !_isDualSession(value)
+                        ? '${c.name} (this session has one camera)'
+                        : c.name,
+                  ),
+                ),
+            ],
           ),
           if (_capabilities?.supportsDualCamera ?? false)
             DualModeToggle(
