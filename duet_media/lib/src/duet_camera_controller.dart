@@ -235,17 +235,42 @@ class DuetCameraController extends ValueNotifier<DuetCameraValue> {
   /// await controller.start();            // back camera, previewing
   /// ```
   ///
-  /// Throws [StateError] when the device has no camera facing [lens];
-  /// check `capabilities.hasFrontCamera` first if that is possible.
+  /// Pass [cameraId] to open a specific camera instead, which is the only
+  /// way to reach a device's *second* camera on a given side —
+  /// `capabilities.camerasFacing(...)` lists them, and [lens] can only
+  /// ever select the first:
+  ///
+  /// ```dart
+  /// final caps = await DuetMedia().queryDeviceCapabilities();
+  /// final fronts = caps.camerasFacing(DuetLensDirection.front);
+  /// await controller.start(cameraId: fronts.last.id);   // the other one
+  /// ```
+  ///
+  /// Throws [StateError] when the device has no camera facing [lens], or
+  /// when [cameraId] is not a camera this device reports. Check
+  /// `capabilities.hasFrontCamera` first if a missing front camera is
+  /// possible.
   Future<void> start({
     DuetLensDirection lens = DuetLensDirection.back,
+    String? cameraId,
     DuetResolutionConfig? resolution,
     bool previewEnabled = true,
   }) async {
     final capabilities = await media.queryDeviceCapabilities();
-    final camera = capabilities.cameraFacing(lens);
+    // An explicit id wins over [lens] — the caller has already chosen,
+    // and silently re-resolving by lens could open a different camera
+    // than the one they picked out of the list.
+    final camera = cameraId != null
+        ? capabilities.cameraById(cameraId)
+        : capabilities.cameraFacing(lens);
     if (camera == null) {
-      throw StateError('This device has no ${lens.name}-facing camera');
+      throw StateError(
+        cameraId != null
+            ? 'This device reports no camera with id "$cameraId" '
+                  '(available: '
+                  '${capabilities.cameras.map((c) => c.id).join(", ")})'
+            : 'This device has no ${lens.name}-facing camera',
+      );
     }
     await initialize(
       mode: SingleCameraMode(cameraId: camera.id),

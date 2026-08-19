@@ -16,6 +16,7 @@ final class DuetCameraDescription extends Equatable {
     this.hasFlash,
     this.maxFps,
     this.maxHighSpeedFps,
+    this.physicalCameraIds = const [],
   });
 
   /// Opaque platform-specific camera identifier.
@@ -72,6 +73,25 @@ final class DuetCameraDescription extends Equatable {
   /// [maxFps]".
   final int? maxHighSpeedFps;
 
+  /// The physical sensors behind this camera when it is a logical
+  /// multi-camera (Android).
+  ///
+  /// This is usually why a phone with four visible lenses reports two
+  /// cameras: a Pixel 7 Pro hides five back sensors behind logical id
+  /// `0` and two front sensors behind `1`. A Galaxy Tab Active5 Pro
+  /// hides none — its three cameras are three independent sensors.
+  ///
+  /// **These ids are not usable as a `cameraId`** anywhere in this
+  /// plugin; reaching an individual physical sensor needs a capture
+  /// topology this plugin does not implement. They are reported so an
+  /// app can tell "one back camera" from "five back sensors presented as
+  /// one", which is otherwise indistinguishable.
+  ///
+  /// Empty when the camera is not a logical multi-camera, and always
+  /// empty on Apple platforms, where every lens is already its own
+  /// camera.
+  final List<String> physicalCameraIds;
+
   @override
   List<Object?> get props => [
     id,
@@ -85,5 +105,6 @@ final class DuetCameraDescription extends Equatable {
     hasFlash,
     maxFps,
     maxHighSpeedFps,
+    physicalCameraIds,
   ];
 }

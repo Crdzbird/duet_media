@@ -12,10 +12,10 @@ import 'package:flutter_test/flutter_test.dart';
 void main() {
   Set<String> exportedNames(String path) {
     final source = File(path).readAsStringSync();
-    return RegExp(r'^        ([A-Za-z]+)[,;]$', multiLine: true)
-        .allMatches(source)
-        .map((m) => m.group(1)!)
-        .toSet();
+    return RegExp(
+      r'^        ([A-Za-z]+)[,;]$',
+      multiLine: true,
+    ).allMatches(source).map((m) => m.group(1)!).toSet();
   }
 
   test('camera and detection libraries do not overlap', () {
@@ -36,10 +36,10 @@ void main() {
     expect(umbrella, contains("export 'detection.dart';"));
     // Any other export would make the umbrella more than the union, so
     // the two focused libraries would no longer describe the package.
-    final exports = RegExp("^export '([^']+)';", multiLine: true)
-        .allMatches(umbrella)
-        .map((m) => m.group(1)!)
-        .toSet();
+    final exports = RegExp(
+      "^export '([^']+)';",
+      multiLine: true,
+    ).allMatches(umbrella).map((m) => m.group(1)!).toSet();
     expect(exports, {'camera.dart', 'detection.dart'});
   });
 }

@@ -109,6 +109,7 @@ object DeviceCapabilityChecker {
                     hasFlash = characteristics.get(
                         CameraCharacteristics.FLASH_INFO_AVAILABLE,
                     ) == true,
+                    physicalCameraIds = physicalIdsOf(characteristics),
                 )
             )
 
@@ -130,15 +131,25 @@ object DeviceCapabilityChecker {
             }
         }
 
-        // Check concurrent / dual-camera support (API 30+)
+        // Concurrent camera support (API 30+). The full set list is
+        // reported now (roadmap N4), not just "is one of them a
+        // front+back pair" — a device can allow {0,1} and {0,2} without
+        // allowing {1,2}, and no app can reconstruct that from a bool.
         var supportsDualCamera = false
         var maxDualResolution: ApiResolutionPreset? = null
+        val concurrentSets = mutableListOf<ApiConcurrentCameraSet>()
+        var maxConcurrent = 1
 
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
             try {
-                val concurrentSets = cameraManager.concurrentCameraIds
-                for (set in concurrentSets) {
-                    if (set.size >= 2) {
+                for (set in cameraManager.concurrentCameraIds) {
+                    concurrentSets.add(ApiConcurrentCameraSet(cameraIds = set.toList()))
+                    if (set.size > maxConcurrent) maxConcurrent = set.size
+
+                    // The front+back pair is still called out separately:
+                    // it is the combination THIS plugin's dual mode
+                    // implements, which is narrower than "can run two".
+                    if (!supportsDualCamera && set.size >= 2) {
                         var hasFront = false
                         var hasBack = false
                         for (id in set) {
@@ -151,12 +162,13 @@ object DeviceCapabilityChecker {
                         if (hasFront && hasBack) {
                             supportsDualCamera = true
                             maxDualResolution = ApiResolutionPreset.HD720
-                            break
                         }
                     }
                 }
             } catch (_: Exception) {
-                // concurrentCameraIds may throw on some devices
+                // concurrentCameraIds may throw on some devices; an
+                // unanswerable question stays at the 1-camera floor
+                // rather than becoming a guess.
             }
         }
 
@@ -166,7 +178,40 @@ object DeviceCapabilityChecker {
             maxDualResolution = maxDualResolution,
             cameras = cameras,
             supportsObjectDetection = objectDetectionAvailable(),
+            // Floor of 1: an empty set list means "no concurrent
+            // combinations", not "no cameras". A Galaxy Tab Active5 Pro
+            // reports three cameras and an empty list.
+            maxConcurrentCameras = maxConcurrent.toLong(),
+            concurrentCameraSets = concurrentSets,
         )
+    }
+
+    /**
+     * The physical sensors behind a logical multi-camera, or an empty
+     * list when this camera is a single sensor.
+     *
+     * This is why a Pixel 7 Pro reports two cameras for four visible
+     * lenses: five sensors sit behind logical id `0`. Reported so an app
+     * can tell that apart from a device that genuinely has one back
+     * camera — the ids themselves are not usable as a `cameraId` here.
+     */
+    private fun physicalIdsOf(
+        characteristics: CameraCharacteristics,
+    ): List<String> {
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.P) return emptyList()
+        val caps = characteristics.get(
+            CameraCharacteristics.REQUEST_AVAILABLE_CAPABILITIES,
+        ) ?: return emptyList()
+        val isLogical = caps.contains(
+            CameraCharacteristics
+                .REQUEST_AVAILABLE_CAPABILITIES_LOGICAL_MULTI_CAMERA,
+        )
+        if (!isLogical) return emptyList()
+        return try {
+            characteristics.physicalCameraIds.toList()
+        } catch (_: Exception) {
+            emptyList()
+        }
     }
 
     /**

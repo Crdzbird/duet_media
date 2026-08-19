@@ -232,6 +232,20 @@ class ApiCameraDescription {
   /// apps can tell "this device cannot" from "this plugin caps at
   /// [maxFps]".
   final int? maxHighSpeedFps;
+
+  /// The physical sensors behind this camera, when it is a logical
+  /// multi-camera (roadmap N4).
+  ///
+  /// Android only, and usually the reason a phone with four visible
+  /// lenses reports two cameras: a Pixel 7 Pro hides five back sensors
+  /// behind logical id `0`. These ids are NOT usable with this plugin's
+  /// camera-id parameters — they are reported so an app can tell "this
+  /// device has one back camera" from "this device has five back sensors
+  /// presented as one".
+  ///
+  /// Empty when the camera is not a logical multi-camera, and on Apple
+  /// platforms, where every lens is already its own camera.
+  final List<String>? physicalCameraIds;
 }
 
 class ApiCameraMode {
@@ -268,6 +282,18 @@ class ApiResolutionConfig {
   final String? stabilization;
 }
 
+/// One combination of cameras the device can stream simultaneously.
+///
+/// A class rather than a bare `List<List<String>>` because Pigeon does
+/// not carry nested generic lists across every platform cleanly, and
+/// because the shape is worth naming: each set is a combination that the
+/// platform guarantees, not a pool to pick any N from.
+class ApiConcurrentCameraSet {
+  ApiConcurrentCameraSet({required this.cameraIds});
+
+  final List<String> cameraIds;
+}
+
 class ApiDeviceCapabilities {
   ApiDeviceCapabilities({
     required this.supportsDualCamera,
@@ -275,6 +301,8 @@ class ApiDeviceCapabilities {
     required this.cameras,
     this.maxDualResolution,
     this.supportsObjectDetection,
+    this.maxConcurrentCameras,
+    this.concurrentCameraSets,
   });
 
   final bool supportsDualCamera;
@@ -293,6 +321,26 @@ class ApiDeviceCapabilities {
   /// `startFrameAnalysis(modelPath: ...)` will report it unavailable while
   /// motion, human and low-light analysis keep working.
   final bool? supportsObjectDetection;
+
+  /// How many cameras this device can stream at once (roadmap N4).
+  ///
+  /// At least 1 — every device with a camera can run one. Measured on a
+  /// Galaxy Tab Active5 Pro: three cameras, `maxConcurrentCameras` 1,
+  /// because the platform advertises no concurrent combination at all.
+  /// **The camera count says nothing about this number**, which is
+  /// exactly why it is reported separately.
+  ///
+  /// Nullable for wire compatibility; absent means "not reported" and
+  /// the Dart side falls back to deriving it from [supportsDualCamera].
+  final int? maxConcurrentCameras;
+
+  /// Which specific combinations can run together, when the platform
+  /// enumerates them (Android's `getConcurrentCameraIds()`).
+  ///
+  /// Empty on iOS and macOS, which expose no equivalent enumeration —
+  /// there [maxConcurrentCameras] is the only answer available. Empty on
+  /// Android too when the device advertises no concurrent support.
+  final List<ApiConcurrentCameraSet>? concurrentCameraSets;
 }
 
 class ApiTextureIds {
