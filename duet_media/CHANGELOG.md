@@ -57,6 +57,13 @@ into, so a camera-only app stops paying for it.
   It is a property of the *build*, not the device: on Android it reports
   whether the runtime actually resolves, so it follows the pubspec.
 
+- **The example app now exercises the options it was missing.** A new
+  ⚙ sheet covers the whole `DuetStreamConfig` (camera, fps, JPEG
+  quality, max width, auto-stop — streaming was hardcoded to "both
+  cameras, native defaults"), automatic photo capture (timed and
+  frame-interval), `recordFor`, torch, focus/exposure locking, analysis
+  suspend/resume and model hot-swap. Those APIs all existed and none of
+  them had any UI, which left a chunk of the plugin undemonstrated.
 - The README's claim that the three-library split "changes what you
   import, not what you ship" was true in 0.5.0 and is not any more.
   Corrected, with the measured numbers.
