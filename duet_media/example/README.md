@@ -34,6 +34,30 @@ set up once lives behind the **tune icon** in the app bar:
 Controls disable themselves when their precondition is missing — the
 analysis group is greyed out until analysis is running, for instance.
 
+### "both cameras" needs a device that can run two
+
+The streaming and detection camera selectors are gated by what the
+session and the device can actually do, because the failure modes are
+otherwise silent or misleading:
+
+| Session | `back` / `front` | `both` |
+|---|---|---|
+| Dual | either camera | genuinely both, frames tagged by `cameraId` |
+| Single | only the ACTIVE lens — the other is refused natively with `stream_camera_unavailable` | accepted, but streams the **active camera only** |
+
+So `both` on a single-camera session is not two cameras, and detection
+aimed at the non-active lens produces no results *and no error*. Both
+selectors now disable the impossible choices and say why, quoting the
+device's own `maxConcurrentCameras`:
+
+> *Single-camera session — `both` streams the back camera only, not two.
+> This device runs 1 camera at a time (maxConcurrentCameras = 1), so a
+> dual session is not available here at all.
+
+A Galaxy Tab Active5 Pro reports three cameras and a limit of 1, so no
+dual session exists on it at any resolution — see
+`baselines/camera-topology.md`.
+
 ## Detection model
 
 The TFLite object-detection model is **not** bundled. The first time you

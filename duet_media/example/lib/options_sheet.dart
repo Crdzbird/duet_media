@@ -121,6 +121,51 @@ class _OptionsSheetState extends State<_OptionsSheet> {
 
   DuetCameraController get _c => widget.controller;
 
+  /// Whether the running session actually owns two cameras.
+  ///
+  /// A dual session is the only one that can stream more than one, so it
+  /// is what decides whether the `both` choice means anything.
+  bool _isDualSession(DuetCameraValue value) =>
+      value.textureIds?.secondary != null;
+
+  /// Whether [v] is a stream target this session can honor.
+  ///
+  /// In a single-camera session only the active lens works — the native
+  /// side refuses a mismatch with `stream_camera_unavailable` rather than
+  /// streaming the wrong lens. `both` stays selectable because it is
+  /// accepted everywhere; the label and note say what it actually does.
+  bool _streamCameraEnabled(DuetDetectionCamera v, DuetCameraValue value) {
+    if (!value.isPreviewing) return false;
+    if (_isDualSession(value) || v == DuetDetectionCamera.both) return true;
+    final lens = value.activeCamera?.lensDirection;
+    if (lens == null) return true;
+    return switch (v) {
+      DuetDetectionCamera.back => lens == DuetLensDirection.back,
+      DuetDetectionCamera.front => lens == DuetLensDirection.front,
+      DuetDetectionCamera.both => true,
+    };
+  }
+
+  /// Says why the disabled choices are disabled, in terms of this device
+  /// rather than in the abstract.
+  String _streamCameraExplanation(DuetCameraValue value) {
+    if (!value.isPreviewing) return 'Start a preview to choose a target.';
+    if (_isDualSession(value)) {
+      return 'Dual session: `both` streams both cameras concurrently, '
+          'and frames carry a cameraId to tell them apart.';
+    }
+    final lens = value.activeCamera?.lensDirection.name ?? 'active';
+    final max = value.capabilities?.maxConcurrentCameras ?? 1;
+    final why = max > 1
+        ? 'This session opened one camera; initialize in dual mode to '
+              'stream two.'
+        : 'This device runs $max camera at a time '
+              '(maxConcurrentCameras = $max), so a dual session is not '
+              'available here at all.';
+    return '*Single-camera session — `both` streams the $lens camera '
+        'only, not two. $why';
+  }
+
   Future<void> _run(String label, Future<void> Function() action) async {
     try {
       await action();
@@ -152,16 +197,30 @@ class _OptionsSheetState extends State<_OptionsSheet> {
           // The whole DuetStreamConfig, not just the camera: fps and
           // quality are what decide whether streaming is cheap enough to
           // run alongside detection.
+          //
+          // The camera row is gated rather than offering all three
+          // blindly. A single-camera session owns ONE camera, so:
+          //   - the other lens is refused natively with
+          //     `stream_camera_unavailable`, and
+          //   - `both` is ACCEPTED but streams only the active camera,
+          //     which looks like "both cameras is broken" when it is
+          //     really "this session has one camera".
+          // Only a dual session can stream two.
           _EnumChips<DuetDetectionCamera>(
             label: 'Camera',
             values: DuetDetectionCamera.values,
             selected: widget.stream.camera,
-            nameOf: (v) => v.name,
+            nameOf: (v) =>
+                v == DuetDetectionCamera.both && !_isDualSession(value)
+                ? 'both*'
+                : v.name,
+            isEnabled: (v) => _streamCameraEnabled(v, value),
             onChanged: (v) => setState(() {
               widget.stream.camera = v;
               widget.onStreamOptionsChanged();
             }),
           ),
+          _Note(_streamCameraExplanation(value)),
           _IntSlider(
             label: 'fps',
             value: widget.stream.fps,
@@ -431,6 +490,7 @@ class _EnumChips<T> extends StatelessWidget {
     required this.selected,
     required this.nameOf,
     required this.onChanged,
+    this.isEnabled,
   });
 
   final String label;
@@ -438,6 +498,11 @@ class _EnumChips<T> extends StatelessWidget {
   final T selected;
   final String Function(T) nameOf;
   final ValueChanged<T> onChanged;
+
+  /// Choices this context cannot honor are shown disabled rather than
+  /// hidden — the point is that the option exists and why it is
+  /// unavailable here.
+  final bool Function(T)? isEnabled;
 
   @override
   Widget build(BuildContext context) => Row(
@@ -451,7 +516,9 @@ class _EnumChips<T> extends StatelessWidget {
               ChoiceChip(
                 label: Text(nameOf(v)),
                 selected: v == selected,
-                onSelected: (_) => onChanged(v),
+                onSelected: (isEnabled?.call(v) ?? true)
+                    ? (_) => onChanged(v)
+                    : null,
               ),
           ],
         ),
