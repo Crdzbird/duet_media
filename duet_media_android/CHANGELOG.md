@@ -9,6 +9,18 @@
   configurations. An app that omits `duet_media_detection` ships
   4.27 MB less per ABI (arm64) — exactly the runtime — and keeps
   motion/human/low-light analysis.
+- **Fixed: a camera switch could report a spurious
+  `session_error: Session closed: CameraDevice was already closed`.**
+  `createCaptureSession` is asynchronous, so a capture session's
+  `onConfigured` can land after a switch has already closed that camera.
+  The callback adopted the dead session as the current one and surfaced
+  the resulting `IllegalStateException` to the app; a stale
+  `onConfigureFailed` could also fail the pending switch to the *new*
+  camera and blame the wrong camera id. Configurations now carry a
+  generation, and a superseded one closes its session and returns
+  silently — that is a normal teardown, not an error. Reproduced 7/7 and
+  fixed 8/8 on a Galaxy Tab Active5 Pro; see
+  `baselines/camera-topology.md`.
 - `queryDeviceCapabilities()` now reports the FULL
   `getConcurrentCameraIds()` set list and a `maxConcurrentCameras`
   count, instead of only scanning it for a front+back pair, plus each
