@@ -372,7 +372,22 @@ data class ApiCameraDescription (
    * apps can tell "this device cannot" from "this plugin caps at
    * [maxFps]".
    */
-  val maxHighSpeedFps: Long? = null
+  val maxHighSpeedFps: Long? = null,
+  /**
+   * The physical sensors behind this camera, when it is a logical
+   * multi-camera (roadmap N4).
+   *
+   * Android only, and usually the reason a phone with four visible
+   * lenses reports two cameras: a Pixel 7 Pro hides five back sensors
+   * behind logical id `0`. These ids are NOT usable with this plugin's
+   * camera-id parameters — they are reported so an app can tell "this
+   * device has one back camera" from "this device has five back sensors
+   * presented as one".
+   *
+   * Empty when the camera is not a logical multi-camera, and on Apple
+   * platforms, where every lens is already its own camera.
+   */
+  val physicalCameraIds: List<String>? = null
 )
  {
   companion object {
@@ -388,7 +403,8 @@ data class ApiCameraDescription (
       val hasFlash = pigeonVar_list[8] as Boolean?
       val maxFps = pigeonVar_list[9] as Long?
       val maxHighSpeedFps = pigeonVar_list[10] as Long?
-      return ApiCameraDescription(id, lensDirection, sensorOrientation, minZoom, maxZoom, minExposureOffset, maxExposureOffset, exposureOffsetStep, hasFlash, maxFps, maxHighSpeedFps)
+      val physicalCameraIds = pigeonVar_list[11] as List<String>?
+      return ApiCameraDescription(id, lensDirection, sensorOrientation, minZoom, maxZoom, minExposureOffset, maxExposureOffset, exposureOffsetStep, hasFlash, maxFps, maxHighSpeedFps, physicalCameraIds)
     }
   }
   fun toList(): List<Any?> {
@@ -404,6 +420,7 @@ data class ApiCameraDescription (
       hasFlash,
       maxFps,
       maxHighSpeedFps,
+      physicalCameraIds,
     )
   }
 }
@@ -469,6 +486,33 @@ data class ApiResolutionConfig (
   }
 }
 
+/**
+ * One combination of cameras the device can stream simultaneously.
+ *
+ * A class rather than a bare `List<List<String>>` because Pigeon does
+ * not carry nested generic lists across every platform cleanly, and
+ * because the shape is worth naming: each set is a combination that the
+ * platform guarantees, not a pool to pick any N from.
+ *
+ * Generated class from Pigeon that represents data sent in messages.
+ */
+data class ApiConcurrentCameraSet (
+  val cameraIds: List<String>
+)
+ {
+  companion object {
+    fun fromList(pigeonVar_list: List<Any?>): ApiConcurrentCameraSet {
+      val cameraIds = pigeonVar_list[0] as List<String>
+      return ApiConcurrentCameraSet(cameraIds)
+    }
+  }
+  fun toList(): List<Any?> {
+    return listOf(
+      cameraIds,
+    )
+  }
+}
+
 /** Generated class from Pigeon that represents data sent in messages. */
 data class ApiDeviceCapabilities (
   val supportsDualCamera: Boolean,
@@ -487,7 +531,29 @@ data class ApiDeviceCapabilities (
    * `startFrameAnalysis(modelPath: ...)` will report it unavailable while
    * motion, human and low-light analysis keep working.
    */
-  val supportsObjectDetection: Boolean? = null
+  val supportsObjectDetection: Boolean? = null,
+  /**
+   * How many cameras this device can stream at once (roadmap N4).
+   *
+   * At least 1 — every device with a camera can run one. Measured on a
+   * Galaxy Tab Active5 Pro: three cameras, `maxConcurrentCameras` 1,
+   * because the platform advertises no concurrent combination at all.
+   * **The camera count says nothing about this number**, which is
+   * exactly why it is reported separately.
+   *
+   * Nullable for wire compatibility; absent means "not reported" and
+   * the Dart side falls back to deriving it from [supportsDualCamera].
+   */
+  val maxConcurrentCameras: Long? = null,
+  /**
+   * Which specific combinations can run together, when the platform
+   * enumerates them (Android's `getConcurrentCameraIds()`).
+   *
+   * Empty on iOS and macOS, which expose no equivalent enumeration —
+   * there [maxConcurrentCameras] is the only answer available. Empty on
+   * Android too when the device advertises no concurrent support.
+   */
+  val concurrentCameraSets: List<ApiConcurrentCameraSet>? = null
 )
  {
   companion object {
@@ -497,7 +563,9 @@ data class ApiDeviceCapabilities (
       val maxDualResolution = pigeonVar_list[2] as ApiResolutionPreset?
       val cameras = pigeonVar_list[3] as List<ApiCameraDescription>
       val supportsObjectDetection = pigeonVar_list[4] as Boolean?
-      return ApiDeviceCapabilities(supportsDualCamera, maxSingleResolution, maxDualResolution, cameras, supportsObjectDetection)
+      val maxConcurrentCameras = pigeonVar_list[5] as Long?
+      val concurrentCameraSets = pigeonVar_list[6] as List<ApiConcurrentCameraSet>?
+      return ApiDeviceCapabilities(supportsDualCamera, maxSingleResolution, maxDualResolution, cameras, supportsObjectDetection, maxConcurrentCameras, concurrentCameraSets)
     }
   }
   fun toList(): List<Any?> {
@@ -507,6 +575,8 @@ data class ApiDeviceCapabilities (
       maxDualResolution,
       cameras,
       supportsObjectDetection,
+      maxConcurrentCameras,
+      concurrentCameraSets,
     )
   }
 }
@@ -1132,50 +1202,55 @@ private open class DuetMediaApiPigeonCodec : StandardMessageCodec() {
       }
       141.toByte() -> {
         return (readValue(buffer) as? List<Any?>)?.let {
-          ApiDeviceCapabilities.fromList(it)
+          ApiConcurrentCameraSet.fromList(it)
         }
       }
       142.toByte() -> {
         return (readValue(buffer) as? List<Any?>)?.let {
-          ApiTextureIds.fromList(it)
+          ApiDeviceCapabilities.fromList(it)
         }
       }
       143.toByte() -> {
         return (readValue(buffer) as? List<Any?>)?.let {
-          ApiAutoCaptureConfig.fromList(it)
+          ApiTextureIds.fromList(it)
         }
       }
       144.toByte() -> {
         return (readValue(buffer) as? List<Any?>)?.let {
-          ApiStreamConfig.fromList(it)
+          ApiAutoCaptureConfig.fromList(it)
         }
       }
       145.toByte() -> {
         return (readValue(buffer) as? List<Any?>)?.let {
-          ApiStreamFrame.fromList(it)
+          ApiStreamConfig.fromList(it)
         }
       }
       146.toByte() -> {
         return (readValue(buffer) as? List<Any?>)?.let {
-          ApiFrameAnalysisConfig.fromList(it)
+          ApiStreamFrame.fromList(it)
         }
       }
       147.toByte() -> {
         return (readValue(buffer) as? List<Any?>)?.let {
-          ApiDetectionBox.fromList(it)
+          ApiFrameAnalysisConfig.fromList(it)
         }
       }
       148.toByte() -> {
         return (readValue(buffer) as? List<Any?>)?.let {
-          ApiAnalysisResult.fromList(it)
+          ApiDetectionBox.fromList(it)
         }
       }
       149.toByte() -> {
         return (readValue(buffer) as? List<Any?>)?.let {
-          ApiCameraPerfStats.fromList(it)
+          ApiAnalysisResult.fromList(it)
         }
       }
       150.toByte() -> {
+        return (readValue(buffer) as? List<Any?>)?.let {
+          ApiCameraPerfStats.fromList(it)
+        }
+      }
+      151.toByte() -> {
         return (readValue(buffer) as? List<Any?>)?.let {
           ApiCaptureEvent.fromList(it)
         }
@@ -1233,44 +1308,48 @@ private open class DuetMediaApiPigeonCodec : StandardMessageCodec() {
         stream.write(140)
         writeValue(stream, value.toList())
       }
-      is ApiDeviceCapabilities -> {
+      is ApiConcurrentCameraSet -> {
         stream.write(141)
         writeValue(stream, value.toList())
       }
-      is ApiTextureIds -> {
+      is ApiDeviceCapabilities -> {
         stream.write(142)
         writeValue(stream, value.toList())
       }
-      is ApiAutoCaptureConfig -> {
+      is ApiTextureIds -> {
         stream.write(143)
         writeValue(stream, value.toList())
       }
-      is ApiStreamConfig -> {
+      is ApiAutoCaptureConfig -> {
         stream.write(144)
         writeValue(stream, value.toList())
       }
-      is ApiStreamFrame -> {
+      is ApiStreamConfig -> {
         stream.write(145)
         writeValue(stream, value.toList())
       }
-      is ApiFrameAnalysisConfig -> {
+      is ApiStreamFrame -> {
         stream.write(146)
         writeValue(stream, value.toList())
       }
-      is ApiDetectionBox -> {
+      is ApiFrameAnalysisConfig -> {
         stream.write(147)
         writeValue(stream, value.toList())
       }
-      is ApiAnalysisResult -> {
+      is ApiDetectionBox -> {
         stream.write(148)
         writeValue(stream, value.toList())
       }
-      is ApiCameraPerfStats -> {
+      is ApiAnalysisResult -> {
         stream.write(149)
         writeValue(stream, value.toList())
       }
-      is ApiCaptureEvent -> {
+      is ApiCameraPerfStats -> {
         stream.write(150)
+        writeValue(stream, value.toList())
+      }
+      is ApiCaptureEvent -> {
+        stream.write(151)
         writeValue(stream, value.toList())
       }
       else -> super.writeValue(stream, value)

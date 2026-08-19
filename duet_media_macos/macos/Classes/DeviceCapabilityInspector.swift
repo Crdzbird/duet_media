@@ -72,7 +72,11 @@ enum DeviceCapabilityInspector {
             // GUARD_NEST_TFLITE — it is the detection-free configuration the
             // other platforms are now able to choose. A compile-time no, so
             // it is stated here rather than asked of the bridge.
-            supportsObjectDetection: false
+            supportsObjectDetection: false,
+            // macOS runs one capture session at a time here, and has no
+            // AVCaptureMultiCamSession at all — that class is iOS-only.
+            maxConcurrentCameras: 1,
+            concurrentCameraSets: []
         )
     }
 

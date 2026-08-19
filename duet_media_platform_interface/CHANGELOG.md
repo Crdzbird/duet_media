@@ -1,5 +1,12 @@
 # 0.6.0 (unreleased)
 
+- `DuetDeviceCapabilities.maxConcurrentCameras` (floor 1),
+  `.concurrentCameraSets`, `.supportsConcurrentCameras`,
+  `.camerasFacing()`, and `DuetCameraDescription.physicalCameraIds`,
+  with the matching `ApiConcurrentCameraSet` wire class. The
+  concurrency fields are nullable on the wire; a host predating them
+  falls back to `supportsDualCamera ? 2 : 1`, which is what the old
+  format could express.
 - `DuetDeviceCapabilities.supportsObjectDetection`, and the matching
   `ApiDeviceCapabilities` field. Nullable on the wire so a host that
   predates it still decodes; absent maps to `false`.

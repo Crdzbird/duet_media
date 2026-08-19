@@ -30,6 +30,13 @@ void main() {
         lensDirection: DuetLensDirection.front,
         sensorOrientation: 270,
       ),
+      // A SECOND front camera — the Galaxy Tab Active5 Pro's shape, and
+      // the case `start(lens:)` alone cannot reach.
+      DuetCameraDescription(
+        id: 'front2',
+        lensDirection: DuetLensDirection.front,
+        sensorOrientation: 270,
+      ),
     ],
   );
   const ids = DuetTextureIds(primary: 42);
@@ -77,6 +84,85 @@ void main() {
   Future<void> init() => controller.initialize(
     mode: const SingleCameraMode(cameraId: 'back0'),
   );
+
+  group('start (N10)', () {
+    setUp(() {
+      when(platform.startPreview).thenAnswer((_) async {});
+    });
+
+    test('resolves the first camera facing the requested lens', () async {
+      await controller.start();
+      final captured =
+          verify(
+                () => platform.initialize(
+                  mode: captureAny(named: 'mode'),
+                  primaryResolution: any(named: 'primaryResolution'),
+                  secondaryResolution: any(named: 'secondaryResolution'),
+                ),
+              ).captured.single
+              as SingleCameraMode;
+      expect(captured.cameraId, 'back0');
+    });
+
+    test('opens the SECOND front camera when given its id', () async {
+      // Unreachable through `lens:`, which can only ever return front1.
+      await controller.start(cameraId: 'front2');
+      final captured =
+          verify(
+                () => platform.initialize(
+                  mode: captureAny(named: 'mode'),
+                  primaryResolution: any(named: 'primaryResolution'),
+                  secondaryResolution: any(named: 'secondaryResolution'),
+                ),
+              ).captured.single
+              as SingleCameraMode;
+      expect(captured.cameraId, 'front2');
+    });
+
+    test(
+      'an explicit id wins over lens rather than being re-resolved',
+      () async {
+        await controller.start(
+          // `back` is the default, and stating it IS the assertion here:
+          // the id must win over an explicitly requested, conflicting
+          // lens.
+          // ignore: avoid_redundant_argument_values
+          lens: DuetLensDirection.back,
+          cameraId: 'front2',
+        );
+        final captured =
+            verify(
+                  () => platform.initialize(
+                    mode: captureAny(named: 'mode'),
+                    primaryResolution: any(named: 'primaryResolution'),
+                    secondaryResolution: any(named: 'secondaryResolution'),
+                  ),
+                ).captured.single
+                as SingleCameraMode;
+        expect(captured.cameraId, 'front2');
+      },
+    );
+
+    test('an unknown id throws and lists what the device does have', () async {
+      await expectLater(
+        controller.start(cameraId: 'nope'),
+        throwsA(
+          isA<StateError>().having(
+            (e) => e.message,
+            'message',
+            allOf(contains('nope'), contains('back0'), contains('front2')),
+          ),
+        ),
+      );
+      verifyNever(
+        () => platform.initialize(
+          mode: any(named: 'mode'),
+          primaryResolution: any(named: 'primaryResolution'),
+          secondaryResolution: any(named: 'secondaryResolution'),
+        ),
+      );
+    });
+  });
 
   group('initialize', () {
     test('populates capabilities, texture ids and the active camera', () async {

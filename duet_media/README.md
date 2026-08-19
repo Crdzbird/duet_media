@@ -39,6 +39,45 @@ This is the app-facing package of the federated `duet_media` plugin.
 macOS is also supported for single-camera capture and motion/human
 analysis; it has never shipped the object detector.
 
+### How many cameras, and how many at once
+
+Two different numbers, and they do not track each other:
+
+```dart
+final caps = await media.queryDeviceCapabilities();
+caps.cameras.length          // how many cameras exist
+caps.maxConcurrentCameras    // how many can run AT ONCE (always >= 1)
+caps.concurrentCameraSets    // which combinations, where the platform says
+```
+
+Measured, to show why the second is reported separately:
+
+| Device | `cameras.length` | `maxConcurrentCameras` |
+|---|---|---|
+| Galaxy Tab Active5 Pro | **3** | **1** |
+| Pixel 7 Pro | 2 | 2 |
+
+More cameras, fewer simultaneous streams. Never infer one from the
+other, and never assume a device with several lenses can use them
+together.
+
+`cameras` lists **every** camera, including a second one on the same
+side — which `frontCamera`/`backCamera` cannot return, since they give
+you the first. Use `camerasFacing()` when the app offers a choice, and
+`start(cameraId: ...)` to open a specific one:
+
+```dart
+final fronts = caps.camerasFacing(DuetLensDirection.front);
+if (fronts.length > 1) {
+  await controller.start(cameraId: fronts[1].id);   // the other front camera
+}
+```
+
+On Android, `DuetCameraDescription.physicalCameraIds` reports the
+sensors hidden behind a logical multi-camera — a Pixel 7 Pro puts five
+back sensors behind camera `0`. They are informational: this plugin
+cannot open an individual physical sensor.
+
 Always check `queryDeviceCapabilities().supportsDualCamera` before using
 `DualCameraMode` — the plugin throws a `PlatformException` with code
 `DUAL_CAMERA_NOT_SUPPORTED` if the device cannot handle it. Object

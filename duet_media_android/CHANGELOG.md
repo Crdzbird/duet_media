@@ -9,6 +9,12 @@
   configurations. An app that omits `duet_media_detection` ships
   4.27 MB less per ABI (arm64) — exactly the runtime — and keeps
   motion/human/low-light analysis.
+- `queryDeviceCapabilities()` now reports the FULL
+  `getConcurrentCameraIds()` set list and a `maxConcurrentCameras`
+  count, instead of only scanning it for a front+back pair, plus each
+  logical multi-camera's `physicalCameraIds`. A device can allow
+  `{0,1}` and `{0,2}` without allowing `{1,2}`, and no app could
+  reconstruct that from a boolean.
 - Reports `supportsObjectDetection` in `queryDeviceCapabilities()`,
   from a new `nObjectDetectionAvailable` JNI entry point. The value is
   whether the runtime resolves at runtime, not whether the code path was

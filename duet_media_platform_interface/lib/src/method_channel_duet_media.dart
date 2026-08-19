@@ -54,6 +54,16 @@ extension on ApiDeviceCapabilities {
     // field; absent means the host cannot report it, which is the same
     // user-visible state as "no".
     supportsObjectDetection: supportsObjectDetection ?? false,
+    // A host predating this field reports nothing; fall back to what the
+    // old wire format could express — dual means 2, otherwise 1 — rather
+    // than to a made-up number. Never below 1: a device with a camera can
+    // always run one.
+    maxConcurrentCameras: maxConcurrentCameras ?? (supportsDualCamera ? 2 : 1),
+    concurrentCameraSets: [
+      for (final set
+          in concurrentCameraSets ?? const <ApiConcurrentCameraSet>[])
+        set.cameraIds,
+    ],
   );
 }
 
@@ -70,6 +80,7 @@ extension on ApiCameraDescription {
     hasFlash: hasFlash,
     maxFps: maxFps,
     maxHighSpeedFps: maxHighSpeedFps,
+    physicalCameraIds: physicalCameraIds ?? const [],
   );
 }
 
