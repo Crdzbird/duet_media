@@ -4,6 +4,7 @@ import 'dart:io';
 import 'package:duet_media/duet_media.dart';
 import 'package:duet_media_example/benchmark.dart';
 import 'package:duet_media_example/detection_model.dart';
+import 'package:duet_media_example/options_sheet.dart';
 import 'package:duet_media_example/widgets.dart';
 import 'package:flutter/material.dart';
 import 'package:permission_handler/permission_handler.dart';
@@ -93,6 +94,11 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
   // Perf overlay (roadmap P0): 1 Hz polling of the plugin's always-on
   // analysis counters while enabled.
   bool _showPerf = false;
+
+  // Streaming configuration, previously hardcoded to "both cameras,
+  // native defaults". Held here so it survives the options sheet being
+  // dismissed and reopened.
+  final _streamOptions = StreamOptions();
   List<DuetCameraPerfStats> _perfStats = const [];
   Timer? _perfTimer;
 
@@ -462,11 +468,11 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
         return;
       }
       _ensureFrameListener();
-      // Default duration (null) streams until stopStreaming.
-      await _controller.startStreaming(
-        const DuetStreamConfig(camera: DuetDetectionCamera.both),
-      );
-      _setStatus('Streaming both cameras…');
+      // Every DuetStreamConfig knob is now driven from the options sheet
+      // — camera, fps, quality, size and the auto-stop window — instead
+      // of being fixed at "both cameras, native defaults".
+      await _controller.startStreaming(_streamOptions.toConfig());
+      _setStatus('Streaming ${_streamOptions.summary}');
     } on Exception catch (e) {
       _setStatus('Stream error: $e');
     }
@@ -598,7 +604,19 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
               onPressed: _toggleDetection,
             ),
           IconButton(
-            tooltip: 'Manual stream (both cameras)',
+            tooltip: 'Options',
+            icon: const Icon(Icons.tune),
+            onPressed: () => showOptionsSheet(
+              context: context,
+              controller: _controller,
+              stream: _streamOptions,
+              onStreamOptionsChanged: () => setState(() {}),
+              onStatus: (m) async => _setStatus(m),
+              modelPath: _model.path,
+            ),
+          ),
+          IconButton(
+            tooltip: 'Manual stream',
             icon: Icon(
               value.isStreaming ? Icons.cast_connected : Icons.cast,
             ),

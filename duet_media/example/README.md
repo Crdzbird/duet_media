@@ -9,10 +9,30 @@ on-device detection with auto-actions, and JPEG frame streaming.
 | File | Contents |
 |---|---|
 | `lib/main.dart` | The demo page — camera lifecycle, controls, and UI |
+| `lib/options_sheet.dart` | The ⚙ options sheet — streaming config, auto-capture, torch, AF/AE lock, analysis |
 | `lib/benchmark.dart` | Scripted benchmark behind the flask button |
 | `lib/detection_model.dart` | Downloads and caches the TFLite model |
 | `lib/widgets.dart` | Presentation widgets (status bar, stream thumbnail, …) |
 | `integration_test/hardware_smoke_test.dart` | Lifecycle smoke test for real hardware |
+| `integration_test/camera_topology_test.dart` | Dumps the device's camera topology (roadmap N1) |
+| `integration_test/camera_enumeration_test.dart` | Concurrency limit + reaching every camera (N4/N10) |
+| `integration_test/every_camera_test.dart` | Opens every reported camera in turn |
+
+## Options sheet
+
+The control row holds what you reach for while filming. Everything you
+set up once lives behind the **tune icon** in the app bar:
+
+| Group | Covers |
+|---|---|
+| **Streaming** | the whole `DuetStreamConfig` — camera (back/front/both), fps, JPEG quality, max width, and the auto-stop window. Previously hardcoded to "both cameras, native defaults" |
+| **Automatic photo capture** | `TimedPhotoCapture` (every N seconds) and `FrameIntervalPhotoCapture` (every N frames) |
+| **Recording** | `recordFor(duration)`, which awaits the finished *file* rather than the stop ack |
+| **Camera controls** | torch, focus lock, exposure lock (`DuetFocusMode`/`DuetExposureMode`) |
+| **Analysis** | suspend/resume (keeps the model loaded) and model hot-swap (`setDetectionModel`) |
+
+Controls disable themselves when their precondition is missing — the
+analysis group is greyed out until analysis is running, for instance.
 
 ## Detection model
 
