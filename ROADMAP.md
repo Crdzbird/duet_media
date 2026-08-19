@@ -750,13 +750,16 @@ Three decisions worth recording:
 `cameraFacing`/`frontCamera` are kept and documented as the lossy
 shortcut they are, since most apps genuinely want "a front camera".
 
-**A pre-existing defect surfaced during verification and is NOT fixed
-here**: `tools/hardware_smoke.sh` fails on this tablet, on `main`, with
-`session_error: Session closed: CameraDevice was already closed` when
-the smoke switches front→back back-to-back. It is a lifecycle race in
-`SingleCameraSession`, reproduces identically on `main` and on this
-branch, and the Pixel 7 Pro passes the same smoke. Details and the
-bisect are in `baselines/camera-topology.md` so nobody repeats it.
+**A pre-existing defect surfaced during verification and was fixed
+separately**: `tools/hardware_smoke.sh` failed on this tablet, on
+`main`, with `session_error: Session closed: CameraDevice was already
+closed` when the smoke switches front→back back-to-back. The cause was
+not the switch contract (both switches resolve correctly) but
+`createCaptureSession`'s asynchrony: a session's `onConfigured` can land
+after a switch has closed that camera, and it adopted the dead session
+and reported the failure. Capture-session configurations now carry a
+generation and a superseded one is discarded silently. 7/7 failures
+before, 8/8 passes after; write-up in `baselines/camera-topology.md`.
 
 ### Open questions to resolve in N2, not before
 
