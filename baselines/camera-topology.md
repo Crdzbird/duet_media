@@ -13,7 +13,11 @@ more streams" would be wrong on both.
 | Device | App-visible | Physical sensors | Logical multi-cam | `getConcurrentCameraIds()` | Max concurrent |
 |---|---|---|---|---|---|
 | Galaxy Tab Active5 Pro (SM-X356B), API 36 | **3** (1 back, 2 front) | 3 (+1 secure, hidden) | none | **`[]`** | **0** |
-| Pixel 7 Pro, Android 16 | 2 (1 back, 1 front) | **7** (5 back, 2 front) | both | not yet probed — dual is measured working | ≥2 |
+| Pixel 7 Pro, API 37 | 2 (1 back, 1 front) | **7** (5 back, 2 front) | both | **`[["0","1"]]`** — one set, size 2 | **2** |
+
+**Android N1 is answered: no device reports a concurrent set larger than
+2, and the Pixel reports exactly one set — the front+back pair this
+plugin already implements.** See "What this means for Part 4" below.
 
 ## Galaxy Tab Active5 Pro (SM-X356B) — 2026-08-11
 
@@ -154,23 +158,69 @@ main            7 runs, 7 failures, always session_error on camera 1
 fix branch      8 runs, 8 passes
 ```
 
-## Pixel 7 Pro — 2026-08-11 (partial, `dumpsys` only)
+## Pixel 7 Pro — 2026-08-19 (full probe)
+
+```json
+{
+  "device": "Google Pixel 7 Pro",
+  "apiLevel": 37,
+  "cameraIdList": ["0", "1"],
+  "cameras": [
+    {"id": "0", "facing": "back",  "logicalMultiCamera": true,
+     "physicalCameraIds": ["2","3","4","5","6"],
+     "maxOutputSize": "4080x3072", "sensorOrientation": 90},
+    {"id": "1", "facing": "front", "logicalMultiCamera": true,
+     "physicalCameraIds": ["7","8"],
+     "maxOutputSize": "3440x2448", "sensorOrientation": 270}
+  ],
+  "concurrentCameraIds": [["0", "1"]],
+  "maxConcurrentCameras": 2
+}
+```
+
+**Exactly one concurrent set, and it is `{0, 1}`.** Seven physical
+sensors behind two app-visible ids, both logical multi-cameras — and the
+platform advertises precisely one combination that can run together: the
+front+back pair the plugin's dual mode already uses.
+
+So on the most capable Android device available, "stream from every
+camera" tops out at two, and there is not even a *choice* of which two.
+
+### N4/N10 here — the mirror image of the tablet
 
 ```
-Number of camera devices: 2
-    Device 0 maps to "0"        <- logical BACK
-    Device 1 maps to "1"        <- logical FRONT
-
-logical 0: android.logicalMultiCamera.physicalIds = [2 5 4 6 3]
-logical 1: android.logicalMultiCamera.physicalIds = [8 7]
-capabilities: ... LOGICAL_MULTI_CAMERA ...
+N4_LIMIT   cameras=2 maxConcurrent=2 supportsConcurrent=true supportsDual=true sets=[[0, 1]]
+N4_CAMERA  id=0 facing=back  physical=[2, 3, 4, 5, 6]
+N4_CAMERA  id=1 facing=front physical=[7, 8]
+N10_FACING front count=1 ids=[1] first=1
+N10_FACING back  count=1 ids=[0] first=0
+N10_START  id=0 OK / id=1 OK
 ```
 
-Seven physical sensors behind two app-visible ids. Dual (0 + 1) is
-measured working — see the dual scenarios in `pixel-7-pro.md` — so its
-concurrent set list is non-empty, but the **full set list and whether
-any set has size > 2 are still unprobed**: the device was swapped out
-before `camera_topology_test.dart` existed. Re-run it there.
+Fewer cameras than the tablet, more concurrency — and this is the run
+that exercises `physicalCameraIds`, which is empty on every camera the
+tablet has. The two devices disagree on every field N4 added, which is
+the point of adding them.
+
+### `both` streaming, verified
+
+A dual session with `DuetStreamConfig(camera: both)` delivers two live
+JPEG streams, each tagged with its camera:
+
+```
+LIVE 34 · front      (the room)
+LIVE 34 · back       (dark — phone face-up)
+```
+
+Worth recording because the same control does something different and
+weaker on the tablet, where a single-camera session accepts `both` and
+streams one camera. The feature is correct; it is the hardware that
+differs, which is why the example now gates the choice on
+`maxConcurrentCameras`.
+
+The switch-race fix was also re-checked here: `tools/hardware_smoke.sh`
+passes 3/3 on the Pixel, which never reproduced the race — so the fix
+costs the working device nothing.
 
 ## What this means for Part 4
 
@@ -178,9 +228,11 @@ before `camera_topology_test.dart` existed. Re-run it there.
    concurrency. The plugin must report the concurrency limit separately
    from the camera list (roadmap N4), because no app can derive one from
    the other.
-2. **Neither measured device motivates an N>2 session.** One allows 0,
-   the other allows 2. Nothing so far justifies N3/N5/N6/N7 — the
-   expensive items.
+2. **Neither measured device motivates an N>2 session, and the capable
+   one now says so explicitly.** The tablet allows 0 combinations; the
+   Pixel allows exactly one, of size 2. That is Part 4's stated
+   early-exit condition met on Android: N5/N6/N7 have no hardware to
+   justify them.
 3. **The reachable win is smaller and already half-built**: letting apps
    *choose* among all reported cameras rather than front/back. It works
    at the session layer today and is missing only at the convenience
@@ -188,12 +240,11 @@ before `camera_topology_test.dart` existed. Re-run it there.
 
 ## Still to measure
 
-- The Pixel 7 Pro's full `getConcurrentCameraIds()` set list (needs the
-  device back).
 - Whether the Pixel's logical cameras will configure two *physical*
   streams via `OutputConfiguration.setPhysicalCameraId()` — the only
-  path to >2 streams on Android, and the one the Pixel's topology
-  suggests.
+  remaining path to >2 streams on Android, and the one its topology
+  suggests. Note this would not raise `maxConcurrentCameras`: it is a
+  different capture topology, not a bigger concurrent set.
 - iOS: every `AVCaptureDevice` from a discovery session, and the
   `hardwareCost` of each 2- and 3-input `AVCaptureMultiCamSession`.
   Still iPhone-gated.

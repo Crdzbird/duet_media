@@ -661,13 +661,32 @@ texture and reaches `DuetPreviewing` at 1080p, including the second
 front camera. `SingleCameraMode(cameraId:)` already accepts any id from
 `capabilities.cameras`.
 
-**Consequences for the items below**, ahead of the remaining N1 work
-(the Pixel's full set list, physical-stream configuration, iOS
-`hardwareCost`):
+**The Pixel 7 Pro completed the Android half on 2026-08-19**, and it
+settles the question rather than complicating it:
 
-- **N5/N6/N7 have no motivating device yet.** Neither measured device
-  can run more than two streams; one cannot run two. Those are the
-  expensive items and they stay unstarted.
+```
+cameraIdList          ["0" back, "1" front]
+logicalMultiCamera    true, true      <- 7 physical sensors behind 2 ids
+concurrentCameraIds   [["0", "1"]]    <- exactly ONE set, size 2
+maxConcurrentCameras  2
+```
+
+**No Android device measured reports a concurrent set larger than 2**,
+and the capable one reports exactly one set — the front+back pair dual
+mode already implements. So there is not even a *choice* of which two,
+which retires scenario 2 ("choose which two") as well.
+
+**Consequences for the items below**, with only physical-stream
+configuration and iOS `hardwareCost` still open:
+
+- **N5/N6/N7 have no motivating device, and Android can no longer
+  supply one.** Part 4's stated early-exit condition — "no device
+  reports a concurrent set larger than 2" — is now met on measured
+  hardware, not assumed. The expensive items stay unstarted, and on
+  Android the only remaining route to >2 streams is physical-stream
+  targeting, which is a different capture topology rather than a bigger
+  N. iOS could still differ; that is what the `hardwareCost` probe is
+  for.
 - **N4 is promoted and decoupled.** Reporting the limit is useful
   precisely *because* it is 0 here — an app currently cannot tell "three
   cameras, none concurrent" from "three cameras, dual works". It ships
@@ -680,7 +699,7 @@ front camera. `SingleCameraMode(cameraId:)` already accepts any id from
 
 | # | Item | Detail | Effort |
 |---|------|--------|--------|
-| **N1** 🟡 Android measured on SM-X356B (3 cameras, 0 concurrent — `baselines/camera-topology.md`); Pixel set list + physical streams + iOS `hardwareCost` still open | **Measure what the hardware actually allows** (gate for everything else) | An on-device probe, shipped in the example, that dumps: `cameraIdList`; every logical camera's `getPhysicalCameraIds()`; the full `getConcurrentCameraIds()` set list (not just "is there a front+back pair"); and on iOS, every `AVCaptureDevice.DiscoverySession` device plus the `hardwareCost` of each 2- and 3-input combination it can configure. Run on the Pixel 7 Pro, the Galaxy Tab Active5 Pro, and an iPhone. **No API change is designed before this file exists in `baselines/`.** If no device yields a concurrent set larger than 2 and no iPhone configures 3 inputs under cost 1.0, N2-N7 are cancelled and this part closes as "measured, not viable" — the same way P1.1/P1.2 closed. | S |
+| **N1** ✅ **Android answered**: SM-X356B 3 cameras / 0 concurrent sets, Pixel 7 Pro 2 cameras / exactly one set `{0,1}` — **no set larger than 2 on either**. Physical-stream configuration and iOS `hardwareCost` remain open | **Measure what the hardware actually allows** (gate for everything else) | An on-device probe, shipped in the example, that dumps: `cameraIdList`; every logical camera's `getPhysicalCameraIds()`; the full `getConcurrentCameraIds()` set list (not just "is there a front+back pair"); and on iOS, every `AVCaptureDevice.DiscoverySession` device plus the `hardwareCost` of each 2- and 3-input combination it can configure. Run on the Pixel 7 Pro, the Galaxy Tab Active5 Pro, and an iPhone. **No API change is designed before this file exists in `baselines/`.** If no device yields a concurrent set larger than 2 and no iPhone configures 3 inputs under cost 1.0, N2-N7 are cancelled and this part closes as "measured, not viable" — the same way P1.1/P1.2 closed. | S |
 | **N2** | **Decide the topology, per platform** (design gate) | Three candidates, chosen with N1 in hand. **(a) N logical cameras** — extend the current session to open K devices from one `getConcurrentCameraIds()` set. Natural on Android, but bounded by what that call returns (likely 2, i.e. no gain). **(b) N physical streams from one logical camera** — Android `setPhysicalCameraId` on a single session; gets wide+ultrawide+tele from the back cluster, which is what "all the cameras" usually means to a user, and needs only ONE opened device. **(c) iOS multi-input** — additional `AVCaptureDeviceInput`s under the existing cost budget. Likely verdict: **(b) on Android + (c) on iOS**, giving the same user-visible feature through two unrelated mechanisms. Write the verdict and the rejected options down, as with D3. | M |
 | **N3** | **Widen the wire format to N** | `ApiCameraMode` gains `cameraIds: List<String>` (with `type: multi`); `ApiTextureIds` gains `textures: List<ApiTextureInfo>` where each entry carries id/orientation/width/height. Keep `primary`/`secondary` populated for the first two entries so existing apps and the current `DuetCameraPreview` keep working unchanged — the same nullable-for-compatibility discipline `supportsObjectDetection` used. Dart: `MultiCameraMode(cameraIds: [...])` alongside `SingleCameraMode`/`DualCameraMode`, and `DuetTextureIds.all` as the N-safe accessor. **Pigeon regen + the macOS `DuetMediaApi.g.swift` re-copy.** | M |
 | **N4** ✅ `maxConcurrentCameras` + `concurrentCameraSets` + per-camera `physicalCameraIds`, device-verified on SM-X356B (`cameras=3 maxConcurrent=1 sets=[]`) | **Report the real limit** | `DuetDeviceCapabilities.maxConcurrentCameras` (an int, not a bool) plus `concurrentCameraSets: List<List<String>>` and, per camera, its `physicalCameraIds`. An app asks "how many can I open, and which ones" instead of discovering it from a failed configure. `supportsDualCamera` stays as the cheap common case, derived from the same data. This is D6's lesson applied before the fact: a capability that has to be inferred from a failure will be. | S |
@@ -709,8 +728,9 @@ early, all of them acceptable outcomes:
    configure a third input under cost 1.0.** Part closes as "measured,
    not viable"; `maxConcurrentCameras` (N4) still ships on its own,
    because reporting the real limit is useful even when the limit is 2.
-   **This is now the leading outcome** — the first probed device reports
-   a limit of 0, and N4 + N10 are what an app on it actually needs.
+   **This is now the outcome on Android** — one probed device reports a
+   limit of 0 and the other exactly one pair, so N4 + N10 are what an app
+   actually needs. Only iOS can still reopen it.
 2. **Physical-stream targeting works but only for two at a time.** The
    feature becomes "choose *which* two" — wide+tele instead of
    back+front — which is genuinely new capability and much cheaper than
