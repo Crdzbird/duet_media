@@ -1,14 +1,19 @@
 package ni.devotion.duet_media
 
+import android.Manifest
 import android.app.Notification
 import android.app.NotificationChannel
 import android.app.NotificationManager
 import android.app.Service
 import android.content.Context
 import android.content.Intent
+import android.content.pm.PackageManager
 import android.content.pm.ServiceInfo
 import android.os.Build
+import android.os.Handler
 import android.os.IBinder
+import android.os.Looper
+import android.os.Process
 
 /**
  * Keeps a recording alive while the app is in the background.
@@ -34,6 +39,19 @@ internal class RecordingForegroundService : Service() {
 
     override fun onBind(intent: Intent?): IBinder? = null
 
+    /**
+     * Enters the foreground and reports instead of crashing when the
+     * platform refuses: startForeground throws on the main thread (a
+     * SecurityException for a missing type permission, an
+     * IllegalStateException subclass for a disallowed start), where an
+     * uncaught exception kills the app. On refusal the service stops
+     * itself and hands the reason to the listener registered by [start].
+     *
+     * A [stop] that was requested before this ran is honored here, after
+     * startForeground: stopping a service started with
+     * startForegroundService before it has entered the foreground makes
+     * the system crash the app.
+     */
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
         val title = intent?.getStringExtra(EXTRA_TITLE) ?: "Recording"
         val text = intent?.getStringExtra(EXTRA_TEXT)
@@ -43,20 +61,40 @@ internal class RecordingForegroundService : Service() {
         createChannel()
         val notification = buildNotification(title, text, iconName)
 
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
-            // Claim only what is actually in use: a microphone claim with
-            // no audio recording is a permission the app need not justify.
-            var type = ServiceInfo.FOREGROUND_SERVICE_TYPE_CAMERA
-            if (withAudio) {
-                type = type or ServiceInfo.FOREGROUND_SERVICE_TYPE_MICROPHONE
+        try {
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+                // Claim only what is actually in use: a microphone claim with
+                // no audio recording is a permission the app need not justify.
+                var type = ServiceInfo.FOREGROUND_SERVICE_TYPE_CAMERA
+                if (withAudio) {
+                    type = type or ServiceInfo.FOREGROUND_SERVICE_TYPE_MICROPHONE
+                }
+                startForeground(NOTIFICATION_ID, notification, type)
+            } else {
+                startForeground(NOTIFICATION_ID, notification)
             }
-            startForeground(NOTIFICATION_ID, notification, type)
-        } else {
-            startForeground(NOTIFICATION_ID, notification)
+        } catch (e: Exception) {
+            val listener = failureListener
+            failureListener = null
+            stopPending = false
+            stopSelf()
+            listener?.invoke(e.message ?: e.javaClass.simpleName)
+            return START_NOT_STICKY
         }
+        if (stopPending) {
+            stopPending = false
+            stopSelf()
+            return START_NOT_STICKY
+        }
+        running = this
         // The plugin's recording lifecycle owns this service; the system
         // must not resurrect it with a null intent after a process kill.
         return START_NOT_STICKY
+    }
+
+    override fun onDestroy() {
+        if (running === this) running = null
+        super.onDestroy()
     }
 
     private fun createChannel() {
@@ -134,21 +172,57 @@ internal class RecordingForegroundService : Service() {
         private const val EXTRA_AUDIO = "audio"
 
         /**
-         * Starts the service. Throws when the platform refuses it —
-         * missing permission, or a background start on API 31+ — so the
-         * caller can fail the recording instead of starting one the
-         * system will kill seconds later.
+         * Main-thread handler that owns the three fields below. [start]
+         * and [stop] are called from other threads and only post here, so
+         * their effects are ordered with the service lifecycle callbacks,
+         * which the system also delivers on the main thread.
+         */
+        private val mainHandler = Handler(Looper.getMainLooper())
+
+        /** The instance currently in the foreground. Main thread only. */
+        private var running: RecordingForegroundService? = null
+
+        /**
+         * A [stop] arrived before the service entered the foreground;
+         * [onStartCommand] honors it once it has. Main thread only.
+         */
+        private var stopPending = false
+
+        /**
+         * Receives the reason when [onStartCommand] cannot enter the
+         * foreground. Invoked on the main thread, at most once per
+         * [start]. Main thread only.
+         */
+        private var failureListener: ((String) -> Unit)? = null
+
+        /**
+         * Starts the service. Throws when the platform is known to refuse
+         * it: a FOREGROUND_SERVICE* permission the host app did not
+         * declare (checked here, because that refusal otherwise surfaces
+         * inside the service where it cannot be turned into a result), or
+         * a background start on API 31+. The caller can then fail the
+         * recording instead of starting one the system will kill seconds
+         * later.
+         *
+         * A refusal that only shows up when the service enters the
+         * foreground is reported to [onFailure] on the main thread.
          */
         fun start(
             context: Context,
             config: ApiBackgroundRecordingConfig,
             audioEnabled: Boolean,
+            onFailure: (String) -> Unit,
         ) {
+            requireDeclaredPermissions(context, audioEnabled)
             val intent = Intent(context, RecordingForegroundService::class.java)
                 .putExtra(EXTRA_TITLE, config.notificationTitle)
                 .putExtra(EXTRA_TEXT, config.notificationText)
                 .putExtra(EXTRA_ICON, config.notificationIcon)
                 .putExtra(EXTRA_AUDIO, audioEnabled)
+            mainHandler.post {
+                stopPending = false
+                failureListener = onFailure
+            }
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
                 context.startForegroundService(intent)
             } else {
@@ -156,11 +230,64 @@ internal class RecordingForegroundService : Service() {
             }
         }
 
-        /** Stops the service; safe to call when it was never started. */
-        fun stop(context: Context) {
-            context.stopService(
-                Intent(context, RecordingForegroundService::class.java),
-            )
+        /**
+         * Throws a [SecurityException] naming every foreground-service
+         * permission the platform will enforce for this start and the
+         * host app has not declared. They are normal permissions, so
+         * "granted" means "declared in the manifest".
+         *
+         * The platform enforces FOREGROUND_SERVICE for apps targeting API
+         * 28+ and the per-type permissions for apps targeting API 34+, so
+         * an app targeting an older level is not held to them here.
+         */
+        private fun requireDeclaredPermissions(
+            context: Context,
+            audioEnabled: Boolean,
+        ) {
+            val targetSdk = context.applicationInfo.targetSdkVersion
+            val required = mutableListOf<String>()
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P &&
+                targetSdk >= Build.VERSION_CODES.P
+            ) {
+                required.add(Manifest.permission.FOREGROUND_SERVICE)
+            }
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE &&
+                targetSdk >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE
+            ) {
+                required.add(Manifest.permission.FOREGROUND_SERVICE_CAMERA)
+                if (audioEnabled) {
+                    required.add(Manifest.permission.FOREGROUND_SERVICE_MICROPHONE)
+                }
+            }
+            val missing = required.filter {
+                context.checkPermission(it, Process.myPid(), Process.myUid()) !=
+                    PackageManager.PERMISSION_GRANTED
+            }
+            if (missing.isNotEmpty()) {
+                throw SecurityException(
+                    "missing manifest permission(s): ${missing.joinToString()}",
+                )
+            }
+        }
+
+        /**
+         * Stops the service; safe to call from any thread and when it was
+         * never started. A service that has not entered the foreground
+         * yet is stopped by [onStartCommand] as soon as it has, never
+         * through Context.stopService: stopping it earlier makes the
+         * system crash the app for not calling startForeground.
+         */
+        fun stop() {
+            mainHandler.post {
+                failureListener = null
+                val service = running
+                if (service == null) {
+                    stopPending = true
+                } else {
+                    running = null
+                    service.stopSelf()
+                }
+            }
         }
     }
 }

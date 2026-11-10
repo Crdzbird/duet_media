@@ -173,9 +173,11 @@ class MethodChannelDuetMedia extends DuetMediaPlatform {
   final DuetMediaHostApi _hostApi;
   final String _messageChannelSuffix;
 
-  // Broadcast controllers are created lazily and torn down in [dispose], so a
-  // dispose() -> initialize() cycle re-arms cleanly (a closed broadcast
-  // controller cannot be reused).
+  /// Broadcast controllers are created lazily and live as long as this
+  /// instance. They are deliberately NOT closed in [dispose]: a listener
+  /// that subscribed before a dispose() and initialize() cycle (a
+  /// controller, a recovery helper, a widget) keeps receiving events from
+  /// the re-initialized session.
   StreamController<DuetCaptureEvent>? _eventController;
   StreamController<DuetAnalysisResult>? _analysisController;
   StreamController<DuetStreamFrame>? _streamFrameController;
@@ -470,6 +472,8 @@ class MethodChannelDuetMedia extends DuetMediaPlatform {
     try {
       await _hostApi.disposeCamera();
     } finally {
+      _analysisSuspendWhenIdle = false;
+      _analysisSuspended = false;
       _setState(const DuetUninitialized());
       if (_flutterApiSetUp) {
         DuetMediaFlutterApi.setUp(
@@ -478,20 +482,6 @@ class MethodChannelDuetMedia extends DuetMediaPlatform {
         );
         _flutterApiSetUp = false;
       }
-      // close() is deliberately not awaited: its future completes only
-      // after every listener received the done event, and a paused
-      // broadcast subscription (`await for` with a slow body) would hang
-      // dispose() indefinitely. Teardown must not depend on consumers.
-      unawaited(_eventController?.close());
-      unawaited(_analysisController?.close());
-      unawaited(_streamFrameController?.close());
-      unawaited(_rotationController?.close());
-      unawaited(_stateController?.close());
-      _eventController = null;
-      _analysisController = null;
-      _streamFrameController = null;
-      _rotationController = null;
-      _stateController = null;
     }
   }
 
@@ -520,7 +510,7 @@ class MethodChannelDuetMedia extends DuetMediaPlatform {
     _analysisSuspendWhenIdle = config.suspendWhenIdle;
     _analysisSuspended = false;
     await _hostApi.startFrameAnalysis(config.toApi());
-    _syncAnalysisSuspension();
+    await _syncAnalysisSuspension();
   }
 
   /// True when the active analysis configuration triggers platform-side
@@ -529,16 +519,27 @@ class MethodChannelDuetMedia extends DuetMediaPlatform {
   bool _analysisSuspendWhenIdle = false;
   bool _analysisSuspended = false;
 
-  /// Suspends analysis when nothing can observe it — no listener on
-  /// [analysisStream] and no auto-actions — and resumes on subscribe.
-  void _syncAnalysisSuspension() {
+  /// Suspends analysis when nothing can observe it (no listener on
+  /// [analysisStream] and no auto-actions) and resumes on subscribe.
+  ///
+  /// A rejected host call is logged and rolls the cached flag back, so the
+  /// next listener change retries instead of failing unhandled.
+  Future<void> _syncAnalysisSuspension() async {
     if (!_analysisSuspendWhenIdle) return;
     final idle =
         !(_analysisController?.hasListener ?? false) &&
         !_analysisHasSideEffects;
     if (idle == _analysisSuspended) return;
     _analysisSuspended = idle;
-    unawaited(setAnalysisSuspended(suspended: idle));
+    try {
+      await setAnalysisSuspended(suspended: idle);
+    } on PlatformException catch (e) {
+      if (_analysisSuspended == idle) _analysisSuspended = !idle;
+      debugPrint(
+        'duet_media: setAnalysisSuspended($idle) failed: '
+        '${e.message ?? e.code}',
+      );
+    }
   }
 
   @override
@@ -561,6 +562,8 @@ class MethodChannelDuetMedia extends DuetMediaPlatform {
   @override
   Future<void> stopFrameAnalysis() async {
     await _hostApi.stopFrameAnalysis();
+    _analysisSuspendWhenIdle = false;
+    _analysisSuspended = false;
   }
 
   @override

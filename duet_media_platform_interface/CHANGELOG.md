@@ -1,5 +1,14 @@
 # 0.6.0 (unreleased)
 
+- `MethodChannelDuetMedia` no longer closes its event streams in
+  `dispose()`. A listener attached before a dispose and initialize cycle
+  keeps receiving events from the new session.
+- `DuetFrameAnalysisConfig` equality now includes `analysisThreads`,
+  `modelOnMotionOnly`, `modelKeepAlive`, `powerProfile`,
+  `analysisDutyCycle` and `suspendWhenIdle`.
+- A rejected `setAnalysisSuspended` from idle-suspension is logged instead
+  of failing unhandled, and `stopFrameAnalysis` and `dispose` clear the
+  idle-suspension state.
 - `DuetDeviceCapabilities.maxConcurrentCameras` (floor 1),
   `.concurrentCameraSets`, `.supportsConcurrentCameras`,
   `.camerasFacing()`, and `DuetCameraDescription.physicalCameraIds`,

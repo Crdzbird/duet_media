@@ -2,6 +2,9 @@ import 'dart:async';
 import 'dart:ui';
 
 import 'package:duet_media/src/tracking/duet_detection_tracker.dart';
+import 'package:duet_media/src/widgets/detection_label.dart';
+import 'package:duet_media/src/widgets/duet_preview_orientation.dart';
+import 'package:duet_media/src/widgets/upright_frame.dart';
 import 'package:duet_media_platform_interface/duet_media_platform_interface.dart'
     show DuetAnalysisResult, DuetDetectedObject;
 import 'package:flutter/material.dart';
@@ -68,23 +71,31 @@ class _TrackAnim {
 /// modulated by detection score. Identity comes from the tracker, so a
 /// one-frame model flicker never restarts an animation.
 ///
-/// Place it in `DuetCameraPreview.overlay` (the upright-preview
-/// coordinate space) and feed it ONE camera's results:
+/// Place it in `DuetCameraPreview.overlay` and select ONE camera with
+/// [cameraId]:
 ///
 /// ```dart
 /// DuetCameraPreview(
 ///   media: media,
 ///   textureIds: ids,
 ///   overlay: DuetAnimatedDetectionOverlay(
-///     results: media.analysisStream
-///         .where((r) => r.cameraId == backCameraId),
+///     results: media.analysisStream,
+///     cameraId: backCameraId,
 ///   ),
 /// )
 /// ```
+///
+/// Pass the stream itself rather than one filtered inline: a stream built
+/// in `build` is a new object every time, which costs a new subscription
+/// on each parent rebuild. Changing [cameraId] restarts tracking, because
+/// identity does not carry across lenses. Boxes are painted in texture
+/// space; label chips are counter-rotated so they read upright inside the
+/// preview.
 class DuetAnimatedDetectionOverlay extends StatefulWidget {
   /// Creates an animated detection overlay.
   const DuetAnimatedDetectionOverlay({
     required this.results,
+    this.cameraId,
     this.animationDuration = const Duration(milliseconds: 180),
     this.exitFadeDuration = const Duration(milliseconds: 240),
     this.iouThreshold = 0.3,
@@ -96,8 +107,12 @@ class DuetAnimatedDetectionOverlay extends StatefulWidget {
     super.key,
   });
 
-  /// Analysis results for one camera (filter by cameraId in dual mode).
+  /// Analysis results to track and render.
   final Stream<DuetAnalysisResult> results;
+
+  /// When set, only results from this camera are tracked. Use it in dual
+  /// mode instead of filtering [results] inline.
+  final String? cameraId;
 
   /// Tween length for box movement between analyzed frames. Roughly the
   /// analysis cadence gives seamless gliding.
@@ -169,9 +184,33 @@ class DuetAnimatedDetectionOverlayState
               );
             }
           });
-    _subscription = widget.results
-        .where((r) => r.detections != null)
-        .listen((r) => _applyFrame(_tracker.update(r.detections!)));
+    _subscription = widget.results.listen(_onResult);
+  }
+
+  /// A different camera restarts tracking, because identity is
+  /// meaningless across lenses. A different stream only moves the
+  /// subscription (new one first, so a shared upstream never drops to
+  /// zero listeners) and keeps the tracks, so a stream rebuilt by the
+  /// parent on every build does not make boxes flicker.
+  @override
+  void didUpdateWidget(DuetAnimatedDetectionOverlay oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (widget.cameraId != oldWidget.cameraId) {
+      _tracker.reset();
+      _anims.clear();
+    }
+    if (widget.results == oldWidget.results) return;
+    final previous = _subscription;
+    _subscription = widget.results.listen(_onResult);
+    unawaited(previous?.cancel());
+  }
+
+  void _onResult(DuetAnalysisResult result) {
+    final cameraId = widget.cameraId;
+    if (cameraId != null && result.cameraId != cameraId) return;
+    final detections = result.detections;
+    if (detections == null) return;
+    _applyFrame(_tracker.update(detections));
   }
 
   void _applyFrame(DuetTrackedFrame frame) {
@@ -227,7 +266,7 @@ class DuetAnimatedDetectionOverlayState
     _controller.duration = onlyExits
         ? widget.exitFadeDuration
         : widget.animationDuration;
-    unawaited(_controller.forward(from: 0));
+    _controller.forward(from: 0);
     // Coasting tracks (not seen, not exited) simply hold their state.
     assert(
       seen.length <= _anims.length,
@@ -277,6 +316,7 @@ class DuetAnimatedDetectionOverlayState
 
   @override
   Widget build(BuildContext context) {
+    final orientation = DuetPreviewOrientation.maybeOf(context);
     return IgnorePointer(
       child: CustomPaint(
         size: Size.infinite,
@@ -284,6 +324,8 @@ class DuetAnimatedDetectionOverlayState
           boxes: paintedBoxes(),
           showLabels: widget.showLabels,
           showTrackIds: widget.showTrackIds,
+          quarterTurns: orientation?.quarterTurns ?? 0,
+          mirrored: orientation?.mirrored ?? false,
         ),
       ),
     );
@@ -295,14 +337,23 @@ class _AnimatedBoxPainter extends CustomPainter {
     required this.boxes,
     required this.showLabels,
     required this.showTrackIds,
+    required this.quarterTurns,
+    required this.mirrored,
   });
 
   final List<DuetPaintedBox> boxes;
   final bool showLabels;
   final bool showTrackIds;
+  final int quarterTurns;
+  final bool mirrored;
 
   @override
   void paint(Canvas canvas, Size size) {
+    final frame = UprightFrame(
+      textureSize: size,
+      quarterTurns: quarterTurns,
+      mirrored: mirrored,
+    );
     for (final b in boxes) {
       final rect = Rect.fromLTRB(
         b.rect.left * size.width,
@@ -321,33 +372,10 @@ class _AnimatedBoxPainter extends CustomPainter {
 
       if (!showLabels) continue;
       final id = showTrackIds ? ' #${b.trackId}' : '';
-      final text = TextPainter(
-        text: TextSpan(
-          text: '${b.object.label} ${(b.score * 100).round()}%$id',
-          style: const TextStyle(
-            color: Colors.black,
-            fontSize: 12,
-            fontWeight: FontWeight.w600,
-          ),
-        ),
-        textDirection: TextDirection.ltr,
-      )..layout();
-      const pad = 4.0;
-      final chipTop = (rect.top - text.height - 2 * pad).clamp(
-        0.0,
-        size.height - text.height - 2 * pad,
-      );
-      final chip = Rect.fromLTWH(
-        rect.left.clamp(0.0, size.width - text.width - 2 * pad),
-        chipTop,
-        text.width + 2 * pad,
-        text.height + 2 * pad,
-      );
-      canvas.drawRRect(
-        RRect.fromRectAndRadius(chip, const Radius.circular(4)),
-        Paint()..color = b.color.withValues(alpha: 0.85 * b.opacity),
-      );
-      text.paint(canvas, chip.topLeft + const Offset(pad, pad));
+      DetectionLabel(
+        text: '${b.object.label} ${(b.score * 100).round()}%$id',
+        color: b.color.withValues(alpha: 0.85 * b.opacity),
+      ).paint(canvas, rect, frame);
     }
   }
 
