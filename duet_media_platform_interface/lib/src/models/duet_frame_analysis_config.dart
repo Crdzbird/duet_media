@@ -296,5 +296,11 @@ final class DuetFrameAnalysisConfig extends Equatable {
     preferredDelegate,
     analysisLoadTarget,
     maxDetections,
+    analysisThreads,
+    modelOnMotionOnly,
+    modelKeepAlive,
+    powerProfile,
+    analysisDutyCycle,
+    suspendWhenIdle,
   ];
 }

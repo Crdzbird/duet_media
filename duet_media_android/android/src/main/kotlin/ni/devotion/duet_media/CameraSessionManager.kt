@@ -233,20 +233,22 @@ class CameraSessionManager(
             try {
                 RecordingForegroundService.start(
                     applicationContext, background, audioEnabled != false,
-                )
-                backgroundServiceRunning = true
+                ) { reason -> onBackgroundServiceFailed(reason) }
+                runOnMain { backgroundServiceRunning = true }
             } catch (e: Exception) {
                 throw FlutterError(
                     "background_recording_unavailable",
-                    "Could not start the recording foreground service: " +
-                        "${e.message}. The app must declare FOREGROUND_SERVICE " +
-                        "and (API 34+) FOREGROUND_SERVICE_CAMERA/" +
-                        "FOREGROUND_SERVICE_MICROPHONE — see the duet_media README.",
+                    backgroundServiceFailureMessage(e.message),
                 )
             }
         }
+        val session = activeSession
+        if (session == null) {
+            stopBackgroundService()
+            return
+        }
         try {
-            activeSession?.startRecording(
+            session.startRecording(
                 outputDirectory, videoBitrate, maxDurationMs, audioEnabled,
                 videoCodec, engine, timelapseSpeed, composite,
             )
@@ -258,16 +260,54 @@ class CameraSessionManager(
 
     /**
      * True while the recording foreground service is up, so it is stopped
-     * exactly once and only when this plugin started it.
+     * exactly once and only when this plugin started it. Main-thread
+     * confined: every writer hops through [runOnMain].
      */
     private var backgroundServiceRunning = false
 
-    /** Tears the keep-alive service down; safe to call when not running. */
+    /**
+     * Tears the keep-alive service down; safe to call from any thread and
+     * when the service is not running.
+     */
     internal fun stopBackgroundService() {
-        if (!backgroundServiceRunning) return
-        backgroundServiceRunning = false
-        RecordingForegroundService.stop(applicationContext)
+        runOnMain {
+            if (backgroundServiceRunning) {
+                backgroundServiceRunning = false
+                RecordingForegroundService.stop()
+            }
+        }
     }
+
+    /**
+     * The explicit end-of-recording signal from the active session. Sent
+     * once a recording is over or will never start: normal stop, auto-stop,
+     * a start that failed or was aborted, device loss and release. This,
+     * not the state strings Dart receives, is what retires the keep-alive
+     * service. Safe from any thread.
+     */
+    internal fun onRecordingEnded() {
+        stopBackgroundService()
+    }
+
+    /**
+     * The foreground service could not enter the foreground after it was
+     * started. Runs on the main thread. The recording itself is left
+     * alone (it keeps working while the app stays in the foreground); Dart
+     * learns that it will not survive backgrounding.
+     */
+    private fun onBackgroundServiceFailed(reason: String) {
+        backgroundServiceRunning = false
+        sendError(
+            "background_recording_unavailable",
+            backgroundServiceFailureMessage(reason),
+        )
+    }
+
+    private fun backgroundServiceFailureMessage(reason: String?): String =
+        "Could not start the recording foreground service: " +
+            "$reason. The app must declare FOREGROUND_SERVICE " +
+            "and (API 34+) FOREGROUND_SERVICE_CAMERA/" +
+            "FOREGROUND_SERVICE_MICROPHONE; see the duet_media README."
 
     fun pauseRecording() {
         activeSession?.pauseRecording()
@@ -491,13 +531,6 @@ class CameraSessionManager(
     }
 
     fun sendStateChanged(state: String) {
-        // Every path out of recording — stopRecording, the maxDuration
-        // auto-stop, thermal shutdown, device loss — lands here with a
-        // non-recording state, which makes this the one place that
-        // reliably retires the keep-alive service.
-        if (state != "recording" && state != "paused") {
-            stopBackgroundService()
-        }
         sendCaptureEvent(ApiCaptureEvent(type = "stateChanged", stateName = state))
     }
 

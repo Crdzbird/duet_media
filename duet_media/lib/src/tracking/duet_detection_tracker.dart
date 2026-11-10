@@ -1,6 +1,7 @@
 import 'dart:async';
 import 'dart:ui';
 
+import 'package:duet_media/src/tracking/shared_mapped_stream.dart';
 import 'package:duet_media_platform_interface/duet_media_platform_interface.dart'
     show DuetAnalysisResult, DuetDetectedObject, DuetDetectionBox;
 
@@ -209,7 +210,16 @@ class DuetDetectionTracker {
   /// Transforms an analysis stream into tracked frames. Results without
   /// detections (detector inactive) are skipped; empty detection lists
   /// still advance aging so exits fire.
-  Stream<DuetTrackedFrame> bind(Stream<DuetAnalysisResult> results) => results
-      .where((r) => r.detections != null)
-      .map((r) => update(r.detections!));
+  ///
+  /// The returned stream is a broadcast stream backed by one subscription
+  /// to [results], so any number of listeners see the same frames and the
+  /// tracker advances exactly once per analysis result.
+  Stream<DuetTrackedFrame> bind(Stream<DuetAnalysisResult> results) =>
+      sharedMappedStream(
+        results,
+        (result) => switch (result.detections) {
+          null => null,
+          final detections => update(detections),
+        },
+      );
 }

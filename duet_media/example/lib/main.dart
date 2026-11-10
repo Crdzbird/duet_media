@@ -896,15 +896,16 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
       cameraId: camera == DuetPreviewCamera.secondary ? cameraId : null,
       rotationDegrees: _uprightRotation(sensorOrientation, front: front),
       mirror: front,
+      controller: _controller,
+      minZoom: info?.minZoom ?? 1.0,
       maxZoom: info?.maxZoom ?? 8.0,
       onZoomChanged: (z) => _setStatus('Zoom ${z.toStringAsFixed(1)}x'),
       // Long-press locks AE/AF at the pressed point (F1.3); the badge in
       // the preview stack reflects it.
       onLockChanged: (locked) => setState(() => _aeAfLocked = locked),
       overlay: DuetDetectionOverlay(
-        results: _media.analysisStream.where(
-          (r) => cameraId == null || r.cameraId == cameraId,
-        ),
+        results: _media.analysisStream,
+        cameraId: cameraId,
       ),
     );
     preview = Center(child: preview);

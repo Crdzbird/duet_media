@@ -1,5 +1,47 @@
 # 0.6.0 (unreleased)
 
+- **Release builds keep every JNI method.** The consumer ProGuard rule
+  is now a full `-keep` for `NativeDetector`. The previous
+  `-keepclasseswithmembernames` let R8 remove `nDetectObjects`, which
+  fails the single `RegisterNatives` call and stops
+  `libduet_media_native.so` loading. Verified on a release APK by
+  `tools/release_jni_check.sh` (missing before, kept after), and on a
+  Pixel 7 Pro: the previous release build logs "Failed to register native
+  method ... nDetectObjects" when the library loads and never binds the
+  runtime; the fixed release build logs "TFLite runtime bound: yes".
+- A session rebuild that lands while a recording start is pending (for
+  example `startStreaming` right after `startRecording`) now rebuilds the
+  recording session instead of discarding the recording, and a superseded
+  configuration no longer touches the recorder or the file. Dual sessions
+  gain the per-camera configuration generation the single session had.
+- A camera open still in flight is tracked: `dispose`, `stopPreview` and
+  `switchCamera` close the device when it arrives instead of adopting it,
+  and a second `startPreview` no longer opens the camera twice. A second
+  `switchCamera` fails the first reply instead of dropping it.
+- The background-recording service checks the declared
+  `FOREGROUND_SERVICE*` permissions before starting and catches a refused
+  `startForeground`, reporting `background_recording_unavailable` instead
+  of crashing. Its lifetime follows an explicit recording-ended signal
+  from the session, so a failed start no longer leaves the notification
+  up and `autoCapturing` no longer stops it.
+- Session-configuration callbacks catch every exception, not only
+  `IllegalStateException`. A `CameraAccessException` there (seen on a
+  Pixel 7 Pro as `createDefaultRequest ... CAMERA_ERROR (3)` when a
+  dispose raced a camera open) used to kill the app from the camera
+  thread; it is now reported as `session_error`.
+- A JPEG that is delivered before its capture's `onCaptureStarted` is held
+  and matched instead of dropped. Both callbacks are posted to the camera
+  thread from different camera-service threads and their order is not
+  fixed; when the image came first the capture timed out after 5 seconds
+  ("Photo capture timed out"). Measured on a Pixel 7 Pro right after a
+  session start: 3 timeouts in 25 captures before, 0 in 20 after.
+- Device verification (Pixel 7 Pro, Android 16): `tools/hardware_smoke.sh`
+  passes, and the new `integration_test/session_races_test.dart` passes
+  three runs in a row. Against the previous commit that test loses the
+  recording (no file arrives) and crashes the app on dispose during an
+  open. The foreground-service change has not been exercised on a
+  device.
+
 - **The TFLite runtime is no longer packaged by this package.** The
   ~18 TFLite C API functions are resolved with `dlopen`/`dlsym` at
   model-load time (`tflite_runtime.{h,cpp}`), removing the `DT_NEEDED`
