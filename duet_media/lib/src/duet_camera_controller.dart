@@ -369,6 +369,11 @@ class DuetCameraController extends ValueNotifier<DuetCameraValue> {
         state: const DuetUninitialized(),
         isAnalyzing: false,
         isStreaming: false,
+        zoom: 1,
+        torchEnabled: false,
+        exposureOffset: 0,
+        focusLocked: false,
+        exposureLocked: false,
       ),
     );
     await initialize(
@@ -464,6 +469,14 @@ class DuetCameraController extends ValueNotifier<DuetCameraValue> {
     Duration timeout = const Duration(seconds: 10),
   }) => media.stopRecordingAndAwaitFile(timeout: timeout);
 
+  /// Stops recording and completes with the first [count] finished files;
+  /// see [DuetMedia.stopRecordingAndAwaitFiles]. Pass `count: 2` for a
+  /// dual-camera recording that is not composited.
+  Future<List<VideoFileReady>> stopRecordingAndAwaitFiles({
+    required int count,
+    Duration timeout = const Duration(seconds: 10),
+  }) => media.stopRecordingAndAwaitFiles(count: count, timeout: timeout);
+
   /// Pauses the active recording.
   Future<void> pauseRecording() => media.pauseRecording();
 
@@ -491,14 +504,31 @@ class DuetCameraController extends ValueNotifier<DuetCameraValue> {
   }
 
   /// Switches the active camera in place; see [DuetMedia.switchCamera].
-  Future<void> switchCamera(String cameraId) async {
+  ///
+  /// Calls are serialized: a switch requested while another is in flight
+  /// starts only after the first one settles, so a double tap on a flip
+  /// button cannot overlap two native switches. Zoom, exposure offset and
+  /// the focus and exposure locks are per-camera, so their tracked values
+  /// return to the defaults the new camera starts with.
+  Future<void> switchCamera(String cameraId) {
+    final next = _switchQueue.then((_) => _switchCameraNow(cameraId));
+    _switchQueue = next.then<void>((_) {}, onError: (Object _) {});
+    return next;
+  }
+
+  Future<void> _switchQueue = Future<void>.value();
+
+  Future<void> _switchCameraNow(String cameraId) async {
     await media.switchCamera(cameraId);
-    // Analysis/streaming stop on switch (lens-specific configuration).
     _update(
       (v) => v.copyWith(
         activeCameraId: cameraId,
         isAnalyzing: false,
         isStreaming: false,
+        zoom: 1,
+        exposureOffset: 0,
+        focusLocked: false,
+        exposureLocked: false,
       ),
     );
   }
@@ -613,7 +643,10 @@ class DuetCameraController extends ValueNotifier<DuetCameraValue> {
       await subscription.cancel();
     }
     _subscriptions.clear();
-    await media.dispose();
-    super.dispose();
+    try {
+      await media.dispose();
+    } finally {
+      super.dispose();
+    }
   }
 }

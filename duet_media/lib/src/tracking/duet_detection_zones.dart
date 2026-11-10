@@ -2,6 +2,7 @@ import 'dart:async';
 import 'dart:ui';
 
 import 'package:duet_media/src/tracking/duet_detection_tracker.dart';
+import 'package:duet_media/src/tracking/shared_mapped_stream.dart';
 import 'package:duet_media_platform_interface/duet_media_platform_interface.dart'
     show DuetDetectionBox;
 
@@ -218,6 +219,10 @@ class DuetZoneMonitor {
   }
 
   /// Transforms tracked frames into zone frames.
+  ///
+  /// The returned stream is a broadcast stream backed by one subscription
+  /// to [frames], so the monitor advances exactly once per tracked frame
+  /// however many listeners it has.
   Stream<DuetZoneFrame> bind(Stream<DuetTrackedFrame> frames) =>
-      frames.map(update);
+      sharedMappedStream(frames, update);
 }

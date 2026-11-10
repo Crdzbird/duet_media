@@ -242,7 +242,7 @@ class _DetectionPageState extends State<DetectionPage>
                         // tracks boxes between analyzed frames, which
                         // matters at the 4-8 fps a power profile allows.
                         overlay: DuetAnimatedDetectionOverlay(
-                          results: _controller.media.detectionStream,
+                          results: _controller.media.analysisStream,
                         ),
                       ),
               ),

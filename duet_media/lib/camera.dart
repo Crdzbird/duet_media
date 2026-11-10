@@ -60,3 +60,4 @@ export 'src/duet_camera_controller.dart';
 export 'src/duet_camera_recovery.dart';
 export 'src/duet_media.dart';
 export 'src/widgets/duet_camera_preview.dart';
+export 'src/widgets/duet_preview_orientation.dart';
