@@ -119,21 +119,27 @@ Texture(textureId: textures.primary);
 ### Interactive preview with detection overlay
 
 `DuetCameraPreview` wraps the raw texture with orientation correction and
-gestures (pinch-to-zoom, tap-to-focus, double-tap zoom reset), and its
-`overlay` slot shares the upright-preview coordinate space — exactly what
-`DuetDetectionOverlay` expects for live bounding boxes:
+gestures (pinch-to-zoom, tap-to-focus, double-tap zoom reset). Its
+`overlay` slot sits inside the preview's rotation and mirror, which is the
+texture space detection boxes are reported in, so `DuetDetectionOverlay`
+lines up with the pixels and still draws its labels upright:
 
 ```dart
 DuetCameraPreview(
   media: media,
   textureIds: textures,
+  minZoom: back.minZoom ?? 1.0,
   maxZoom: back.maxZoom ?? 8.0,
   overlay: DuetDetectionOverlay(
-    results: media.analysisStream
-        .where((r) => r.cameraId == back.id),
+    results: media.analysisStream,
+    cameraId: back.id,
   ),
 );
 ```
+
+Pass the stream itself and pick the camera with `cameraId`. A stream
+filtered inline is a new object on every build and makes the overlay
+resubscribe each time its parent rebuilds.
 
 Bounding boxes for every above-threshold detection arrive on
 `DuetAnalysisResult.detections` (normalized to the analyzed frame), so you

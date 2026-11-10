@@ -1,27 +1,36 @@
 import 'dart:async';
 
+import 'package:duet_media/src/widgets/detection_label.dart';
+import 'package:duet_media/src/widgets/duet_preview_orientation.dart';
+import 'package:duet_media/src/widgets/upright_frame.dart';
 import 'package:duet_media_platform_interface/duet_media_platform_interface.dart'
     show DuetAnalysisResult, DuetDetectionBox;
 import 'package:flutter/material.dart';
 
 /// Live bounding-box overlay for on-device detections.
 ///
-/// Feed it the plugin's `analysisStream` (filtered to one camera in dual
-/// mode) and stack it over the matching preview — most conveniently as
-/// `DuetCameraPreview.overlay`, which places it inside the preview's
-/// rotation/mirror transform so the normalized sensor-space boxes line up
-/// with the pixels without any coordinate math here:
+/// Feed it the plugin's `analysisStream` and stack it over the matching
+/// preview, most conveniently as `DuetCameraPreview.overlay`. That places
+/// it inside the preview's rotation and mirror, so the normalized
+/// sensor-space boxes line up with the pixels without any coordinate math
+/// here, and the label chips are counter-rotated so they still read
+/// upright:
 ///
 /// ```dart
 /// DuetCameraPreview(
 ///   media: media,
 ///   textureIds: ids,
 ///   overlay: DuetDetectionOverlay(
-///     results: media.analysisStream
-///         .where((r) => r.cameraId == backCameraId),
+///     results: media.analysisStream,
+///     cameraId: backCameraId,
 ///   ),
 /// )
 /// ```
+///
+/// Pass the stream itself and select the camera with [cameraId]. A stream
+/// built inline (`analysisStream.where(...)`) is a new object on every
+/// build, which forces a cancel and a new subscription each time the
+/// parent rebuilds.
 ///
 /// Boxes fade out after [retention] without a fresh result, so a paused
 /// analyzer never leaves stale boxes on screen.
@@ -29,6 +38,7 @@ class DuetDetectionOverlay extends StatefulWidget {
   /// Creates a detection overlay driven by [results].
   const DuetDetectionOverlay({
     required this.results,
+    this.cameraId,
     this.minScore = 0,
     this.color = const Color(0xFF64FFDA),
     this.showLabels = true,
@@ -36,9 +46,12 @@ class DuetDetectionOverlay extends StatefulWidget {
     super.key,
   });
 
-  /// Analysis results to render (already filtered to this preview's camera
-  /// when running dual analysis).
+  /// Analysis results to render.
   final Stream<DuetAnalysisResult> results;
+
+  /// When set, only results from this camera are drawn. Use it in dual
+  /// mode instead of filtering [results] inline.
+  final String? cameraId;
 
   /// Boxes scoring below this are not drawn (the native threshold already
   /// filtered once; this is a per-overlay tightening knob).
@@ -59,55 +72,58 @@ class DuetDetectionOverlay extends StatefulWidget {
 
 class _DuetDetectionOverlayState extends State<DuetDetectionOverlay> {
   List<DuetDetectionBox> _boxes = const [];
-  Stream<DuetAnalysisResult>? _subscribed;
   StreamSubscription<DuetAnalysisResult>? _subscription;
-  int _generation = 0;
+  Timer? _retention;
 
   @override
   void initState() {
     super.initState();
-    _subscribe();
-  }
-
-  @override
-  void didUpdateWidget(DuetDetectionOverlay oldWidget) {
-    super.didUpdateWidget(oldWidget);
-    if (!identical(widget.results, _subscribed)) {
-      unawaited(_subscription?.cancel());
-      _subscribe();
-    }
-  }
-
-  void _subscribe() {
-    _subscribed = widget.results;
     _subscription = widget.results.listen(_onResult);
   }
 
+  /// Subscribes to the new stream before cancelling the old one, so a
+  /// shared upstream never sees its listener count drop to zero.
+  @override
+  void didUpdateWidget(DuetDetectionOverlay oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (widget.cameraId != oldWidget.cameraId) _clear();
+    if (widget.results == oldWidget.results) return;
+    final previous = _subscription;
+    _subscription = widget.results.listen(_onResult);
+    unawaited(previous?.cancel());
+  }
+
+  void _clear() {
+    _retention?.cancel();
+    _boxes = const [];
+  }
+
+  /// Results without a detection list mean the detector is inactive, so
+  /// whatever is shown stays until [DuetDetectionOverlay.retention] ends.
   void _onResult(DuetAnalysisResult result) {
     if (!mounted) return;
+    final cameraId = widget.cameraId;
+    if (cameraId != null && result.cameraId != cameraId) return;
     final boxes = result.detections;
-    if (boxes == null) return; // detector inactive: keep whatever is shown
-    final generation = ++_generation;
+    if (boxes == null) return;
+    _retention?.cancel();
     setState(() => _boxes = boxes);
-    if (boxes.isNotEmpty) {
-      // Clear stale boxes if no newer result arrives within the retention
-      // window (analyzer stopped, camera covered, detection lost).
-      Future<void>.delayed(widget.retention, () {
-        if (mounted && _generation == generation) {
-          setState(() => _boxes = const []);
-        }
-      });
-    }
+    if (boxes.isEmpty) return;
+    _retention = Timer(widget.retention, () {
+      if (mounted) setState(() => _boxes = const []);
+    });
   }
 
   @override
   void dispose() {
+    _retention?.cancel();
     unawaited(_subscription?.cancel());
     super.dispose();
   }
 
   @override
   Widget build(BuildContext context) {
+    final orientation = DuetPreviewOrientation.maybeOf(context);
     return IgnorePointer(
       child: CustomPaint(
         size: Size.infinite,
@@ -116,6 +132,8 @@ class _DuetDetectionOverlayState extends State<DuetDetectionOverlay> {
           minScore: widget.minScore,
           color: widget.color,
           showLabels: widget.showLabels,
+          quarterTurns: orientation?.quarterTurns ?? 0,
+          mirrored: orientation?.mirrored ?? false,
         ),
       ),
     );
@@ -128,12 +146,16 @@ class _DetectionBoxPainter extends CustomPainter {
     required this.minScore,
     required this.color,
     required this.showLabels,
+    required this.quarterTurns,
+    required this.mirrored,
   });
 
   final List<DuetDetectionBox> boxes;
   final double minScore;
   final Color color;
   final bool showLabels;
+  final int quarterTurns;
+  final bool mirrored;
 
   @override
   void paint(Canvas canvas, Size size) {
@@ -141,7 +163,11 @@ class _DetectionBoxPainter extends CustomPainter {
       ..style = PaintingStyle.stroke
       ..strokeWidth = 2
       ..color = color;
-    final fill = Paint()..color = color.withValues(alpha: 0.85);
+    final frame = UprightFrame(
+      textureSize: size,
+      quarterTurns: quarterTurns,
+      mirrored: mirrored,
+    );
 
     for (final box in boxes) {
       if (box.score < minScore) continue;
@@ -157,34 +183,10 @@ class _DetectionBoxPainter extends CustomPainter {
       );
 
       if (!showLabels) continue;
-      final label = '${box.object.label} ${(box.score * 100).round()}%';
-      final text = TextPainter(
-        text: TextSpan(
-          text: label,
-          style: const TextStyle(
-            color: Colors.black,
-            fontSize: 12,
-            fontWeight: FontWeight.w600,
-          ),
-        ),
-        textDirection: TextDirection.ltr,
-      )..layout();
-      const pad = 4.0;
-      final chipTop = (rect.top - text.height - 2 * pad).clamp(
-        0.0,
-        size.height - text.height - 2 * pad,
-      );
-      final chip = Rect.fromLTWH(
-        rect.left.clamp(0.0, size.width - text.width - 2 * pad),
-        chipTop,
-        text.width + 2 * pad,
-        text.height + 2 * pad,
-      );
-      canvas.drawRRect(
-        RRect.fromRectAndRadius(chip, const Radius.circular(4)),
-        fill,
-      );
-      text.paint(canvas, chip.topLeft + const Offset(pad, pad));
+      DetectionLabel(
+        text: '${box.object.label} ${(box.score * 100).round()}%',
+        color: color.withValues(alpha: 0.85),
+      ).paint(canvas, rect, frame);
     }
   }
 
@@ -193,5 +195,7 @@ class _DetectionBoxPainter extends CustomPainter {
       oldDelegate.boxes != boxes ||
       oldDelegate.minScore != minScore ||
       oldDelegate.color != color ||
-      oldDelegate.showLabels != showLabels;
+      oldDelegate.showLabels != showLabels ||
+      oldDelegate.quarterTurns != quarterTurns ||
+      oldDelegate.mirrored != mirrored;
 }

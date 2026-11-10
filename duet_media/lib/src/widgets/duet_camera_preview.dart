@@ -1,8 +1,11 @@
 import 'dart:async';
 
+import 'package:duet_media/src/duet_camera_controller.dart';
 import 'package:duet_media/src/duet_media.dart';
+import 'package:duet_media/src/widgets/duet_preview_orientation.dart';
+import 'package:duet_media/src/widgets/preview_camera_target.dart';
 import 'package:duet_media_platform_interface/duet_media_platform_interface.dart'
-    show DuetExposureMode, DuetFocusMode, DuetTextureIds;
+    show DuetTextureIds;
 import 'package:flutter/gestures.dart' show kLongPressTimeout, kTouchSlop;
 import 'package:flutter/material.dart';
 
@@ -37,6 +40,7 @@ class DuetCameraPreview extends StatefulWidget {
   const DuetCameraPreview({
     required this.media,
     required this.textureIds,
+    this.controller,
     this.camera = DuetPreviewCamera.primary,
     this.cameraId,
     this.rotationDegrees,
@@ -46,16 +50,25 @@ class DuetCameraPreview extends StatefulWidget {
     this.tapAlsoSetsExposure = true,
     this.doubleTapResetsZoom = true,
     this.enableLongPressLock = true,
+    this.minZoom = 1.0,
     this.maxZoom = 8.0,
     this.overlay,
     this.onZoomChanged,
     this.onFocusPointSet,
     this.onLockChanged,
     super.key,
-  });
+  }) : assert(minZoom > 0, 'minZoom must be positive'),
+       assert(minZoom <= maxZoom, 'minZoom must not exceed maxZoom');
 
   /// The plugin instance the gestures drive.
   final DuetMedia media;
+
+  /// When set, zoom and the AE/AF lock go through this controller instead
+  /// of [media], so `DuetCameraValue.zoom`, `focusLocked` and
+  /// `exposureLocked` stay in step with the gestures, and a pinch starts
+  /// from the zoom the controller last set rather than from this widget's
+  /// own idea of it. Pass `controller.media` as [media].
+  final DuetCameraController? controller;
 
   /// Texture ids returned by [DuetMedia.initialize].
   final DuetTextureIds textureIds;
@@ -95,13 +108,21 @@ class DuetCameraPreview extends StatefulWidget {
   /// releases the lock and resumes continuous auto modes.
   final bool enableLongPressLock;
 
-  /// Upper bound for the pinch zoom level (the platform additionally
-  /// clamps to the camera's real range).
+  /// Lower bound for the pinch zoom level. Pass the camera's
+  /// `DuetCameraDescription.minZoom` to let a pinch reach the ultra-wide
+  /// range on cameras that report a value below 1.0.
+  final double minZoom;
+
+  /// Upper bound for the pinch zoom level. Pass the camera's
+  /// `DuetCameraDescription.maxZoom`; a bound above the real range leaves
+  /// a dead band at the end of the gesture.
   final double maxZoom;
 
-  /// Optional widget stacked over the preview (inside the rotation, so it
-  /// shares the upright-preview coordinate space — ideal for detection
-  /// overlays and grid lines).
+  /// Optional widget stacked over the preview, inside its rotation and
+  /// mirror. It therefore paints in texture space, the space detection
+  /// boxes are reported in, and can read the applied transform from
+  /// `DuetPreviewOrientation.maybeOf` to keep text upright (the bundled
+  /// detection overlays do).
   final Widget? overlay;
 
   /// Called whenever the pinch gesture changes the zoom level.
@@ -124,13 +145,12 @@ class _DuetCameraPreviewState extends State<DuetCameraPreview>
   double _zoom = 1;
   double _baseZoom = 1;
 
-  // Latest-wins coalescing: at most one setZoom call is ever in flight;
-  // while it runs, newer values overwrite _pendingZoom instead of queuing
-  // a channel call each. This is what keeps a fast pinch from rubber-band
-  // lagging behind a backlog of stale zoom commands.
+  /// Latest-wins coalescing: at most one setZoom call is ever in flight,
+  /// and while it runs newer values overwrite [_pendingZoom] instead of
+  /// queuing a channel call each, so a fast pinch never lags behind a
+  /// backlog of stale zoom commands.
   bool _zoomInFlight = false;
   double? _pendingZoom;
-  double _lastSentZoom = 1;
 
   Offset? _focusRingPosition;
   // Long-press AE/AF lock (F1.3): engaged by the manual long-press below,
@@ -188,46 +208,55 @@ class _DuetCameraPreviewState extends State<DuetCameraPreview>
     super.dispose();
   }
 
+  PreviewCameraTarget get _target => PreviewCameraTarget(
+    media: widget.controller?.media ?? widget.media,
+    controller: widget.controller,
+    cameraId: widget.cameraId,
+  );
+
   Future<void> _sendZoom(double zoom) async {
-    if (_zoomInFlight) {
-      _pendingZoom = zoom;
-      return;
-    }
+    _pendingZoom = zoom;
+    if (_zoomInFlight) return;
     _zoomInFlight = true;
-    try {
-      await widget.media.setZoom(zoom, cameraId: widget.cameraId);
-      _lastSentZoom = zoom;
-    } on Exception {
-      // Zoom is cosmetic; a rejected call must not break the gesture.
-    } finally {
-      _zoomInFlight = false;
-      final pending = _pendingZoom;
+    while (mounted && _pendingZoom != null) {
+      final next = _pendingZoom!;
       _pendingZoom = null;
-      if (pending != null && (pending - _lastSentZoom).abs() > 0.001) {
-        unawaited(_sendZoom(pending));
-      }
+      await _trySetZoom(next);
     }
+    _zoomInFlight = false;
+  }
+
+  /// Zoom is cosmetic: a rejected call must not break the gesture.
+  Future<void> _trySetZoom(double zoom) async {
+    try {
+      await _target.setZoom(zoom);
+    } on Exception catch (_) {}
   }
 
   void _onScaleStart(ScaleStartDetails details) {
+    _zoom = _target.trackedZoom ?? _zoom;
     _baseZoom = _zoom;
   }
 
+  /// A one-finger pan reports scale 1.0 the whole way and is ignored.
   void _onScaleUpdate(ScaleUpdateDetails details) {
-    // A one-finger pan reports scale 1.0 the whole way; ignore it.
     if (details.pointerCount < 2) return;
-    final zoom = (_baseZoom * details.scale).clamp(1.0, widget.maxZoom);
+    final zoom = (_baseZoom * details.scale).clamp(
+      widget.minZoom,
+      widget.maxZoom,
+    );
     if ((zoom - _zoom).abs() < 0.001) return;
-    setState(() => _zoom = zoom);
+    _zoom = zoom;
     widget.onZoomChanged?.call(zoom);
     unawaited(_sendZoom(zoom));
   }
 
   Future<void> _onDoubleTap() async {
-    if (_zoom == 1.0) return;
-    setState(() => _zoom = 1.0);
-    widget.onZoomChanged?.call(1);
-    await _sendZoom(1);
+    final reset = 1.0.clamp(widget.minZoom, widget.maxZoom);
+    if ((_target.trackedZoom ?? _zoom) == reset) return;
+    _zoom = reset;
+    widget.onZoomChanged?.call(reset);
+    await _sendZoom(reset);
   }
 
   /// Converts a local gesture position to the platform's normalized
@@ -244,19 +273,19 @@ class _DuetCameraPreviewState extends State<DuetCameraPreview>
   void _showFocusRing(Offset local) {
     _focusRingFadeOut?.cancel();
     setState(() => _focusRingPosition = local);
-    unawaited(_focusRing.forward(from: 0));
+    _focusRing.forward(from: 0);
     _focusRingFadeOut = Timer(const Duration(milliseconds: 900), () {
       if (mounted) setState(() => _focusRingPosition = null);
     });
   }
 
-  Future<void> _setLocked(bool locked) async {
+  Future<void> _setLocked(
+    PreviewCameraTarget target, {
+    required bool locked,
+  }) async {
+    await target.setLocked(locked: locked);
     _aeAfLocked = locked;
-    widget.onLockChanged?.call(locked);
-    final focus = locked ? DuetFocusMode.locked : DuetFocusMode.auto;
-    final exposure = locked ? DuetExposureMode.locked : DuetExposureMode.auto;
-    await widget.media.setFocusMode(focus, cameraId: widget.cameraId);
-    await widget.media.setExposureMode(exposure, cameraId: widget.cameraId);
+    if (mounted) widget.onLockChanged?.call(locked);
   }
 
   void _onPointerDown(PointerDownEvent event) {
@@ -296,44 +325,41 @@ class _DuetCameraPreviewState extends State<DuetCameraPreview>
   }
 
   /// Long-press: focus + expose on the pressed point, then lock both
-  /// there (the classic viewfinder AE/AF lock).
+  /// there (the classic viewfinder AE/AF lock). Best-effort, like
+  /// tap-to-focus.
   Future<void> _onLongPress(Offset local, Size size) async {
     if (size.width <= 0 || size.height <= 0) return;
+    final target = _target;
     final point = _normalizedPoint(local, size);
     _showFocusRing(local);
     try {
-      await widget.media.setFocusPoint(point, cameraId: widget.cameraId);
-      await widget.media.setExposurePoint(point, cameraId: widget.cameraId);
-      await _setLocked(true);
-      widget.onFocusPointSet?.call(point);
-    } on Exception {
-      // Best-effort, like tap-to-focus.
-    }
+      await target.setFocusPoint(point);
+      await target.setExposurePoint(point);
+      await _setLocked(target, locked: true);
+      if (mounted) widget.onFocusPointSet?.call(point);
+    } on Exception catch (_) {}
   }
 
+  /// A tap while AE/AF-locked releases the lock first, then focuses
+  /// normally: one gesture to get back to continuous auto. Focus taps are
+  /// best-effort; surfacing per-tap errors would only spam UIs on devices
+  /// without focus support.
   Future<void> _onTapUp(TapUpDetails details, Size size) async {
     if (_suppressNextTap) {
       _suppressNextTap = false;
       return;
     }
     if (size.width <= 0 || size.height <= 0) return;
+    final target = _target;
     final local = details.localPosition;
     final point = _normalizedPoint(local, size);
     _showFocusRing(local);
-
     try {
-      // A tap while AE/AF-locked releases the lock first, then focuses
-      // normally — one gesture to get back to continuous auto.
-      if (_aeAfLocked) await _setLocked(false);
-      await widget.media.setFocusPoint(point, cameraId: widget.cameraId);
-      if (widget.tapAlsoSetsExposure) {
-        await widget.media.setExposurePoint(point, cameraId: widget.cameraId);
-      }
-      widget.onFocusPointSet?.call(point);
-    } on Exception {
-      // Focus taps are best-effort; surfacing per-tap errors would just
-      // spam UIs on devices without focus support.
-    }
+      if (_aeAfLocked) await _setLocked(target, locked: false);
+      await target.setFocusPoint(point);
+      if (widget.tapAlsoSetsExposure) await target.setExposurePoint(point);
+      if (mounted) widget.onFocusPointSet?.call(point);
+    } on Exception catch (_) {}
   }
 
   @override
@@ -347,12 +373,18 @@ class _DuetCameraPreviewState extends State<DuetCameraPreview>
     Widget preview = Texture(textureId: textureId);
 
     final quarterTurns = (_rotationDegrees ~/ 90) % 4;
-    if (widget.overlay != null) {
-      // Overlays live inside the rotation so their coordinate space is the
-      // upright preview — the same space detection boxes are reported in.
+    final overlay = widget.overlay;
+    if (overlay != null) {
       preview = Stack(
         fit: StackFit.expand,
-        children: [preview, widget.overlay!],
+        children: [
+          preview,
+          DuetPreviewOrientation(
+            quarterTurns: quarterTurns,
+            mirrored: widget.mirror,
+            child: overlay,
+          ),
+        ],
       );
     }
     if (quarterTurns != 0) {

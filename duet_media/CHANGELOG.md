@@ -3,6 +3,36 @@
 Packaging release: the detection runtime becomes something an app opts
 into, so a camera-only app stops paying for it.
 
+Fixes from the 2026-11-10 review:
+
+- `DuetCameraController` and `DuetCameraRecovery` keep receiving events
+  after `reinitialize()`. They previously went silent, because the
+  platform closed its streams on dispose (fixed in
+  `duet_media_platform_interface`).
+- `stopRecordingAndAwaitFile` no longer leaves an unhandled
+  `TimeoutException` behind when `stopRecording` throws. New
+  `stopRecordingAndAwaitFiles(count:)` returns both files of a
+  dual-camera recording.
+- `DuetCameraController.switchCamera` calls are serialized, and zoom,
+  exposure offset and the AE/AF locks reset to the new camera's defaults.
+  `reinitialize()` resets every tracked control. `dispose()` always
+  reaches `super.dispose()`.
+- `DuetDetectionTracker.bind` and `DuetZoneMonitor.bind` return a
+  broadcast stream backed by one upstream subscription, so the tracker
+  advances once per frame however many listeners there are.
+- `DuetDetectionOverlay` and `DuetAnimatedDetectionOverlay` take a
+  `cameraId` and compare their stream by equality, so a parent rebuild no
+  longer cancels and resubscribes (which flapped `suspendWhenIdle`). The
+  animated overlay now follows a replaced stream.
+- Overlay labels read upright inside a rotated or mirrored
+  `DuetCameraPreview`. The preview publishes its transform through the new
+  `DuetPreviewOrientation` for custom overlays.
+- `DuetCameraPreview` gains `minZoom` (pinch can reach below 1.0) and an
+  optional `controller`, which keeps `DuetCameraValue.zoom` and the lock
+  flags in step with gestures. A gesture that finishes after the preview
+  is unmounted no longer invokes `onFocusPointSet` or `onLockChanged`, and
+  a pending zoom is dropped instead of sent.
+
 - **The TFLite runtime is now opt-in on Android.** `duet_media_android`
   binds the ~18 TFLite C API functions with `dlopen`/`dlsym` at
   model-load time instead of linking them, so `libduet_media_native.so`
