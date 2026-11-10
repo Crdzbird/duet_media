@@ -1,5 +1,12 @@
 # 0.6.0 (unreleased)
 
+- Fixed a compile break: `detector_load_model` takes a thread count since
+  the P3.6 change and the macOS analyzer still passed three arguments.
+  `flutter build macos` is now part of CI.
+- Photo captures start on the session queue and are refused with
+  `PHOTO_CAPTURE_FAILED` when the photo output has no enabled, active
+  video connection, matching iOS.
+
 - Reports `maxConcurrentCameras: 1` and an empty
   `concurrentCameraSets`: `AVCaptureMultiCamSession` is iOS-only.
 - Reports `supportsObjectDetection: false` in

@@ -1,5 +1,11 @@
 # 0.6.0 (unreleased)
 
+- Every photo capture (manual, timed and detection-triggered) now starts
+  on the session queue and is refused with `PHOTO_CAPTURE_FAILED` when
+  the photo output has no enabled, active video connection.
+  `AVCapturePhotoOutput.capturePhoto` raises an Objective-C exception in
+  that state. Builds; not yet run on an iPhone.
+
 - **The TFLite runtime is now opt-in.** `TensorFlowLiteC` and the
   `GUARD_NEST_TFLITE` define are declared only when the app depends on
   `duet_media_detection`; otherwise `object_detector.cpp` is excluded
