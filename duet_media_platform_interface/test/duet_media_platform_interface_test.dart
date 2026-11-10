@@ -119,10 +119,18 @@ void main() {
   group('DuetMediaPlatformInterface', () {
     late DuetMediaPlatform duetMediaPlatform;
 
+    /// The platform instance is a process-wide global. Restoring it keeps
+    /// other suites honest when every test file runs in one isolate, which
+    /// is how `very_good test --optimization` runs them in CI.
+    late DuetMediaPlatform previousPlatform;
+
     setUp(() {
+      previousPlatform = DuetMediaPlatform.instance;
       duetMediaPlatform = DuetMediaMock();
       DuetMediaPlatform.instance = duetMediaPlatform;
     });
+
+    tearDown(() => DuetMediaPlatform.instance = previousPlatform);
 
     group('queryDeviceCapabilities', () {
       test('returns capabilities', () async {
