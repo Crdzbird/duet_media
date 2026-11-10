@@ -108,6 +108,7 @@ final class FrameAnalyzer {
         // queue: it must never stall the calling camera queue, and the queue
         // hop also serializes it against any in-flight inference.
         let modelPath = config.modelPath
+        let threads = Int32(clamping: config.analysisThreads ?? 0)
         analysisQueue.async { [weak self] in
             guard let self = self else { return }
             detector_reset(self.detectorContext)
@@ -117,7 +118,8 @@ final class FrameAnalyzer {
                 // always returns 0 with "TFLite is not linked on this
                 // platform" — surfaced as model_load_failed, matching the
                 // load-failure contract of the mobile implementations.
-                let loaded = detector_load_model(self.detectorContext, path, 0) != 0
+                let loaded = detector_load_model(
+                    self.detectorContext, path, 0, threads) != 0
                 if !loaded {
                     // Per-context message from the C library, read on this
                     // thread immediately after the failing call (the bridge

@@ -120,9 +120,9 @@ final class DualCameraSession: NSObject, CameraSessionProtocol {
     /// In-flight photo captures keyed by their settings' uniqueID.
     /// `AVCapturePhotoOutput` does not retain capture delegates, so each
     /// capture's `PhotoCaptureDelegate` is kept alive here until its final
-    /// callback. Entries are added from whichever queue triggered the capture
-    /// (plugin camera queue, sessionQueue, or a video queue's timer) and
-    /// removed on the photo output's delegate queue — hence the lock.
+    /// callback. Entries are added on `sessionQueue` (every capture starts
+    /// there, see `capturePhoto`) and removed on the photo output's delegate
+    /// queue, hence the lock.
     private let photoDelegatesLock = NSLock()
     private var photoDelegates: [Int64: PhotoCaptureDelegate] = [:]
 
@@ -447,33 +447,63 @@ final class DualCameraSession: NSObject, CameraSessionProtocol {
         flashMode: String?,
         completion: @escaping (Result<String, Error>) -> Void
     ) {
-        let targetId = cameraId ?? backCameraId
-        let photoOutput = targetId == frontCameraId
-            ? frontPhotoOutput
-            : backPhotoOutput
-        // Same settings helper as detection photos: an explicit quality
-        // requests JPEG at quality/100; nil keeps the platform defaults.
-        let settings = detectionPhotoSettings(
-            for: photoOutput, jpegQuality: jpegQuality
-        )
-        applyFlashMode(flashMode, to: settings, output: photoOutput)
-        capturePhoto(
-            with: settings,
-            from: photoOutput,
-            cameraId: targetId,
-            directory: nil,
-            completion: completion
-        )
+        sessionQueue.async { [weak self] in
+            guard let self = self else {
+                completion(.failure(PigeonError(
+                    code: "PHOTO_CAPTURE_FAILED",
+                    message: "Session released",
+                    details: nil)))
+                return
+            }
+            let targetId = cameraId ?? self.backCameraId
+            let photoOutput = targetId == self.frontCameraId
+                ? self.frontPhotoOutput
+                : self.backPhotoOutput
+            // Same settings helper as detection photos: an explicit quality
+            // requests JPEG at quality/100; nil keeps the platform defaults.
+            let settings = detectionPhotoSettings(
+                for: photoOutput, jpegQuality: jpegQuality
+            )
+            applyFlashMode(flashMode, to: settings, output: photoOutput)
+            self.capturePhoto(
+                with: settings,
+                from: photoOutput,
+                cameraId: targetId,
+                directory: nil,
+                completion: completion
+            )
+        }
     }
 
-    /// Starts one photo capture with its own `PhotoCaptureDelegate`, retained
-    /// in `photoDelegates` until the capture's final callback (the output
-    /// does not retain delegates). Safe to call from any queue — concurrent
-    /// captures from different triggers each keep their own camera id,
-    /// directory and completion.
+    /// Must run on `sessionQueue`. Whether [photoOutput] can take a capture
+    /// right now: it is attached to the session and has a video connection
+    /// that is enabled and active. `AVCapturePhotoOutput.capturePhoto` raises
+    /// an Objective-C exception (a crash, not a throw) when that does not
+    /// hold, which is the case for a camera whose `configureCamera` returned
+    /// before its photo output and photo connection were added.
+    private func photoOutputIsReadyOnSessionQueue(
+        _ photoOutput: AVCapturePhotoOutput
+    ) -> Bool {
+        guard multiCamSession.outputs.contains(where: { $0 === photoOutput }),
+              let connection = photoOutput.connection(with: .video)
+        else { return false }
+        return connection.isEnabled && connection.isActive
+    }
+
+    /// Must run on `sessionQueue`, so a capture can never land inside a
+    /// begin/commitConfiguration pair. Starts one photo capture with its own
+    /// `PhotoCaptureDelegate`, retained in `photoDelegates` until the
+    /// capture's final callback (the output does not retain delegates).
+    /// Concurrent captures from different triggers each keep their own
+    /// camera id, directory and completion.
     ///
     /// A nil [completion] means an auto/detection capture: the result is
     /// delivered as a `photoCaptured` or error capture event instead.
+    ///
+    /// When [photoOutput] is not ready (see
+    /// `photoOutputIsReadyOnSessionQueue`) no capture is started and the
+    /// failure is reported once with the `PHOTO_CAPTURE_FAILED` code: through
+    /// [completion] when there is one, as an error capture event otherwise.
     private func capturePhoto(
         with settings: AVCapturePhotoSettings,
         from photoOutput: AVCapturePhotoOutput,
@@ -481,6 +511,23 @@ final class DualCameraSession: NSObject, CameraSessionProtocol {
         directory: String?,
         completion: ((Result<String, Error>) -> Void)?
     ) {
+        guard photoOutputIsReadyOnSessionQueue(photoOutput) else {
+            let message = "Photo capture unavailable: camera \(cameraId) "
+                + "has no active video connection"
+            if let completion = completion {
+                completion(.failure(PigeonError(
+                    code: "PHOTO_CAPTURE_FAILED",
+                    message: message,
+                    details: nil)))
+            } else {
+                sendError(
+                    message: message,
+                    code: "PHOTO_CAPTURE_FAILED",
+                    cameraId: cameraId
+                )
+            }
+            return
+        }
         let delegate = PhotoCaptureDelegate(
             uniqueID: settings.uniqueID,
             cameraId: cameraId,
@@ -1090,6 +1137,7 @@ final class DualCameraSession: NSObject, CameraSessionProtocol {
         }
     }
 
+    /// Must run on `sessionQueue` (it starts a capture, see `capturePhoto`).
     /// Captures a detection-triggered photo from the detecting camera
     /// through the auto-capture path so a `photoCaptured` event reaches
     /// Dart. [directory] overrides the platform temp dir for this capture
@@ -1813,14 +1861,20 @@ final class DualCameraSession: NSObject, CameraSessionProtocol {
         return discoverySession.devices.first
     }
 
+    /// Called from the back video queue (the timed auto-capture timer and
+    /// the frame-interval counter in `captureOutput`); hops to
+    /// `sessionQueue`, where every capture starts.
     private func captureAutoPhoto() {
-        capturePhoto(
-            with: AVCapturePhotoSettings(),
-            from: backPhotoOutput,
-            cameraId: backCameraId,
-            directory: nil,
-            completion: nil
-        )
+        sessionQueue.async { [weak self] in
+            guard let self = self else { return }
+            self.capturePhoto(
+                with: AVCapturePhotoSettings(),
+                from: self.backPhotoOutput,
+                cameraId: self.backCameraId,
+                directory: nil,
+                completion: nil
+            )
+        }
     }
 }
 
