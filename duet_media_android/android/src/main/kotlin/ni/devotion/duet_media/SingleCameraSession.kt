@@ -4,6 +4,7 @@ import android.annotation.SuppressLint
 import android.content.Context
 import android.graphics.ImageFormat
 import android.hardware.camera2.*
+import android.media.Image
 import android.media.ImageReader
 import android.media.MediaRecorder
 import android.os.Build
@@ -220,6 +221,61 @@ class SingleCameraSession(
     // the wrong frame.
     private var pendingPhotoTimestamp: Long? = null
 
+    /**
+     * A JPEG that arrived before its capture's onCaptureStarted. Both are
+     * posted to cameraHandler from different camera-service threads, so
+     * the image can be dispatched first; measured on a Pixel 7 Pro, that
+     * happened in roughly one capture in five right after a session
+     * start. Dropping it left the capture to time out. It is held here
+     * until onCaptureStarted supplies the timestamp to match it against
+     * (see [resolveEarlyPhoto]). Camera-thread confined.
+     */
+    private var earlyPhotoImage: Image? = null
+
+    /** Closes and forgets a held early JPEG, if any. */
+    private fun dropEarlyPhoto() {
+        earlyPhotoImage?.close()
+        earlyPhotoImage = null
+    }
+
+    /**
+     * Called from onCaptureStarted once the pending capture's sensor
+     * timestamp is known: delivers the held early JPEG when it is this
+     * capture's frame, and drops it when it belongs to an earlier one.
+     */
+    private fun resolveEarlyPhoto(timestamp: Long) {
+        val early = earlyPhotoImage ?: return
+        earlyPhotoImage = null
+        if (early.timestamp == timestamp) deliverPhoto(early) else early.close()
+    }
+
+    /**
+     * Resolves the pending capture with [image]: writes the JPEG, emits
+     * photoCaptured, completes the caller and closes the image.
+     */
+    private fun deliverPhoto(image: Image) {
+        cancelPhotoWatchdog()
+        val callback = pendingPhoto
+        val path = pendingPhotoPath
+        pendingPhoto = null
+        pendingPhotoPath = null
+        pendingPhotoTimestamp = null
+        try {
+            if (callback != null && path != null) {
+                val buffer = image.planes[0].buffer
+                val bytes = ByteArray(buffer.remaining())
+                buffer.get(bytes)
+                FileOutputStream(File(path)).use { it.write(bytes) }
+                sessionManager.sendPhotoCaptured(path, cameraId)
+                callback(Result.success(path))
+            }
+        } catch (e: Exception) {
+            callback?.invoke(Result.failure(e))
+        } finally {
+            image.close()
+        }
+    }
+
     // Pending switchCamera result: armed by switchCamera, resolved by the
     // first completed capture on the NEW camera's session — i.e. only once
     // frames from the new camera are demonstrably flowing into the texture.
@@ -257,6 +313,64 @@ class SingleCameraSession(
      */
     private fun invalidateInFlightSessions() {
         sessionGeneration++
+    }
+
+    /**
+     * Identifies the camera open this session currently wants. Bumped for
+     * every openCamera call and by everything that makes an in-flight open
+     * unwanted (see [invalidateInFlightOpen]), so the open callbacks can
+     * tell whether the device they were handed is still the one to bind.
+     *
+     * openCamera is asynchronous: onOpened lands on cameraHandler whenever
+     * the camera service finishes, which can be after a release, a switch
+     * to another camera or a stopPreview. A stale onOpened closes the
+     * device it was given instead of adopting it. Camera-thread confined.
+     */
+    private var openGeneration = 0
+
+    /**
+     * True from an openCamera call until its first callback, while that
+     * open is still the wanted one. A second startPreview in that window
+     * must not open the camera again: two clients of one id evict each
+     * other and the loser's callbacks tear the session down.
+     * Camera-thread confined.
+     */
+    private var openInFlight = false
+
+    /**
+     * Opens, of any generation, whose first callback has not arrived yet.
+     * [release] keeps the camera thread alive until they have settled (or
+     * a timeout passes): a device delivered to a dead looper is never
+     * handed to anyone and therefore never closed. Camera-thread confined.
+     */
+    private var unsettledOpens = 0
+
+    /**
+     * Set by [release]. A released session opens nothing and adopts
+     * nothing. Camera-thread confined.
+     */
+    private var released = false
+
+    /**
+     * Makes any open still in flight unwanted: its onOpened will close the
+     * device instead of binding it. Called by release, switchCamera and
+     * stopPreview.
+     */
+    private fun invalidateInFlightOpen() {
+        openGeneration++
+        openInFlight = false
+    }
+
+    /**
+     * One open reached its first callback. Lets a released session's
+     * camera thread quit once the last outstanding open has been closed,
+     * behind the same short delay [release] uses for close callbacks.
+     */
+    private fun openSettled() {
+        unsettledOpens--
+        if (released && unsettledOpens == 0) {
+            cameraHandler.postDelayed({ cameraThread.quitSafely() }, 300L)
+        }
     }
 
     // elapsedRealtime at switchCamera entry; only read while a switch is
@@ -339,30 +453,60 @@ class SingleCameraSession(
 
     @SuppressLint("MissingPermission")
     private fun startPreviewOnCameraThread() {
+        if (released) return
         // Idempotent: a second open would leak the first CameraDevice and can
         // hit "max cameras in use". After stopPreview() the device stays open
         // but the capture session is gone — re-arm it (the rebuild re-attaches
         // the analysis/streaming surface) instead of silently doing nothing.
         if (cameraDevice != null) {
-            if (captureSession == null) createPreviewSession()
+            if (captureSession == null) rebuildPreviewSession()
             return
         }
+        if (openInFlight) return
         val cameraManager = context.getSystemService(Context.CAMERA_SERVICE) as CameraManager
-        cameraManager.openCamera(cameraId, object : CameraDevice.StateCallback() {
-            override fun onOpened(camera: CameraDevice) {
-                cameraDevice = camera
-                setupPhotoReader()
-                createPreviewSession()
-            }
+        val generation = ++openGeneration
+        openInFlight = true
+        unsettledOpens++
+        var settled = false
+        fun settle() {
+            if (settled) return
+            settled = true
+            openSettled()
+        }
+        try {
+            cameraManager.openCamera(cameraId, object : CameraDevice.StateCallback() {
+                override fun onOpened(camera: CameraDevice) {
+                    settle()
+                    if (generation != openGeneration) {
+                        camera.close()
+                        return
+                    }
+                    openInFlight = false
+                    cameraDevice = camera
+                    setupPhotoReader()
+                    createPreviewSession()
+                }
 
-            override fun onDisconnected(camera: CameraDevice) {
-                handleDeviceLost(camera, "camera_disconnected", "Camera disconnected")
-            }
+                override fun onDisconnected(camera: CameraDevice) {
+                    settle()
+                    handleDeviceLost(
+                        camera, generation,
+                        "camera_disconnected", "Camera disconnected",
+                    )
+                }
 
-            override fun onError(camera: CameraDevice, error: Int) {
-                handleDeviceLost(camera, "camera_error", "Camera error: $error")
-            }
-        }, cameraHandler)
+                override fun onError(camera: CameraDevice, error: Int) {
+                    settle()
+                    handleDeviceLost(
+                        camera, generation, "camera_error", "Camera error: $error",
+                    )
+                }
+            }, cameraHandler)
+        } catch (e: Exception) {
+            settle()
+            if (generation == openGeneration) openInFlight = false
+            throw e
+        }
     }
 
     /**
@@ -385,9 +529,25 @@ class SingleCameraSession(
      * Runs on [cameraHandler] (Camera2 device callbacks are delivered
      * there); the analyzer's native close stays posted per the analyzer
      * teardown contract.
+     *
+     * Only the current camera tears the session down: [camera] must be the
+     * bound [cameraDevice], or the open identified by [generation] must
+     * still be the wanted one and not have bound a device yet (an open
+     * that failed). A callback for any other device, such as an open that
+     * a switch, a stopPreview or a release has since made unwanted, only
+     * closes that device.
      */
-    private fun handleDeviceLost(camera: CameraDevice, errorCode: String, errorMessage: String) {
+    private fun handleDeviceLost(
+        camera: CameraDevice,
+        generation: Int,
+        errorCode: String,
+        errorMessage: String,
+    ) {
         camera.close()
+        val lostBoundDevice = camera === cameraDevice
+        val lostWantedOpen = cameraDevice == null && generation == openGeneration
+        if (!lostBoundDevice && !lostWantedOpen) return
+        openInFlight = false
         cameraDevice = null
         invalidateInFlightSessions()
         failPendingSwitch(errorCode, errorMessage)
@@ -398,6 +558,7 @@ class SingleCameraSession(
             // path is still cleared there).
             stopRecordingOnCameraThread()
         }
+        abandonPendingRecordingStart()
 
         captureSession?.close()
         captureSession = null
@@ -428,6 +589,7 @@ class SingleCameraSession(
             pendingPhoto = null
             pendingPhotoPath = null
             pendingPhotoTimestamp = null
+            dropEarlyPhoto()
             callback(Result.failure(IllegalStateException("Camera lost: $errorMessage")))
         }
 
@@ -452,6 +614,11 @@ class SingleCameraSession(
                 "Composite recording requires a dual-camera session",
                 cameraId,
             )
+            runOnCameraThread {
+                if (!isRecording && !recordingStartPending) {
+                    sessionManager.onRecordingEnded()
+                }
+            }
             return
         }
         runOnCameraThread {
@@ -473,6 +640,7 @@ class SingleCameraSession(
     ) {
         val device = cameraDevice ?: run {
             sessionManager.sendError("no_camera", "Camera not opened", cameraId)
+            sessionManager.onRecordingEnded()
             return
         }
         if (isRecording || recordingStartPending) {
@@ -547,6 +715,7 @@ class SingleCameraSession(
             recordingEngine = null
             currentOutputPath = null
             sessionManager.sendError("recording_error", "Failed to start recording: ${e.message}", cameraId)
+            sessionManager.onRecordingEnded()
         }
     }
 
@@ -617,6 +786,7 @@ class SingleCameraSession(
         recordingEngine = null
         isRecording = false
         isPaused = false
+        sessionManager.onRecordingEnded()
 
         if (recorderStopped) {
             currentOutputPath?.let { path ->
@@ -630,8 +800,19 @@ class SingleCameraSession(
         createPreviewSession()
     }
 
+    /**
+     * Closes the capture session and keeps the device open. An open still
+     * in flight is made unwanted (its device is closed on arrival, and the
+     * next startPreview opens again), and so is a preview configuration
+     * still in flight, so neither can bring the preview back after this
+     * returns. Recording configurations are left alone: an in-flight
+     * recording start still has to resolve through its own callbacks.
+     */
     override fun stopPreview() {
         runOnCameraThread {
+            invalidateInFlightOpen()
+            failPendingSwitch("session_error", "Preview stopped during camera switch")
+            if (!isRecording && !recordingStartPending) invalidateInFlightSessions()
             captureSession?.close()
             captureSession = null
             repeatingBuilder = null
@@ -700,6 +881,7 @@ class SingleCameraSession(
         // Set by onCaptureStarted once this capture's exposure begins; the
         // JPEG listener drops any image whose timestamp does not match.
         pendingPhotoTimestamp = null
+        dropEarlyPhoto()
 
         try {
             // Single still capture into the persistent JPEG target on the
@@ -733,6 +915,7 @@ class SingleCameraSession(
                         // this capture with the wrong frame.
                         if (pendingPhoto === onResult) {
                             pendingPhotoTimestamp = timestamp
+                            resolveEarlyPhoto(timestamp)
                         }
                     }
 
@@ -751,6 +934,7 @@ class SingleCameraSession(
                         pendingPhoto = null
                         pendingPhotoPath = null
                         pendingPhotoTimestamp = null
+                        dropEarlyPhoto()
                         onResult(
                             Result.failure(
                                 IllegalStateException(
@@ -770,6 +954,7 @@ class SingleCameraSession(
                 pendingPhoto = null
                 pendingPhotoPath = null
                 pendingPhotoTimestamp = null
+                dropEarlyPhoto()
                 photoWatchdog = null
                 onResult(Result.failure(IllegalStateException("Photo capture timed out")))
             }
@@ -779,6 +964,7 @@ class SingleCameraSession(
             pendingPhoto = null
             pendingPhotoPath = null
             pendingPhotoTimestamp = null
+            dropEarlyPhoto()
             onResult(Result.failure(e))
         }
     }
@@ -1037,7 +1223,15 @@ class SingleCameraSession(
     }
 
     override fun switchCamera(cameraId: String, onResult: (Result<Unit>) -> Unit) {
-        runOnCameraThread {
+        val posted = runOnCameraThread {
+            if (released) {
+                onResult(
+                    Result.failure(
+                        FlutterError("session_error", "Camera session released"),
+                    ),
+                )
+                return@runOnCameraThread
+            }
             if (isRecording || recordingStartPending) {
                 onResult(
                     Result.failure(
@@ -1063,7 +1257,11 @@ class SingleCameraSession(
                 return@runOnCameraThread
             }
 
-            val wasPreviewing = cameraDevice != null
+            val wasPreviewing = cameraDevice != null || openInFlight
+
+            failPendingSwitch(
+                "session_error", "Camera switch superseded by a newer switch",
+            )
 
             // Lens-specific consumers stop: the analyzer stamps results with
             // the old lens/camera id and the streamer tags frames with it.
@@ -1081,6 +1279,7 @@ class SingleCameraSession(
             // baselines/pixel-7-pro.md, P3.5).
             // Any session still configuring on the outgoing camera is now
             // irrelevant — its onConfigured lands after this teardown.
+            invalidateInFlightOpen()
             invalidateInFlightSessions()
             captureSession?.close()
             captureSession = null
@@ -1109,6 +1308,13 @@ class SingleCameraSession(
                 // startPreview.
                 onResult(Result.success(Unit))
             }
+        }
+        if (!posted) {
+            onResult(
+                Result.failure(
+                    FlutterError("session_error", "Camera session released"),
+                ),
+            )
         }
     }
 
@@ -1398,7 +1604,10 @@ class SingleCameraSession(
             try {
                 releaseOnCameraThread()
             } finally {
-                cameraHandler.postDelayed({ cameraThread.quitSafely() }, 300L)
+                cameraHandler.postDelayed(
+                    { cameraThread.quitSafely() },
+                    if (unsettledOpens > 0) OPEN_SETTLE_TIMEOUT_MS else 300L,
+                )
                 onReleased()
             }
         }
@@ -1407,8 +1616,14 @@ class SingleCameraSession(
         if (!posted) onReleased()
     }
 
-    /** The body of [release], confined to the camera thread. */
+    /**
+     * The body of [release], confined to the camera thread. Marks the
+     * session released and makes any open still in flight unwanted, so a
+     * device that arrives afterwards is closed rather than bound.
+     */
     private fun releaseOnCameraThread() {
+        released = true
+        invalidateInFlightOpen()
         stopAutoCapture()
         cancelRecordingAutoStop()
         isDetectionRecording = false
@@ -1428,7 +1643,9 @@ class SingleCameraSession(
             }
             recordingEngine = null
             isRecording = false
+            sessionManager.onRecordingEnded()
         }
+        abandonPendingRecordingStart()
         captureSession?.close()
         captureSession = null
         repeatingBuilder = null
@@ -1438,6 +1655,7 @@ class SingleCameraSession(
         pendingPhoto = null
         pendingPhotoPath = null
         pendingPhotoTimestamp = null
+        dropEarlyPhoto()
         failPendingSwitch("session_error", "Session released")
         invalidateInFlightSessions()
         cameraDevice?.close()
@@ -1767,15 +1985,40 @@ class SingleCameraSession(
     /**
      * Rebuilds the preview session, optionally including the analysis
      * [ImageReader] surface if frame analysis is currently active.
+     *
+     * A recording start whose session is still configuring counts as a
+     * recording here: a preview session built over it would supersede the
+     * recording configuration and the recording would never start.
      */
     private fun rebuildPreviewSession() {
-        if (isRecording) {
+        if ((isRecording || recordingStartPending) && recordingEngine != null) {
             // During recording we rebuild the recording session instead
             val device = cameraDevice ?: return
             createRecordingSession(device)
         } else {
             createPreviewSession()
         }
+    }
+
+    /**
+     * Drops a recording start that can no longer complete because the
+     * camera it was configuring on is gone (device lost, session released)
+     * or its start failed: releases the prepared, never-started engine,
+     * deletes the empty output file, clears the start flags and tells the
+     * session manager no recording is coming. No-op unless a start is
+     * pending, and never touches a recording that is already live.
+     */
+    private fun abandonPendingRecordingStart() {
+        if (!recordingStartPending || isRecording) return
+        recordingStartPending = false
+        recordingStartAborted = false
+        isDetectionRecording = false
+        cancelRecordingAutoStop()
+        recordingEngine?.abandonAndRelease()
+        recordingEngine = null
+        currentOutputPath?.let { File(it).delete() }
+        currentOutputPath = null
+        sessionManager.onRecordingEnded()
     }
 
     private fun createPreviewSession() {
@@ -1855,7 +2098,7 @@ class SingleCameraSession(
                             builder.build(), repeatingCaptureCallback, cameraHandler,
                         )
                         sessionManager.sendStateChanged("previewing")
-                    } catch (e: IllegalStateException) {
+                    } catch (e: Exception) {
                         // Past the staleness guard this is a real failure,
                         // not a teardown that raced us.
                         sessionManager.sendError("session_error", "Session closed: ${e.message}", cameraId)
@@ -1999,18 +2242,15 @@ class SingleCameraSession(
             object : CameraCaptureSession.StateCallback() {
                 override fun onConfigured(session: CameraCaptureSession) {
                     if (isStaleConfiguration(generation, device)) {
-                        // The device went away mid-configuration (release,
-                        // or a device error). The recorder was prepared but
-                        // never started, so drop it and the empty file
-                        // rather than leaving an unstoppable pending start.
+                        // Superseded by a newer configuration of the same
+                        // device (a rebuild): only this session is stale,
+                        // the engine and the file belong to the newer one.
+                        // Only when the device itself went away (release,
+                        // or a device error) is a prepared, never-started
+                        // recorder dropped with its empty file, rather than
+                        // leaving an unstoppable pending start.
                         session.close()
-                        recordingStartPending = false
-                        recordingStartAborted = false
-                        cancelRecordingAutoStop()
-                        recordingEngine?.abandonAndRelease()
-                        recordingEngine = null
-                        currentOutputPath?.let { File(it).delete() }
-                        currentOutputPath = null
+                        if (cameraDevice !== device) abandonPendingRecordingStart()
                         return
                     }
                     if (recordingStartAborted) {
@@ -2025,6 +2265,7 @@ class SingleCameraSession(
                         recordingEngine = null
                         currentOutputPath?.let { File(it).delete() }
                         currentOutputPath = null
+                        sessionManager.onRecordingEnded()
                         createPreviewSession()
                         return
                     }
@@ -2051,21 +2292,33 @@ class SingleCameraSession(
                             recordingStartPending = false
                             sessionManager.sendStateChanged("recording")
                         }
-                    } catch (e: IllegalStateException) {
+                    } catch (e: Exception) {
                         sessionManager.sendError("session_error", "Session closed: ${e.message}", cameraId)
+                        if (recordingStartPending && !isRecording) {
+                            abandonPendingRecordingStart()
+                            try {
+                                createPreviewSession()
+                            } catch (restoreError: Exception) {
+                                sessionManager.sendError(
+                                    "session_error",
+                                    "Failed to restore preview: ${restoreError.message}",
+                                    cameraId,
+                                )
+                            }
+                        }
                     }
                 }
 
                 override fun onConfigureFailed(session: CameraCaptureSession) {
                     if (isStaleConfiguration(generation, device)) {
                         // Same reasoning as the preview path: this belongs
-                        // to a camera already torn down. Rebuilding a
-                        // preview here would target the wrong device.
+                        // to a superseded configuration or to a camera
+                        // already torn down. Rebuilding a preview here
+                        // would target the wrong session or device, and
+                        // the recorder is only dropped when the device
+                        // itself is gone.
                         session.close()
-                        recordingStartPending = false
-                        recordingStartAborted = false
-                        recordingEngine?.abandonAndRelease()
-                        recordingEngine = null
+                        if (cameraDevice !== device) abandonPendingRecordingStart()
                         return
                     }
                     // Fresh start: the prepared recorder never started.
@@ -2082,6 +2335,7 @@ class SingleCameraSession(
                     recordingEngine = null
                     currentOutputPath = null
                     sessionManager.sendError("session_error", "Failed to configure recording session", cameraId)
+                    sessionManager.onRecordingEnded()
                     createPreviewSession()
                 }
             },
@@ -2104,36 +2358,25 @@ class SingleCameraSession(
             val image = r.acquireLatestImage() ?: return@setOnImageAvailableListener
             // Capture identity: only the image whose sensor timestamp
             // matches the pending capture's onCaptureStarted timestamp may
-            // resolve it. A late JPEG from an earlier (timed-out) capture —
-            // or one arriving before our exposure even started — is dropped
-            // and the watchdog stays armed.
-            val expected = pendingPhotoTimestamp
-            if (pendingPhoto == null || expected == null ||
-                image.timestamp != expected
-            ) {
+            // resolve it. A late JPEG from an earlier (timed-out) capture
+            // is dropped and the watchdog stays armed. A JPEG that beats
+            // its own onCaptureStarted is held until that callback can
+            // check it (see earlyPhotoImage).
+            if (pendingPhoto == null) {
                 image.close()
                 return@setOnImageAvailableListener
             }
-            cancelPhotoWatchdog()
-            val callback = pendingPhoto
-            val path = pendingPhotoPath
-            pendingPhoto = null
-            pendingPhotoPath = null
-            pendingPhotoTimestamp = null
-            try {
-                if (callback != null && path != null) {
-                    val buffer = image.planes[0].buffer
-                    val bytes = ByteArray(buffer.remaining())
-                    buffer.get(bytes)
-                    FileOutputStream(File(path)).use { it.write(bytes) }
-                    sessionManager.sendPhotoCaptured(path, cameraId)
-                    callback(Result.success(path))
-                }
-            } catch (e: Exception) {
-                callback?.invoke(Result.failure(e))
-            } finally {
-                image.close()
+            val expected = pendingPhotoTimestamp
+            if (expected == null) {
+                dropEarlyPhoto()
+                earlyPhotoImage = image
+                return@setOnImageAvailableListener
             }
+            if (image.timestamp != expected) {
+                image.close()
+                return@setOnImageAvailableListener
+            }
+            deliverPhoto(image)
         }, cameraHandler)
         photoReader = reader
     }
@@ -2200,6 +2443,13 @@ class SingleCameraSession(
          * frame before its Dart future is failed.
          */
         private const val SWITCH_TIMEOUT_MS = 4_000L
+
+        /**
+         * How long a released session keeps its camera thread alive for an
+         * open that has not reported back yet, so the device can still be
+         * closed when it arrives.
+         */
+        private const val OPEN_SETTLE_TIMEOUT_MS = 5_000L
 
         // Encoder frame rate when the session was initialized without an
         // explicit fps (F3.2).

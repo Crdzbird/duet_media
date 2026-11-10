@@ -6,6 +6,7 @@ import android.graphics.ImageFormat
 import android.hardware.camera2.*
 import android.hardware.camera2.params.OutputConfiguration
 import android.hardware.camera2.params.SessionConfiguration
+import android.media.Image
 import android.media.ImageReader
 import android.media.MediaRecorder
 import android.os.Build
@@ -108,6 +109,102 @@ class DualCameraSession(
 
     private var primaryRecordingSessionReady = false
     private var secondaryRecordingSessionReady = false
+
+    /**
+     * Per-camera capture-session generations, bumped every time a session
+     * is (re)built for that camera and when its in-flight configurations
+     * are invalidated.
+     *
+     * createCaptureSession is asynchronous: its onConfigured or
+     * onConfigureFailed lands on primaryHandler after whatever was queued
+     * in the meantime, which can be a newer configuration of the same
+     * camera or the teardown of its device. A callback whose generation is
+     * no longer current only closes its own session; see
+     * [isStaleConfiguration]. Primary-thread confined.
+     */
+    private var primarySessionGeneration = 0
+    private var secondarySessionGeneration = 0
+
+    /** Starts a new capture-session generation for one camera. */
+    private fun nextSessionGeneration(isPrimary: Boolean): Int =
+        if (isPrimary) ++primarySessionGeneration else ++secondarySessionGeneration
+
+    /**
+     * Whether a session-configuration callback belongs to a configuration
+     * that has since been superseded (a newer session was built for that
+     * camera) or whose device is no longer the open device.
+     */
+    private fun isStaleConfiguration(
+        generation: Int,
+        device: CameraDevice,
+        isPrimary: Boolean,
+    ): Boolean =
+        if (isPrimary) {
+            generation != primarySessionGeneration || primaryDevice !== device
+        } else {
+            generation != secondarySessionGeneration || secondaryDevice !== device
+        }
+
+    /**
+     * Identifies the pair of camera opens this session currently wants.
+     * Bumped for every dual open and by everything that makes an in-flight
+     * open unwanted (see [invalidateInFlightOpen]), so the open callbacks
+     * can tell whether the device they were handed is still one to bind.
+     * A stale onOpened closes its device. Primary-thread confined.
+     */
+    private var openGeneration = 0
+
+    /**
+     * True from the dual open until both cameras have settled (or the open
+     * timed out), while that open is still the wanted one. A second
+     * startPreview in that window must not open the cameras again.
+     * Primary-thread confined.
+     */
+    private var openInFlight = false
+
+    /**
+     * Opens, of any generation, whose first callback has not arrived yet.
+     * [release] keeps the camera threads alive until they have settled (or
+     * a timeout passes): a device delivered to a dead looper is never
+     * handed to anyone and therefore never closed. Primary-thread confined.
+     */
+    private var unsettledOpens = 0
+
+    /**
+     * Set by [release]. A released session opens nothing and adopts
+     * nothing. Primary-thread confined.
+     */
+    private var released = false
+
+    /**
+     * Makes a dual open still in flight unwanted. Its later callbacks
+     * close the devices they are handed, and a camera that already opened
+     * while the other was still pending is closed here: no capture session
+     * exists before both have settled, so nothing else references it.
+     * Called by release and stopPreview.
+     */
+    private fun invalidateInFlightOpen() {
+        openGeneration++
+        if (!openInFlight) return
+        openInFlight = false
+        primaryDevice?.close()
+        primaryDevice = null
+        secondaryDevice?.close()
+        secondaryDevice = null
+    }
+
+    /**
+     * One open reached its first callback. Lets a released session's
+     * threads quit once the last outstanding open has been closed, behind
+     * the same short delay [release] uses for close callbacks.
+     */
+    private fun openCallbackSettled() {
+        unsettledOpens--
+        if (released && unsettledOpens == 0) {
+            primaryHandler.postDelayed({ primaryThread.quitSafely() }, 300L)
+            secondaryHandler.postDelayed({ secondaryThread.quitSafely() }, 300L)
+        }
+    }
 
     // Auto-capture
     private var autoCaptureRunnable: Runnable? = null
@@ -260,6 +357,67 @@ class DualCameraSession(
     private var pendingPhotoCameraId: String? = null
     private var pendingPhotoTimestamp: Long? = null
 
+    /**
+     * A JPEG from the targeted camera that arrived before its capture's
+     * onCaptureStarted. Both are posted to primaryHandler from different
+     * camera-service threads, so the image can be dispatched first.
+     * Dropping it left the capture to time out, so it is held here until
+     * onCaptureStarted supplies the timestamp to match it against (see
+     * [resolveEarlyPhoto]). Primary-thread confined.
+     */
+    private var earlyPhotoImage: Image? = null
+
+    /** Closes and forgets a held early JPEG, if any. */
+    private fun dropEarlyPhoto() {
+        earlyPhotoImage?.close()
+        earlyPhotoImage = null
+    }
+
+    /**
+     * Called from onCaptureStarted once the pending capture's sensor
+     * timestamp is known: delivers the held early JPEG when it is this
+     * capture's frame, and drops it when it belongs to an earlier one.
+     */
+    private fun resolveEarlyPhoto(timestamp: Long) {
+        val early = earlyPhotoImage ?: return
+        val camId = pendingPhotoCameraId
+        earlyPhotoImage = null
+        if (camId != null && early.timestamp == timestamp) {
+            deliverPhoto(early, camId)
+        } else {
+            early.close()
+        }
+    }
+
+    /**
+     * Resolves the pending capture with [image] from camera [camId]:
+     * writes the JPEG, emits photoCaptured, completes the caller and
+     * closes the image.
+     */
+    private fun deliverPhoto(image: Image, camId: String) {
+        cancelPhotoWatchdog()
+        val callback = pendingPhoto
+        val path = pendingPhotoPath
+        pendingPhoto = null
+        pendingPhotoPath = null
+        pendingPhotoCameraId = null
+        pendingPhotoTimestamp = null
+        try {
+            if (callback != null && path != null) {
+                val buffer = image.planes[0].buffer
+                val bytes = ByteArray(buffer.remaining())
+                buffer.get(bytes)
+                FileOutputStream(File(path)).use { it.write(bytes) }
+                sessionManager.sendPhotoCaptured(path, camId)
+                callback(Result.success(path))
+            }
+        } catch (e: Exception) {
+            callback?.invoke(Result.failure(e))
+        } finally {
+            image.close()
+        }
+    }
+
     // Recording start is asynchronous (two capture-session configurations):
     // these cover the window between startRecording and maybeStartRecorders
     // so a second start is rejected instead of leaking live recorders, and
@@ -314,6 +472,8 @@ class DualCameraSession(
 
     @SuppressLint("MissingPermission")
     private fun startPreviewOnPrimaryThread() {
+        if (released) return
+        if (openInFlight) return
         // Idempotent: avoid reopening already-open devices (leak / max-in-use).
         // After stopPreview() the devices stay open but the capture sessions
         // are gone — re-arm them (each rebuild re-attaches that camera's
@@ -323,7 +483,7 @@ class DualCameraSession(
                 primaryDevice?.let { rebuildPrimaryPreviewSession(it) }
             }
             if (secondarySession == null) {
-                secondaryDevice?.let { createPreviewSession(it, false) }
+                secondaryDevice?.let { rebuildSecondaryPreviewSession(it) }
             }
             return
         }
@@ -350,6 +510,22 @@ class DualCameraSession(
         // are closed immediately so they never block the camera.
         var pendingOpens = 2
         var timedOut = false
+        val generation = ++openGeneration
+        openInFlight = true
+        var primaryOpenSettled = false
+        var secondaryOpenSettled = false
+
+        fun settlePrimaryOpen() {
+            if (primaryOpenSettled) return
+            primaryOpenSettled = true
+            openCallbackSettled()
+        }
+
+        fun settleSecondaryOpen() {
+            if (secondaryOpenSettled) return
+            secondaryOpenSettled = true
+            openCallbackSettled()
+        }
 
         // Closes whichever device opened during a failed settle and nulls
         // its field — a half-open dual session would otherwise hold the
@@ -365,91 +541,130 @@ class DualCameraSession(
             if (pendingOpens == 0) return // late disconnect/error after open
             pendingOpens--
             if (pendingOpens > 0 || timedOut) return
+            openInFlight = false
             if (primaryDevice != null && secondaryDevice != null) {
                 setupPhotoReaders()
                 createPreviewSession(primaryDevice!!, true)
                 createPreviewSession(secondaryDevice!!, false)
             } else {
+                openGeneration++
                 closePartiallyOpenedDevices()
                 sessionManager.sendError("dual_camera_error", "Failed to open both cameras")
             }
         }
 
         primaryHandler.postDelayed({
-            if (pendingOpens > 0) {
+            if (generation == openGeneration && pendingOpens > 0) {
                 timedOut = true
+                openInFlight = false
                 closePartiallyOpenedDevices()
                 sessionManager.sendError("dual_camera_error", "Failed to open both cameras")
             }
         }, OPEN_TIMEOUT_MS)
 
-        cameraManager.openCamera(primaryCameraId, object : CameraDevice.StateCallback() {
-            override fun onOpened(camera: CameraDevice) {
-                if (timedOut) {
-                    // The settle window already expired and failure was
-                    // reported — a late open must not linger half-alive.
-                    camera.close()
-                    return
-                }
-                primaryDevice = camera
-                openSettled()
-            }
-            override fun onDisconnected(camera: CameraDevice) {
-                if (pendingOpens > 0) {
-                    camera.close()
-                    primaryDevice = null
-                    sessionManager.sendError("camera_disconnected", "Primary camera disconnected", primaryCameraId)
+        unsettledOpens++
+        try {
+            cameraManager.openCamera(primaryCameraId, object : CameraDevice.StateCallback() {
+                override fun onOpened(camera: CameraDevice) {
+                    settlePrimaryOpen()
+                    if (timedOut || generation != openGeneration) {
+                        // The settle window already expired and failure was
+                        // reported, or this open is no longer wanted: a late
+                        // open must not linger half-alive.
+                        camera.close()
+                        return
+                    }
+                    primaryDevice = camera
                     openSettled()
-                } else {
-                    handleDualDeviceLost(camera, "camera_disconnected", "Primary camera disconnected", primaryCameraId)
                 }
-            }
-            override fun onError(camera: CameraDevice, error: Int) {
-                if (pendingOpens > 0) {
-                    camera.close()
-                    primaryDevice = null
-                    sessionManager.sendError("camera_error", "Primary camera error: $error", primaryCameraId)
-                    openSettled()
-                } else {
-                    handleDualDeviceLost(camera, "camera_error", "Primary camera error: $error", primaryCameraId)
+                override fun onDisconnected(camera: CameraDevice) {
+                    settlePrimaryOpen()
+                    if (generation != openGeneration && camera !== primaryDevice) {
+                        camera.close()
+                        return
+                    }
+                    if (pendingOpens > 0) {
+                        camera.close()
+                        primaryDevice = null
+                        sessionManager.sendError("camera_disconnected", "Primary camera disconnected", primaryCameraId)
+                        openSettled()
+                    } else {
+                        handleDualDeviceLost(camera, "camera_disconnected", "Primary camera disconnected", primaryCameraId)
+                    }
                 }
-            }
-        }, primaryHandler)
+                override fun onError(camera: CameraDevice, error: Int) {
+                    settlePrimaryOpen()
+                    if (generation != openGeneration && camera !== primaryDevice) {
+                        camera.close()
+                        return
+                    }
+                    if (pendingOpens > 0) {
+                        camera.close()
+                        primaryDevice = null
+                        sessionManager.sendError("camera_error", "Primary camera error: $error", primaryCameraId)
+                        openSettled()
+                    } else {
+                        handleDualDeviceLost(camera, "camera_error", "Primary camera error: $error", primaryCameraId)
+                    }
+                }
+            }, primaryHandler)
+        } catch (e: Exception) {
+            settlePrimaryOpen()
+            throw e
+        }
 
         // Delivered on primaryHandler too: secondaryDevice is primary-owned
         // shared state (the secondary thread only services that camera's YUV
         // reader listener).
-        cameraManager.openCamera(secondaryCameraId, object : CameraDevice.StateCallback() {
-            override fun onOpened(camera: CameraDevice) {
-                if (timedOut) {
-                    // See the primary onOpened: never keep a post-timeout open.
-                    camera.close()
-                    return
-                }
-                secondaryDevice = camera
-                openSettled()
-            }
-            override fun onDisconnected(camera: CameraDevice) {
-                if (pendingOpens > 0) {
-                    camera.close()
-                    secondaryDevice = null
-                    sessionManager.sendError("camera_disconnected", "Secondary camera disconnected", secondaryCameraId)
+        unsettledOpens++
+        try {
+            cameraManager.openCamera(secondaryCameraId, object : CameraDevice.StateCallback() {
+                override fun onOpened(camera: CameraDevice) {
+                    settleSecondaryOpen()
+                    if (timedOut || generation != openGeneration) {
+                        // See the primary onOpened: never keep a post-timeout
+                        // or unwanted open.
+                        camera.close()
+                        return
+                    }
+                    secondaryDevice = camera
                     openSettled()
-                } else {
-                    handleDualDeviceLost(camera, "camera_disconnected", "Secondary camera disconnected", secondaryCameraId)
                 }
-            }
-            override fun onError(camera: CameraDevice, error: Int) {
-                if (pendingOpens > 0) {
-                    camera.close()
-                    secondaryDevice = null
-                    sessionManager.sendError("camera_error", "Secondary camera error: $error", secondaryCameraId)
-                    openSettled()
-                } else {
-                    handleDualDeviceLost(camera, "camera_error", "Secondary camera error: $error", secondaryCameraId)
+                override fun onDisconnected(camera: CameraDevice) {
+                    settleSecondaryOpen()
+                    if (generation != openGeneration && camera !== secondaryDevice) {
+                        camera.close()
+                        return
+                    }
+                    if (pendingOpens > 0) {
+                        camera.close()
+                        secondaryDevice = null
+                        sessionManager.sendError("camera_disconnected", "Secondary camera disconnected", secondaryCameraId)
+                        openSettled()
+                    } else {
+                        handleDualDeviceLost(camera, "camera_disconnected", "Secondary camera disconnected", secondaryCameraId)
+                    }
                 }
-            }
-        }, primaryHandler)
+                override fun onError(camera: CameraDevice, error: Int) {
+                    settleSecondaryOpen()
+                    if (generation != openGeneration && camera !== secondaryDevice) {
+                        camera.close()
+                        return
+                    }
+                    if (pendingOpens > 0) {
+                        camera.close()
+                        secondaryDevice = null
+                        sessionManager.sendError("camera_error", "Secondary camera error: $error", secondaryCameraId)
+                        openSettled()
+                    } else {
+                        handleDualDeviceLost(camera, "camera_error", "Secondary camera error: $error", secondaryCameraId)
+                    }
+                }
+            }, primaryHandler)
+        } catch (e: Exception) {
+            settleSecondaryOpen()
+            throw e
+        }
     }
 
     override fun startRecording(
@@ -495,10 +710,12 @@ class DualCameraSession(
         val speed = timelapseSpeed?.takeIf { it > 1.0 }
         val primaryDev = primaryDevice ?: run {
             sessionManager.sendError("no_camera", "Primary camera not opened", primaryCameraId)
+            sessionManager.onRecordingEnded()
             return
         }
         val secondaryDev = secondaryDevice ?: run {
             sessionManager.sendError("no_camera", "Secondary camera not opened", secondaryCameraId)
+            sessionManager.onRecordingEnded()
             return
         }
         if (isRecording || recordingStartPending) {
@@ -569,6 +786,7 @@ class DualCameraSession(
             primaryOutputPath = null
             secondaryOutputPath = null
             sessionManager.sendError("recording_error", "Failed to start dual recording: ${e.message}")
+            sessionManager.onRecordingEnded()
         }
     }
 
@@ -684,6 +902,7 @@ class DualCameraSession(
             secondaryRecordingSessionReady = false
             isRecording = false
             isPaused = false
+            sessionManager.onRecordingEnded()
             if (stopped) {
                 compositeOutputPath?.let {
                     sessionManager.sendVideoFileReady(it, primaryCameraId)
@@ -706,6 +925,7 @@ class DualCameraSession(
         secondaryRecordingSessionReady = false
         isRecording = false
         isPaused = false
+        sessionManager.onRecordingEnded()
 
         if (primaryStopped) {
             primaryOutputPath?.let { sessionManager.sendVideoFileReady(it, primaryCameraId) }
@@ -723,8 +943,21 @@ class DualCameraSession(
         secondaryDevice?.let { createPreviewSession(it, false) }
     }
 
+    /**
+     * Closes both capture sessions and keeps the devices open. A dual open
+     * still in flight is made unwanted (its devices are closed, and the
+     * next startPreview opens again), and so are preview configurations
+     * still in flight, so neither can bring the preview back after this
+     * returns. Recording configurations are left alone: an in-flight
+     * recording start still has to resolve through its own callbacks.
+     */
     override fun stopPreview() {
         runOnPrimaryThread {
+            invalidateInFlightOpen()
+            if (!isRecording && !recordingStartPending) {
+                primarySessionGeneration++
+                secondarySessionGeneration++
+            }
             primarySession?.close()
             primarySession = null
             secondarySession?.close()
@@ -817,6 +1050,7 @@ class DualCameraSession(
         // Set by onCaptureStarted once this capture's exposure begins; the
         // JPEG listeners drop any image whose timestamp does not match.
         pendingPhotoTimestamp = null
+        dropEarlyPhoto()
 
         try {
             // Still capture into the persistent JPEG target on the running
@@ -853,6 +1087,7 @@ class DualCameraSession(
                         // check.
                         if (pendingPhoto === onResult) {
                             pendingPhotoTimestamp = timestamp
+                            resolveEarlyPhoto(timestamp)
                         }
                     }
 
@@ -873,6 +1108,7 @@ class DualCameraSession(
                         pendingPhotoPath = null
                         pendingPhotoCameraId = null
                         pendingPhotoTimestamp = null
+                        dropEarlyPhoto()
                         onResult(
                             Result.failure(
                                 IllegalStateException(
@@ -893,6 +1129,7 @@ class DualCameraSession(
                 pendingPhotoPath = null
                 pendingPhotoCameraId = null
                 pendingPhotoTimestamp = null
+                dropEarlyPhoto()
                 photoWatchdog = null
                 onResult(Result.failure(IllegalStateException("Photo capture timed out")))
             }
@@ -903,6 +1140,7 @@ class DualCameraSession(
             pendingPhotoPath = null
             pendingPhotoCameraId = null
             pendingPhotoTimestamp = null
+            dropEarlyPhoto()
             onResult(Result.failure(e))
         }
     }
@@ -1543,9 +1781,13 @@ class DualCameraSession(
                 // Delay the quits behind any async Camera2 close callbacks
                 // (calling quitSafely() immediately can drop a late
                 // callback — "sending message to a dead thread").
-                primaryHandler.postDelayed({ primaryThread.quitSafely() }, 300L)
+                val quitDelayMs =
+                    if (unsettledOpens > 0) OPEN_TIMEOUT_MS else 300L
+                primaryHandler.postDelayed(
+                    { primaryThread.quitSafely() }, quitDelayMs,
+                )
                 secondaryHandler.postDelayed(
-                    { secondaryThread.quitSafely() }, 300L,
+                    { secondaryThread.quitSafely() }, quitDelayMs,
                 )
                 onReleased()
             }
@@ -1555,8 +1797,14 @@ class DualCameraSession(
         if (!posted) onReleased()
     }
 
-    /** The body of [release], confined to the primary camera thread. */
+    /**
+     * The body of [release], confined to the primary camera thread. Marks
+     * the session released and makes any open still in flight unwanted, so
+     * a device that arrives afterwards is closed rather than bound.
+     */
     private fun releaseOnPrimaryThread() {
+        released = true
+        invalidateInFlightOpen()
         stopAutoCapture()
         cancelRecordingAutoStop()
         isDetectionRecording = false
@@ -1588,7 +1836,9 @@ class DualCameraSession(
             primaryRecordingSessionReady = false
             secondaryRecordingSessionReady = false
             isRecording = false
+            sessionManager.onRecordingEnded()
         }
+        abandonPendingRecordingStart()
         primarySession?.close()
         secondarySession?.close()
         primarySession = null
@@ -1604,6 +1854,7 @@ class DualCameraSession(
         pendingPhotoPath = null
         pendingPhotoCameraId = null
         pendingPhotoTimestamp = null
+        dropEarlyPhoto()
         primaryDevice?.close()
         secondaryDevice?.close()
         primaryDevice = null
@@ -1647,6 +1898,10 @@ class DualCameraSession(
     /**
      * Rebuilds the primary camera preview session, including the analysis
      * [ImageReader] surface when frame analysis is active.
+     *
+     * A recording start whose sessions are still configuring counts as a
+     * recording here: a preview session built over it would supersede the
+     * recording configuration and abort the start.
      */
     private fun rebuildPrimaryPreviewSession(device: CameraDevice) {
         // During a live recording the rebuilt session must keep feeding the
@@ -1656,9 +1911,10 @@ class DualCameraSession(
         // dropping it would freeze that camera's half of the composition.
         val compositeSurface = compositePrimarySurface
         val recorder = primaryRecorder
-        if (isRecording && compositeSurface != null) {
+        val recording = isRecording || recordingStartPending
+        if (recording && compositeSurface != null) {
             createRecordingSession(device, compositeSurface, true)
-        } else if (isRecording && recorder != null) {
+        } else if (recording && recorder != null) {
             createRecordingSession(device, recorder.surface, true)
         } else {
             createPreviewSession(device, true)
@@ -1669,13 +1925,49 @@ class DualCameraSession(
     private fun rebuildSecondaryPreviewSession(device: CameraDevice) {
         val compositeSurface = compositeSecondarySurface
         val recorder = secondaryRecorder
-        if (isRecording && compositeSurface != null) {
+        val recording = isRecording || recordingStartPending
+        if (recording && compositeSurface != null) {
             createRecordingSession(device, compositeSurface, false)
-        } else if (isRecording && recorder != null) {
+        } else if (recording && recorder != null) {
             createRecordingSession(device, recorder.surface, false)
         } else {
             createPreviewSession(device, false)
         }
+    }
+
+    /**
+     * Drops a recording start that can no longer complete because a camera
+     * it was configuring on is gone (device lost, session released):
+     * releases the prepared, never-started recorders or composite
+     * pipeline, deletes the empty output files, clears the start flags and
+     * tells the session manager no recording is coming. Unlike
+     * [cancelRecordingStart] it rebuilds no preview, since there is no
+     * device to rebuild it on. No-op unless a start is pending, and never
+     * touches a recording that is already live.
+     */
+    private fun abandonPendingRecordingStart() {
+        if (!recordingStartPending || isRecording) return
+        recordingStartPending = false
+        recordingStartAborted = false
+        isDetectionRecording = false
+        cancelRecordingAutoStop()
+        primaryRecordingSessionReady = false
+        secondaryRecordingSessionReady = false
+        stopRecorder(primaryRecorder)
+        stopRecorder(secondaryRecorder)
+        primaryRecorder = null
+        secondaryRecorder = null
+        compositePipeline?.abandonAndRelease()
+        compositePipeline = null
+        compositePrimarySurface = null
+        compositeSecondarySurface = null
+        compositeOutputPath?.let { File(it).delete() }
+        compositeOutputPath = null
+        primaryOutputPath?.let { File(it).delete() }
+        secondaryOutputPath?.let { File(it).delete() }
+        primaryOutputPath = null
+        secondaryOutputPath = null
+        sessionManager.onRecordingEnded()
     }
 
     /**
@@ -1699,6 +1991,10 @@ class DualCameraSession(
      * there), mutating only primary-owned state; the secondary analyzer's
      * native close stays posted on [secondaryHandler] per the analyzer
      * teardown contract.
+     *
+     * Only a currently bound camera tears the session down: a callback for
+     * a device that is neither [primaryDevice] nor [secondaryDevice] (one
+     * already replaced or closed) only closes that device.
      */
     private fun handleDualDeviceLost(
         lostCamera: CameraDevice,
@@ -1706,6 +2002,10 @@ class DualCameraSession(
         errorMessage: String,
         lostCameraId: String,
     ) {
+        if (lostCamera !== primaryDevice && lostCamera !== secondaryDevice) {
+            lostCamera.close()
+            return
+        }
         // Null the device fields first so stopRecording's preview rebuild
         // no-ops, keeping the surviving device usable for recorder shutdown
         // (its capture session is still alive) before it is closed below.
@@ -1718,6 +2018,7 @@ class DualCameraSession(
             // for each recorder that had data.
             stopRecordingOnPrimaryThread()
         }
+        abandonPendingRecordingStart()
 
         primarySession?.close()
         primarySession = null
@@ -1760,6 +2061,7 @@ class DualCameraSession(
             pendingPhotoPath = null
             pendingPhotoCameraId = null
             pendingPhotoTimestamp = null
+            dropEarlyPhoto()
             callback(Result.failure(IllegalStateException("Camera lost: $errorMessage")))
         }
 
@@ -2259,38 +2561,25 @@ class DualCameraSession(
             // Capture identity: both readers share the single pending slot,
             // so only the image from the targeted camera whose sensor
             // timestamp matches the pending capture's onCaptureStarted may
-            // resolve it. Anything else — the other camera's frame, a late
-            // JPEG from an earlier timed-out capture, or one arriving
-            // before our exposure started — is dropped and the watchdog
-            // stays armed.
-            val expected = pendingPhotoTimestamp
-            if (pendingPhoto == null || pendingPhotoCameraId != camId ||
-                expected == null || image.timestamp != expected
-            ) {
+            // resolve it. The other camera's frame, or a late JPEG from an
+            // earlier timed-out capture, is dropped and the watchdog stays
+            // armed. A JPEG that beats its own onCaptureStarted is held
+            // until that callback can check it (see earlyPhotoImage).
+            if (pendingPhoto == null || pendingPhotoCameraId != camId) {
                 image.close()
                 return@setOnImageAvailableListener
             }
-            cancelPhotoWatchdog()
-            val callback = pendingPhoto
-            val path = pendingPhotoPath
-            pendingPhoto = null
-            pendingPhotoPath = null
-            pendingPhotoCameraId = null
-            pendingPhotoTimestamp = null
-            try {
-                if (callback != null && path != null) {
-                    val buffer = image.planes[0].buffer
-                    val bytes = ByteArray(buffer.remaining())
-                    buffer.get(bytes)
-                    FileOutputStream(File(path)).use { it.write(bytes) }
-                    sessionManager.sendPhotoCaptured(path, camId)
-                    callback(Result.success(path))
-                }
-            } catch (e: Exception) {
-                callback?.invoke(Result.failure(e))
-            } finally {
-                image.close()
+            val expected = pendingPhotoTimestamp
+            if (expected == null) {
+                dropEarlyPhoto()
+                earlyPhotoImage = image
+                return@setOnImageAvailableListener
             }
+            if (image.timestamp != expected) {
+                image.close()
+                return@setOnImageAvailableListener
+            }
+            deliverPhoto(image, camId)
         }, primaryHandler)
         return reader
     }
@@ -2406,6 +2695,7 @@ class DualCameraSession(
         device: CameraDevice,
         isPrimary: Boolean,
     ) {
+        val generation = nextSessionGeneration(isPrimary)
         // Close the old session before creating a new one.
         if (isPrimary) {
             primarySession?.close()
@@ -2447,6 +2737,10 @@ class DualCameraSession(
             surfaces,
             object : CameraCaptureSession.StateCallback() {
                 override fun onConfigured(session: CameraCaptureSession) {
+                    if (isStaleConfiguration(generation, device, isPrimary)) {
+                        session.close()
+                        return
+                    }
                     if (isPrimary) primarySession = session else secondarySession = session
                     try {
                         val builder = device.createCaptureRequest(CameraDevice.TEMPLATE_PREVIEW)
@@ -2469,13 +2763,17 @@ class DualCameraSession(
                         if (isPrimary) {
                             sessionManager.sendStateChanged("previewing")
                         }
-                    } catch (e: IllegalStateException) {
+                    } catch (e: Exception) {
                         val camId = if (isPrimary) primaryCameraId else secondaryCameraId
                         sessionManager.sendError("session_error", "Session closed: ${e.message}", camId)
                     }
                 }
 
                 override fun onConfigureFailed(session: CameraCaptureSession) {
+                    if (isStaleConfiguration(generation, device, isPrimary)) {
+                        session.close()
+                        return
+                    }
                     val camId = if (isPrimary) primaryCameraId else secondaryCameraId
                     sessionManager.sendError("session_error", "Failed to configure preview", camId)
                 }
@@ -2596,12 +2894,15 @@ class DualCameraSession(
         recorderSurface: Surface,
         isPrimary: Boolean,
     ) {
+        val generation = nextSessionGeneration(isPrimary)
         if (isPrimary) {
             primarySession?.close()
             primarySession = null
+            if (!isRecording) primaryRecordingSessionReady = false
         } else {
             secondarySession?.close()
             secondarySession = null
+            if (!isRecording) secondaryRecordingSessionReady = false
         }
 
         // Snapshot the surfaces to prevent race conditions. The preview
@@ -2629,6 +2930,12 @@ class DualCameraSession(
             surfaces,
             object : CameraCaptureSession.StateCallback() {
                 override fun onConfigured(session: CameraCaptureSession) {
+                    if (isStaleConfiguration(generation, device, isPrimary)) {
+                        session.close()
+                        val current = if (isPrimary) primaryDevice else secondaryDevice
+                        if (current !== device) abandonPendingRecordingStart()
+                        return
+                    }
                     // The recording start may already have been aborted (the
                     // other camera's configuration failed and the previews
                     // were rebuilt): this late session is stale — close it
@@ -2668,13 +2975,19 @@ class DualCameraSession(
                             secondaryRecordingSessionReady = true
                         }
                         maybeStartRecorders()
-                    } catch (e: IllegalStateException) {
+                    } catch (e: Exception) {
                         val camId = if (isPrimary) primaryCameraId else secondaryCameraId
                         abortRecordingStart("session_error", "Session closed: ${e.message}", camId)
                     }
                 }
 
                 override fun onConfigureFailed(session: CameraCaptureSession) {
+                    if (isStaleConfiguration(generation, device, isPrimary)) {
+                        session.close()
+                        val current = if (isPrimary) primaryDevice else secondaryDevice
+                        if (current !== device) abandonPendingRecordingStart()
+                        return
+                    }
                     // The dual recording cannot proceed with one camera dead.
                     val camId = if (isPrimary) primaryCameraId else secondaryCameraId
                     abortRecordingStart("session_error", "Failed to configure recording", camId)
@@ -2789,6 +3102,7 @@ class DualCameraSession(
                 "recording_error",
                 "Failed to start composite recording: ${e.message}",
             )
+            sessionManager.onRecordingEnded()
         }
     }
 
@@ -2852,6 +3166,7 @@ class DualCameraSession(
         secondaryOutputPath?.let { File(it).delete() }
         primaryOutputPath = null
         secondaryOutputPath = null
+        sessionManager.onRecordingEnded()
         primaryDevice?.let { createPreviewSession(it, true) }
         secondaryDevice?.let { createPreviewSession(it, false) }
     }
@@ -2881,6 +3196,7 @@ class DualCameraSession(
         isRecording = false
         primaryOutputPath = null
         secondaryOutputPath = null
+        sessionManager.onRecordingEnded()
         primaryDevice?.let { createPreviewSession(it, true) }
         secondaryDevice?.let { createPreviewSession(it, false) }
     }
