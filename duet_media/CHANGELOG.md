@@ -1,4 +1,4 @@
-# 0.6.0 (unreleased)
+# 0.6.0
 
 Packaging release: the detection runtime becomes something an app opts
 into, so a camera-only app stops paying for it.

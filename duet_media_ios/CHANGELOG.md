@@ -1,4 +1,4 @@
-# 0.6.0 (unreleased)
+# 0.6.0
 
 - Every photo capture (manual, timed and detection-triggered) now starts
   on the session queue and is refused with `PHOTO_CAPTURE_FAILED` when
