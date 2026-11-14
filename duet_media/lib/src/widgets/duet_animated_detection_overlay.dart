@@ -8,7 +8,7 @@ import 'package:duet_media/src/widgets/duet_preview_orientation.dart';
 import 'package:duet_media/src/widgets/upright_frame.dart';
 import 'package:duet_media_platform_interface/duet_media_platform_interface.dart'
     show DuetAnalysisResult, DuetDetectedObject;
-import 'package:flutter/material.dart';
+import 'package:flutter/widgets.dart';
 
 /// One box as painted this frame: interpolated rect + resolved style.
 @immutable

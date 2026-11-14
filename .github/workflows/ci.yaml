@@ -8,7 +8,7 @@ on:
 # Pinned to the release the four package workflows pin, so a new stable
 # cannot fail every job at once. Raise it here and there together.
 env:
-  FLUTTER_VERSION: 3.47.9
+  FLUTTER_VERSION: 3.50.0
 
 jobs:
   platform_interface:

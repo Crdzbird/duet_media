@@ -6,6 +6,12 @@
 - Config constructors assert their documented ranges in debug builds:
   thresholds 0.0 to 1.0, JPEG quality 1 to 100, positive fps and widths,
   `analysisLoadTarget` 0.05 to 0.9, `analysisThreads` 1 to 8.
+- `DuetFrameAnalysisConfig.forProfile` takes `motionThreshold`
+  (default 0.05), so a profile-built configuration can set motion
+  sensitivity. Its documentation now states what the value means:
+  the fraction of the 160x120 analysis grid whose luma changed by more
+  than `motionDeadZone`, with motion reported when that fraction is
+  strictly greater than the threshold.
 - `MethodChannelDuetMedia` no longer closes its event streams in
   `dispose()`. A listener attached before a dispose and initialize cycle
   keeps receiving events from the new session.
@@ -25,6 +31,9 @@
 - `DuetDeviceCapabilities.supportsObjectDetection`, and the matching
   `ApiDeviceCapabilities` field. Nullable on the wire so a host that
   predates it still decodes; absent maps to `false`.
+- Removed the `avoid_positional_boolean_parameters` ignore above
+  `setTorch`; the lint does not fire there and Flutter 3.50.0 reports the
+  ignore as unnecessary. No API change.
 
 # 0.5.0
 
