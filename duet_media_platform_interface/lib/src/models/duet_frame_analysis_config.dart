@@ -38,7 +38,35 @@ final class DuetFrameAnalysisConfig extends Equatable {
     this.powerProfile,
     this.analysisDutyCycle,
     this.suspendWhenIdle = false,
-  });
+  }) : assert(skipFrames >= 0, 'skipFrames must not be negative'),
+       assert(
+         motionThreshold >= 0 && motionThreshold <= 1,
+         'motionThreshold must be 0.0 to 1.0',
+       ),
+       assert(
+         motionDeadZone >= 0 && motionDeadZone <= 255,
+         'motionDeadZone must be 0 to 255',
+       ),
+       assert(
+         detectionThreshold >= 0 && detectionThreshold <= 1,
+         'detectionThreshold must be 0.0 to 1.0',
+       ),
+       assert(consecutiveHits >= 1, 'consecutiveHits must be at least 1'),
+       assert(
+         lowLightThreshold >= 0 && lowLightThreshold <= 1,
+         'lowLightThreshold must be 0.0 to 1.0',
+       ),
+       assert(maxDetections >= 1, 'maxDetections must be at least 1'),
+       assert(
+         analysisLoadTarget == null ||
+             (analysisLoadTarget >= 0.05 && analysisLoadTarget <= 0.9),
+         'analysisLoadTarget must be 0.05 to 0.9',
+       ),
+       assert(
+         analysisThreads == null ||
+             (analysisThreads >= 1 && analysisThreads <= 8),
+         'analysisThreads must be 1 to 8',
+       );
 
   /// Builds a configuration from a [DuetPowerProfile], which picks the
   /// power-related knobs — cadence target, motion gating, thread cap and

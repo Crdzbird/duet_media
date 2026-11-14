@@ -163,6 +163,15 @@ class DuetCameraValue {
         : lastVideoPath as String?,
   );
 
+  /// The zoom range of the active camera, for sliders and pinch limits.
+  /// Falls back to a fixed 1.0 when the camera does not report one.
+  ({double min, double max}) get zoomRange {
+    final camera = activeCamera;
+    final min = camera?.minZoom ?? 1.0;
+    final max = camera?.maxZoom ?? min;
+    return (min: min, max: max < min ? min : max);
+  }
+
   /// The active camera's description from [capabilities], when known.
   DuetCameraDescription? get activeCamera {
     final id = activeCameraId;
@@ -215,6 +224,38 @@ class DuetCameraController extends ValueNotifier<DuetCameraValue> {
 
   final List<StreamSubscription<void>> _subscriptions = [];
   bool _disposed = false;
+
+  final Stopwatch _recordingClock = Stopwatch();
+  bool _backgroundRecording = false;
+
+  /// How long the current recording has been running, not counting time
+  /// spent paused. Zero when nothing is recording.
+  ///
+  /// Driven by the native state, so a recording that was started by a
+  /// detection or stopped by a duration limit is timed like a manual one.
+  /// Read it from a ticker to draw a recording timer:
+  ///
+  /// ```dart
+  /// Stream.periodic(const Duration(seconds: 1))
+  ///     .map((_) => controller.recordingElapsed);
+  /// ```
+  Duration get recordingElapsed => _recordingClock.elapsed;
+
+  /// Whether the active recording was started with a `background`
+  /// configuration, and so is meant to survive the app being hidden.
+  bool get keepsRecordingInBackground => _backgroundRecording;
+
+  void _onState(DuetRecordingState state) {
+    _update((v) => v.copyWith(state: state));
+    if (state is DuetRecording) {
+      _recordingClock.start();
+      return;
+    }
+    _recordingClock.stop();
+    if (state is DuetPaused) return;
+    _recordingClock.reset();
+    _backgroundRecording = false;
+  }
 
   // Last successful initialize() arguments, replayed by [reinitialize]
   // (the recovery path).
@@ -393,11 +434,7 @@ class DuetCameraController extends ValueNotifier<DuetCameraValue> {
       _update((v) => v.copyWith(deviceRotationDegrees: cachedRotation));
     }
     _subscriptions
-      ..add(
-        media.stateStream.listen(
-          (state) => _update((v) => v.copyWith(state: state)),
-        ),
-      )
+      ..add(media.stateStream.listen(_onState))
       ..add(media.captureEventStream.listen(_onCaptureEvent))
       ..add(
         media.deviceRotationStream.listen(
@@ -451,17 +488,20 @@ class DuetCameraController extends ValueNotifier<DuetCameraValue> {
     double? timelapseSpeed,
     DuetCompositeConfig? composite,
     DuetBackgroundRecording? background,
-  }) => media.startRecording(
-    outputDirectory: outputDirectory,
-    videoBitrate: videoBitrate,
-    maxDuration: maxDuration,
-    audioEnabled: audioEnabled,
-    codec: codec,
-    engine: engine,
-    timelapseSpeed: timelapseSpeed,
-    composite: composite,
-    background: background,
-  );
+  }) async {
+    await media.startRecording(
+      outputDirectory: outputDirectory,
+      videoBitrate: videoBitrate,
+      maxDuration: maxDuration,
+      audioEnabled: audioEnabled,
+      codec: codec,
+      engine: engine,
+      timelapseSpeed: timelapseSpeed,
+      composite: composite,
+      background: background,
+    );
+    _backgroundRecording = background != null;
+  }
 
   /// Stops recording and completes with the finished file; see
   /// [DuetMedia.stopRecordingAndAwaitFile].
@@ -517,6 +557,27 @@ class DuetCameraController extends ValueNotifier<DuetCameraValue> {
   }
 
   Future<void> _switchQueue = Future<void>.value();
+
+  /// Switches to the first camera facing the other way: back to front, or
+  /// front to back.
+  ///
+  /// Throws [StateError] before [initialize], and when the device has no
+  /// camera facing the other way.
+  Future<void> flipCamera() {
+    final current = value.activeCamera;
+    final capabilities = value.capabilities;
+    if (current == null || capabilities == null) {
+      throw StateError('flipCamera() before a successful initialize()');
+    }
+    final other = current.lensDirection == DuetLensDirection.front
+        ? DuetLensDirection.back
+        : DuetLensDirection.front;
+    final target = capabilities.cameraFacing(other);
+    if (target == null) {
+      throw StateError('This device has no ${other.name}-facing camera');
+    }
+    return switchCamera(target.id);
+  }
 
   Future<void> _switchCameraNow(String cameraId) async {
     await media.switchCamera(cameraId);

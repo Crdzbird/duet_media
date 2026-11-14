@@ -27,3 +27,31 @@ Future<void> sendCaptureError(String code) => sendNativeEvent(
   'onCaptureEvent',
   ApiCaptureEvent(type: 'error', message: code, code: code),
 );
+
+/// Delivers a lifecycle state change, as the native session reports it.
+Future<void> sendState(String stateName) => sendNativeEvent(
+  'onCaptureEvent',
+  ApiCaptureEvent(type: 'stateChanged', stateName: stateName),
+);
+
+/// Delivers a captured-photo event.
+Future<void> sendPhoto(String path, String cameraId) => sendNativeEvent(
+  'onCaptureEvent',
+  ApiCaptureEvent(type: 'photoCaptured', filePath: path, cameraId: cameraId),
+);
+
+/// Delivers an analysis result in which class 0 (person) was detected.
+Future<void> sendPersonDetection(String cameraId, {double score = 0.8}) =>
+    sendNativeEvent(
+      'onAnalysisResult',
+      ApiAnalysisResult(
+        motionDetected: true,
+        changePercentage: 0.2,
+        humanDetected: false,
+        humanConfidence: 0,
+        objectDetected: true,
+        objectClassId: 0,
+        objectScore: score,
+        cameraId: cameraId,
+      ),
+    );
