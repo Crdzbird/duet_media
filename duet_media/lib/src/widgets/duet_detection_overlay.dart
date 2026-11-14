@@ -5,7 +5,7 @@ import 'package:duet_media/src/widgets/duet_preview_orientation.dart';
 import 'package:duet_media/src/widgets/upright_frame.dart';
 import 'package:duet_media_platform_interface/duet_media_platform_interface.dart'
     show DuetAnalysisResult, DuetDetectionBox;
-import 'package:flutter/material.dart';
+import 'package:flutter/widgets.dart';
 
 /// Live bounding-box overlay for on-device detections.
 ///

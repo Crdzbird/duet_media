@@ -1,5 +1,5 @@
 import 'package:duet_media/duet_media.dart';
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 
 /// Live view of the detection-triggered JPEG stream: most recent frame
 /// plus a running count, proving frames are crossing the channel.

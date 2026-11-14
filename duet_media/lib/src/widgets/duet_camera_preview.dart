@@ -7,7 +7,7 @@ import 'package:duet_media/src/widgets/preview_camera_target.dart';
 import 'package:duet_media_platform_interface/duet_media_platform_interface.dart'
     show DuetTextureIds;
 import 'package:flutter/gestures.dart' show kLongPressTimeout, kTouchSlop;
-import 'package:flutter/material.dart';
+import 'package:flutter/widgets.dart';
 
 /// Which camera of a [DuetTextureIds] pair a [DuetCameraPreview] renders.
 enum DuetPreviewCamera {
@@ -458,9 +458,9 @@ class _FocusRing extends StatelessWidget {
             child: DecoratedBox(
               decoration: BoxDecoration(
                 shape: BoxShape.circle,
-                border: Border.all(color: Colors.white, width: 2),
+                border: Border.all(color: const Color(0xFFFFFFFF), width: 2),
                 boxShadow: const [
-                  BoxShadow(color: Colors.black26, blurRadius: 4),
+                  BoxShadow(color: Color(0x42000000), blurRadius: 4),
                 ],
               ),
             ),
