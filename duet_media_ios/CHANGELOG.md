@@ -1,4 +1,4 @@
-# 0.6.0 (unreleased)
+# 0.6.0
 
 - Builds through Swift Package Manager. `CameraSessionProtocol.swift`
   used `UIImage` without importing UIKit, which CocoaPods hid behind its

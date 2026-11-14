@@ -116,8 +116,8 @@ below). Add one dependency to get detection back:
 
 ```yaml
 dependencies:
-  duet_media: ^0.5.0
-  duet_media_detection: ^0.5.0   # adds the TFLite runtime
+  duet_media: ^0.6.0
+  duet_media_detection: ^0.6.0   # adds the TFLite runtime
 ```
 
 Nothing else changes: same imports, same API. Without it, motion, human

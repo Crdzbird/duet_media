@@ -1,4 +1,4 @@
-# 0.6.0 (unreleased)
+# 0.6.0
 
 - `DuetFrameAnalysisConfig.forProfile(motionThreshold: ...)` sets motion
   sensitivity on a profile-built configuration (from
