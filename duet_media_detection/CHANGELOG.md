@@ -1,4 +1,4 @@
-# 0.6.0 (unreleased)
+# 0.6.0
 
 - **Gained an iOS side**: a podspec carrying the `TensorFlowLiteC`
   dependency and a no-op registrar. Its presence in the app is also what

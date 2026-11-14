@@ -1,4 +1,4 @@
-# 0.6.0 (unreleased)
+# 0.6.0
 
 - The native motion detector clamps `motionThreshold` to 0.0-1.0 and
   treats NaN as 0.05. A negative threshold used to report motion on
