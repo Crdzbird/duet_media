@@ -138,7 +138,7 @@ Fixes from the 2026-11-10 review:
 - Flutter 3.50.0: the widget libraries import
   `package:flutter/widgets.dart` instead of the deprecated
   `package:flutter/material.dart`. The package only used two Material
-  colour constants, so it takes no `material_ui` dependency, and the
+  color constants, so it takes no `material_ui` dependency, and the
   public API and the Flutter 3.35 floor are unchanged. The tests and the
   example app import `package:material_ui/material_ui.dart`. The example
   builds with Gradle 9.5.0, Android Gradle Plugin 9.3.1 and the Kotlin
