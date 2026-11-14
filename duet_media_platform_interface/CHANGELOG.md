@@ -19,6 +19,9 @@
 - `DuetDeviceCapabilities.supportsObjectDetection`, and the matching
   `ApiDeviceCapabilities` field. Nullable on the wire so a host that
   predates it still decodes; absent maps to `false`.
+- Removed the `avoid_positional_boolean_parameters` ignore above
+  `setTorch`; the lint does not fire there and Flutter 3.50.0 reports the
+  ignore as unnecessary. No API change.
 
 # 0.5.0
 
