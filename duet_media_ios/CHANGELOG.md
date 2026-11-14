@@ -1,5 +1,18 @@
 # 0.6.0 (unreleased)
 
+- Builds through Swift Package Manager. `CameraSessionProtocol.swift`
+  used `UIImage` without importing UIKit, which CocoaPods hid behind its
+  generated umbrella header, and `Package.swift` (tools version 6.1)
+  compiled in Swift 6 language mode, which rejects the main-queue hops in
+  `FrameStreamer.swift`. The package now selects Swift 5 mode, as the
+  podspec does. Checked with an app that enables Swift Package Manager:
+  `flutter build ios --simulator` failed on both and now builds.
+- The native motion detector clamps `motionThreshold` to 0.0-1.0 and
+  treats NaN as 0.05. A negative threshold used to report motion on
+  every frame, still ones included, and NaN never reported motion.
+  The check reads the float bits, so it still holds with the fast math
+  option the Apple builds compile with.
+
 - Every photo capture (manual, timed and detection-triggered) now starts
   on the session queue and is refused with `PHOTO_CAPTURE_FAILED` when
   the photo output has no enabled, active video connection.

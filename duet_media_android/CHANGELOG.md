@@ -1,5 +1,11 @@
 # 0.6.0 (unreleased)
 
+- The native motion detector clamps `motionThreshold` to 0.0-1.0 and
+  treats NaN as 0.05. A negative threshold used to report motion on
+  every frame, still ones included, and NaN never reported motion.
+  The check reads the float bits, so it still holds with the fast math
+  option the Apple builds compile with.
+
 - **Release builds keep every JNI method.** The consumer ProGuard rule
   is now a full `-keep` for `NativeDetector`. The previous
   `-keepclasseswithmembernames` let R8 remove `nDetectObjects`, which
