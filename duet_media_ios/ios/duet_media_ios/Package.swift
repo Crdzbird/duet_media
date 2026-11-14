@@ -50,5 +50,10 @@ let package = Package(
             ]
         ),
     ],
+    // Swift 5 language mode, as the podspec sets with swift_version 5.10.
+    // Tools version 6.1 otherwise selects Swift 6 mode, whose complete
+    // concurrency checking rejects the `[weak self]` main-queue hops the
+    // sources use ("Sending 'self' risks causing data races").
+    swiftLanguageModes: [.v5],
     cxxLanguageStandard: .cxx17
 )

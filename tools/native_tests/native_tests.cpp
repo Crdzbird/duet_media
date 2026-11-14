@@ -13,6 +13,7 @@
 
 #include "bridge.h"
 #include "detector_context.h"
+#include "motion_detector.h"
 #include "resample.h"
 
 #include <chrono>
@@ -145,6 +146,81 @@ void test_threshold_gates_motion_flag() {
     r = detect_motion(ctx, b.data(), kW, kH, kW, 0.25f, 15);
     CHECK_MSG(r.motion_detected == 1,
               "~50%% change must trip a 25%% threshold");
+    detector_destroy(ctx);
+}
+
+/// Runs `a` then `b` through a fresh context at `threshold` and returns the
+/// result for `b`.
+MotionResult motion_between(const std::vector<uint8_t>& a,
+                            const std::vector<uint8_t>& b, float threshold,
+                            int32_t dead_zone = 15) {
+    DetectorContext* ctx = detector_create();
+    detect_motion(ctx, a.data(), kW, kH, kW, threshold, dead_zone);
+    const MotionResult r =
+        detect_motion(ctx, b.data(), kW, kH, kW, threshold, dead_zone);
+    detector_destroy(ctx);
+    return r;
+}
+
+/// Threshold 0 reports any changed sample but never a still frame; the
+/// comparison is strict, so 1.0 never reports motion, even for a frame in
+/// which every sample changed.
+void test_threshold_range_ends() {
+    const auto still = flat_frame(10);
+    auto one_row = flat_frame(10);
+    std::memset(one_row.data(), 200, kW);
+    const auto bright = flat_frame(200);
+
+    MotionResult r = motion_between(still, still, 0.0f);
+    CHECK_MSG(r.motion_detected == 0, "threshold 0 must not trip on a still frame");
+
+    r = motion_between(still, one_row, 0.0f);
+    CHECK_MSG(r.change_percentage > 0.0f && r.change_percentage < 0.02f,
+              "one source row should change under 2%% of the grid, got %f",
+              r.change_percentage);
+    CHECK_MSG(r.motion_detected == 1, "threshold 0 must trip on any change");
+
+    r = motion_between(still, bright, 1.0f);
+    CHECK_MSG(r.change_percentage == 1.0f,
+              "every sample changed, got %f", r.change_percentage);
+    CHECK_MSG(r.motion_detected == 0, "threshold 1 must never trip");
+}
+
+/// Out-of-range thresholds are clamped to 0.0-1.0 and NaN falls back to
+/// the 0.05 default, identically on the Y-plane and BGRA entry points.
+void test_threshold_is_clamped() {
+    CHECK(motion_threshold_clamp(-0.5f) == 0.0f);
+    CHECK(motion_threshold_clamp(1.5f) == 1.0f);
+    CHECK(motion_threshold_clamp(0.3f) == 0.3f);
+    CHECK(motion_threshold_clamp(std::nanf("")) == kDefaultMotionThreshold);
+    CHECK(motion_threshold_clamp(INFINITY) == 1.0f);
+    CHECK(motion_threshold_clamp(-INFINITY) == 0.0f);
+
+    const auto still = flat_frame(10);
+    MotionResult r = motion_between(still, still, -0.5f);
+    CHECK_MSG(r.motion_detected == 0,
+              "a negative threshold must not trip on a still frame");
+
+    auto half = flat_frame(10);
+    std::memset(half.data(), 200, static_cast<size_t>(kW) * (kH / 2));
+    r = motion_between(still, half, std::nanf(""));
+    CHECK_MSG(r.motion_detected == 1,
+              "NaN must act as 0.05, so ~50%% change trips it");
+    r = motion_between(still, half, 7.0f);
+    CHECK_MSG(r.motion_detected == 0, "a threshold above 1 must never trip");
+
+    DetectorContext* ctx = detector_create();
+    const auto dark = bgra_frame(10, 10, 10);
+    const auto light = bgra_frame(200, 200, 200);
+    float out[3] = {};
+    detect_motion_bgra(ctx, dark.data(), kW, kH, kW * 4, std::nanf(""), 15,
+                       out);
+    detect_motion_bgra(ctx, light.data(), kW, kH, kW * 4, std::nanf(""), 15,
+                       out);
+    CHECK_MSG(out[1] == 1.0f, "BGRA path must apply the NaN default too");
+    detect_motion_bgra(ctx, light.data(), kW, kH, kW * 4, -1.0f, 15, out);
+    CHECK_MSG(out[1] == 0.0f,
+              "BGRA path must clamp a negative threshold on a still frame");
     detector_destroy(ctx);
 }
 
@@ -628,6 +704,8 @@ int main(int argc, char** argv) {
     test_full_change_reports_motion();
     test_dead_zone_suppresses_small_deltas();
     test_threshold_gates_motion_flag();
+    test_threshold_range_ends();
+    test_threshold_is_clamped();
     test_reset_clears_previous_frame();
     test_row_padding_does_not_skew_sampling();
     test_undersized_stride_is_clamped();

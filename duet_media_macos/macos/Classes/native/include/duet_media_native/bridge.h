@@ -66,6 +66,12 @@ typedef struct {
 /// in `y_plane`. Camera Y-planes are frequently padded so that
 /// `row_stride > width`; pass the true stride (e.g. Image.Plane.rowStride on
 /// Android). Pass `width` when the buffer is tightly packed.
+///
+/// `threshold` is the fraction (0.0-1.0) of the 160x120 analysis grid that
+/// must change by more than `dead_zone` luma steps for motion to be
+/// reported; the comparison is strict, so 0.0 reports any changed sample
+/// and 1.0 never reports motion. NaN is treated as 0.05, and values outside
+/// 0.0-1.0 are clamped to it.
 FFI_PLUGIN_EXPORT MotionResult detect_motion(
     DetectorContext* ctx,
     const uint8_t* y_plane,

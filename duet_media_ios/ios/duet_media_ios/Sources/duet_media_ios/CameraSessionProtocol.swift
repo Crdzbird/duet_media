@@ -1,5 +1,6 @@
 import AVFoundation
 import Foundation
+import UIKit
 
 /// Builds the photo settings for a detection-triggered capture.
 ///
