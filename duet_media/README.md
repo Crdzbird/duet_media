@@ -803,11 +803,104 @@ RotatedBox(
 );
 ```
 
+`DuetCameraView` does this for you. It reads the rotation, the lens, the
+zoom range and the active camera from a `DuetCameraController` and
+rebuilds when any of them changes:
+
+```dart
+DuetCameraView(
+  controller: controller,
+  overlay: DuetDetectionOverlay(results: controller.media.analysisStream),
+)
+```
+
+The same rule is available on its own as
+`camera.uprightRotation(displayRotation)` and `camera.isFrontFacing`.
+
 ### Lifecycle
 
 ```dart
 await media.stopPreview();
 await media.dispose(); // release everything; initialize() to reuse
+```
+
+`DuetCameraLifecycle` follows the app lifecycle for a controller: when
+the app is hidden it finalizes a running recording and stops the preview,
+and when the app returns it starts the preview again. A recording started
+with a `background` configuration is left running.
+
+```dart
+final lifecycle = DuetCameraLifecycle(controller: controller)..attach();
+// in dispose():
+lifecycle.dispose();
+```
+
+## Handy extensions
+
+Small helpers for the things every app ends up writing.
+
+```dart
+// Analysis stream: filter, throttle, track, watch zones.
+final people = media.analysisStream
+    .forCamera(back.id)
+    .whereObject(DuetDetectedObject.person);
+final status = media.analysisStream.latestEvery(
+  const Duration(milliseconds: 250),
+);
+final tracked = media.analysisStream.forCamera(back.id).tracked();
+tracked.entered.listen((e) => print(e.detection.box.object.label));
+tracked.inZones([driveway]).listen((frame) => print(frame.occupancy));
+
+// Boxes: geometry, and the box as the user sees it.
+final upright = box.toUpright(rotationDegrees: 90, mirrored: isFront);
+print('${box.area} ${box.center} ${box.iou(other)}');
+
+// State and configs.
+if (media.state.canRecord) await media.startRecording();
+final quieter = config.copyWith(skipFrames: 5, modelPath: () => null);
+
+// Controller.
+await controller.flipCamera();
+final (:min, :max) = controller.value.zoomRange;
+final elapsed = controller.recordingElapsed; // pause-aware
+```
+
+Detection boxes are reported in sensor orientation. Use `toUpright` before
+reasoning about top, bottom, left or right as seen on screen, for example
+when testing a box against a zone drawn over the preview.
+
+Config constructors assert their documented ranges in debug builds, so a
+`jpegQuality` of 0 or a `detectionThreshold` of 1.5 fails where it is
+written instead of being clamped silently on the platform.
+
+### Incidents
+
+`DuetIncidentRecorder` groups detections and the media they triggered
+into one object per episode, which is the unit a monitoring app stores
+and lists:
+
+```dart
+final recorder = DuetIncidentRecorder(media: controller.media)..start();
+recorder.incidents.listen((incident) {
+  print('${incident.objects} for ${incident.duration}, '
+      '${incident.photoPaths.length} photos, '
+      '${incident.videoPaths.length} clips');
+});
+```
+
+An incident opens on the first detection and closes after `quietPeriod`
+without one. If a recording is still running at that point, the incident
+waits for the file.
+
+### Localized labels
+
+Both detection overlays take a `labelBuilder`:
+
+```dart
+DuetDetectionOverlay(
+  results: media.analysisStream,
+  labelBuilder: (object, score) => l10n.categoryName(object),
+)
 ```
 
 ## Automatic recovery

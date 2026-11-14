@@ -42,9 +42,11 @@ export 'package:duet_media_platform_interface/duet_media_platform_interface.dart
         DuetRecordingEngine,
         DuetRecordingState,
         DuetResolutionConfig,
+        DuetResolutionConfigCopy,
         DuetResolutionPreset,
         DuetStabilizationMode,
         DuetStreamConfig,
+        DuetStreamConfigCopy,
         DuetStreamFrame,
         DuetTextureIds,
         DuetUninitialized,
@@ -57,7 +59,11 @@ export 'package:duet_media_platform_interface/duet_media_platform_interface.dart
         VideoFileReady;
 
 export 'src/duet_camera_controller.dart';
+export 'src/duet_camera_lifecycle.dart';
 export 'src/duet_camera_recovery.dart';
 export 'src/duet_media.dart';
+export 'src/extensions/duet_camera_orientation.dart';
+export 'src/extensions/duet_recording_state_checks.dart';
 export 'src/widgets/duet_camera_preview.dart';
+export 'src/widgets/duet_camera_view.dart';
 export 'src/widgets/duet_preview_orientation.dart';
