@@ -1,5 +1,9 @@
 # 0.6.0 (unreleased)
 
+- `DuetFrameAnalysisConfig.forProfile(motionThreshold: ...)` sets motion
+  sensitivity on a profile-built configuration (from
+  `duet_media_platform_interface`). The README describes the threshold.
+
 Packaging release: the detection runtime becomes something an app opts
 into, so a camera-only app stops paying for it.
 

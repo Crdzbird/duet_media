@@ -600,6 +600,26 @@ media.analysisStream.listen((r) {
 await media.stopFrameAnalysis();
 ```
 
+#### Motion sensitivity
+
+Each analyzed frame is reduced to a 160x120 luma grid and compared with
+the previous analyzed frame. A cell counts as changed when its luma moves
+by more than `motionDeadZone` (0-255, default 15), and
+`changePercentage` is the fraction of cells that changed.
+`motionDetected` is true when that fraction is strictly greater than
+`motionThreshold` (0.0-1.0, default 0.05): 0.0 reports any changed cell
+but never a still frame, and 1.0 never reports motion. The flag also
+gates `enableHumanDetection` and `modelOnMotionOnly`. Values outside
+0.0-1.0 fail an assertion in debug builds and are clamped by the native
+detector, which treats NaN as 0.05. Profiles take it too:
+
+```dart
+DuetFrameAnalysisConfig.forProfile(
+  DuetPowerProfile.eco,
+  motionThreshold: 0.02,
+);
+```
+
 ### Reducing heat and power
 
 Sustained camera + inference work heats phones, and a hot phone gets
