@@ -1,5 +1,11 @@
 # 0.6.0 (unreleased)
 
+- `copyWith` on `DuetFrameAnalysisConfig`, `DuetStreamConfig`,
+  `DuetDetectionActions` and `DuetResolutionConfig` (as extensions).
+  Nullable fields take a getter, so `modelPath: () => null` clears one.
+- Config constructors assert their documented ranges in debug builds:
+  thresholds 0.0 to 1.0, JPEG quality 1 to 100, positive fps and widths,
+  `analysisLoadTarget` 0.05 to 0.9, `analysisThreads` 1 to 8.
 - `MethodChannelDuetMedia` no longer closes its event streams in
   `dispose()`. A listener attached before a dispose and initialize cycle
   keeps receiving events from the new session.

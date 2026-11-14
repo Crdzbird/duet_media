@@ -22,7 +22,15 @@ final class DuetDetectionActions extends Equatable {
     this.photoInterval,
     this.maxRecordingDuration,
     this.videoBitrate,
-  });
+  }) : assert(
+         photoJpegQuality == null ||
+             (photoJpegQuality >= 1 && photoJpegQuality <= 100),
+         'photoJpegQuality must be 1 to 100',
+       ),
+       assert(
+         videoBitrate == null || videoBitrate > 0,
+         'videoBitrate must be positive',
+       );
 
   /// Capture a still photo on detection.
   final bool takePhoto;

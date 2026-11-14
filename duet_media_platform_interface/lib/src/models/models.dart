@@ -1,3 +1,7 @@
+export 'copy/duet_detection_actions_copy.dart';
+export 'copy/duet_frame_analysis_config_copy.dart';
+export 'copy/duet_resolution_config_copy.dart';
+export 'copy/duet_stream_config_copy.dart';
 export 'duet_analysis_duty_cycle.dart';
 export 'duet_analysis_result.dart';
 export 'duet_background_recording.dart';
