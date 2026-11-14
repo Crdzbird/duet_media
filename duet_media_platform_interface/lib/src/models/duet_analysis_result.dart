@@ -27,7 +27,8 @@ final class DuetAnalysisResult extends Equatable {
   /// Whether motion was detected in the frame.
   final bool motionDetected;
 
-  /// Percentage of pixels that changed (0.0–1.0).
+  /// Fraction of the analysis grid that changed (0.0 to 1.0); see
+  /// `DuetFrameAnalysisConfig.motionThreshold`.
   final double changePercentage;
 
   /// Whether a human shape was detected (heuristic).
