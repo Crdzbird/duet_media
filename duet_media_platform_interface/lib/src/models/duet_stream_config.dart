@@ -12,7 +12,12 @@ final class DuetStreamConfig extends Equatable {
     this.maxWidth = 640,
     this.duration,
     this.camera = DuetDetectionCamera.back,
-  });
+  }) : assert(fps > 0, 'fps must be positive'),
+       assert(
+         jpegQuality >= 1 && jpegQuality <= 100,
+         'jpegQuality must be 1 to 100',
+       ),
+       assert(maxWidth > 0, 'maxWidth must be positive');
 
   /// Target frames per second. Actual rate is capped by the camera's
   /// analysis frame rate.

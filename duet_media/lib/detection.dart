@@ -33,13 +33,21 @@ export 'package:duet_media_platform_interface/duet_media_platform_interface.dart
         DuetCameraPerfStats,
         DuetDetectedObject,
         DuetDetectionActions,
+        DuetDetectionActionsCopy,
         DuetDetectionBox,
         DuetDetectionCamera,
         DuetFrameAnalysisConfig,
+        DuetFrameAnalysisConfigCopy,
         DuetPowerProfile;
 
+export 'src/extensions/duet_analysis_stream.dart';
+export 'src/extensions/duet_detection_box_geometry.dart';
+export 'src/extensions/duet_tracked_stream.dart';
+export 'src/incidents/duet_incident.dart';
+export 'src/incidents/duet_incident_recorder.dart';
 export 'src/tracking/duet_detection_tracker.dart';
 export 'src/tracking/duet_detection_zones.dart';
 export 'src/widgets/duet_animated_detection_overlay.dart'
     hide DuetAnimatedDetectionOverlayState;
+export 'src/widgets/duet_detection_label_builder.dart';
 export 'src/widgets/duet_detection_overlay.dart';

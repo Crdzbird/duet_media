@@ -9,7 +9,7 @@ final class DuetResolutionConfig extends Equatable {
     this.preset = DuetResolutionPreset.fhd1080,
     this.fps = 30,
     this.stabilization = DuetStabilizationMode.auto,
-  });
+  }) : assert(fps > 0, 'fps must be positive');
 
   /// The target resolution preset.
   final DuetResolutionPreset preset;
