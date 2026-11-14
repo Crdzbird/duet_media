@@ -68,6 +68,27 @@ static int64_t downsample_bgra(
 /// ctx->diff_buffer (consumed by human_detect), and rotates current into
 /// previous. Both motion_detect() and motion_detect_bgra() funnel here so
 /// the two entry points stay byte-for-byte equivalent past the downsample.
+/// Reads the IEEE-754 bits rather than calling std::isnan: the Apple
+/// builds compile with -ffast-math, which lets the compiler assume that no
+/// float is NaN or infinite and fold std::isnan and std::isinf to false.
+float motion_threshold_clamp(float threshold) {
+    uint32_t bits = 0;
+    std::memcpy(&bits, &threshold, sizeof(bits));
+    if ((bits & 0x7F800000u) == 0x7F800000u) {
+        if ((bits & 0x007FFFFFu) != 0u) {
+            return kDefaultMotionThreshold;
+        }
+        return (bits & 0x80000000u) != 0u ? 0.0f : 1.0f;
+    }
+    if (threshold < 0.0f) {
+        return 0.0f;
+    }
+    if (threshold > 1.0f) {
+        return 1.0f;
+    }
+    return threshold;
+}
+
 static MotionResult diff_against_previous(
     DetectorContext* ctx,
     float threshold,
@@ -99,7 +120,7 @@ static MotionResult diff_against_previous(
     result.change_percentage =
         static_cast<float>(changed) / static_cast<float>(kDownSize);
     result.motion_detected =
-        (result.change_percentage > threshold) ? 1 : 0;
+        (result.change_percentage > motion_threshold_clamp(threshold)) ? 1 : 0;
 
     // Store current as previous for next call.
     std::memcpy(ctx->prev_frame, ctx->curr_frame, kDownSize);
