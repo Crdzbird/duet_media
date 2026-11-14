@@ -9,8 +9,8 @@
 ///
 /// ```yaml
 /// dependencies:
-///   duet_media: ^0.5.0
-///   duet_media_detection: ^0.5.0   # remove to drop the runtime
+///   duet_media: ^0.6.0
+///   duet_media_detection: ^0.6.0   # remove to drop the runtime
 /// ```
 ///
 /// Detection APIs stay on `package:duet_media/detection.dart` either

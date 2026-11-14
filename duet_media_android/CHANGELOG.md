@@ -1,4 +1,4 @@
-# 0.6.0 (unreleased)
+# 0.6.0
 
 - **Release builds keep every JNI method.** The consumer ProGuard rule
   is now a full `-keep` for `NativeDetector`. The previous

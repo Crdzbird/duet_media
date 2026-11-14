@@ -1,4 +1,4 @@
-# 0.6.0 (unreleased)
+# 0.6.0
 
 - Fixed a compile break: `detector_load_model` takes a thread count since
   the P3.6 change and the macOS analyzer still passed three arguments.
