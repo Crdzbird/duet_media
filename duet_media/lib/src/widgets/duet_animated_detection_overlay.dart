@@ -3,6 +3,7 @@ import 'dart:ui';
 
 import 'package:duet_media/src/tracking/duet_detection_tracker.dart';
 import 'package:duet_media/src/widgets/detection_label.dart';
+import 'package:duet_media/src/widgets/duet_detection_label_builder.dart';
 import 'package:duet_media/src/widgets/duet_preview_orientation.dart';
 import 'package:duet_media/src/widgets/upright_frame.dart';
 import 'package:duet_media_platform_interface/duet_media_platform_interface.dart'
@@ -102,6 +103,7 @@ class DuetAnimatedDetectionOverlay extends StatefulWidget {
     this.maxMisses = 3,
     this.minScore = 0,
     this.showLabels = true,
+    this.labelBuilder = defaultDetectionLabel,
     this.showTrackIds = false,
     this.colorFor,
     super.key,
@@ -132,6 +134,9 @@ class DuetAnimatedDetectionOverlay extends StatefulWidget {
 
   /// Whether to draw a `label score%` chip above each box.
   final bool showLabels;
+
+  /// Builds each chip's text. Replace it to localize category names.
+  final DuetDetectionLabelBuilder labelBuilder;
 
   /// Whether the chip also shows `#trackId` (debugging overlays).
   final bool showTrackIds;
@@ -323,6 +328,7 @@ class DuetAnimatedDetectionOverlayState
         painter: _AnimatedBoxPainter(
           boxes: paintedBoxes(),
           showLabels: widget.showLabels,
+          labelBuilder: widget.labelBuilder,
           showTrackIds: widget.showTrackIds,
           quarterTurns: orientation?.quarterTurns ?? 0,
           mirrored: orientation?.mirrored ?? false,
@@ -336,6 +342,7 @@ class _AnimatedBoxPainter extends CustomPainter {
   _AnimatedBoxPainter({
     required this.boxes,
     required this.showLabels,
+    required this.labelBuilder,
     required this.showTrackIds,
     required this.quarterTurns,
     required this.mirrored,
@@ -343,6 +350,7 @@ class _AnimatedBoxPainter extends CustomPainter {
 
   final List<DuetPaintedBox> boxes;
   final bool showLabels;
+  final DuetDetectionLabelBuilder labelBuilder;
   final bool showTrackIds;
   final int quarterTurns;
   final bool mirrored;
@@ -373,7 +381,7 @@ class _AnimatedBoxPainter extends CustomPainter {
       if (!showLabels) continue;
       final id = showTrackIds ? ' #${b.trackId}' : '';
       DetectionLabel(
-        text: '${b.object.label} ${(b.score * 100).round()}%$id',
+        text: '${labelBuilder(b.object, b.score)}$id',
         color: b.color.withValues(alpha: 0.85 * b.opacity),
       ).paint(canvas, rect, frame);
     }

@@ -1,6 +1,7 @@
 import 'dart:async';
 
 import 'package:duet_media/src/widgets/detection_label.dart';
+import 'package:duet_media/src/widgets/duet_detection_label_builder.dart';
 import 'package:duet_media/src/widgets/duet_preview_orientation.dart';
 import 'package:duet_media/src/widgets/upright_frame.dart';
 import 'package:duet_media_platform_interface/duet_media_platform_interface.dart'
@@ -42,6 +43,7 @@ class DuetDetectionOverlay extends StatefulWidget {
     this.minScore = 0,
     this.color = const Color(0xFF64FFDA),
     this.showLabels = true,
+    this.labelBuilder = defaultDetectionLabel,
     this.retention = const Duration(milliseconds: 1500),
     super.key,
   });
@@ -62,6 +64,9 @@ class DuetDetectionOverlay extends StatefulWidget {
 
   /// Whether to draw a `label score%` chip above each box.
   final bool showLabels;
+
+  /// Builds each chip's text. Replace it to localize category names.
+  final DuetDetectionLabelBuilder labelBuilder;
 
   /// How long the last boxes stay visible without a fresh result.
   final Duration retention;
@@ -132,6 +137,7 @@ class _DuetDetectionOverlayState extends State<DuetDetectionOverlay> {
           minScore: widget.minScore,
           color: widget.color,
           showLabels: widget.showLabels,
+          labelBuilder: widget.labelBuilder,
           quarterTurns: orientation?.quarterTurns ?? 0,
           mirrored: orientation?.mirrored ?? false,
         ),
@@ -146,6 +152,7 @@ class _DetectionBoxPainter extends CustomPainter {
     required this.minScore,
     required this.color,
     required this.showLabels,
+    required this.labelBuilder,
     required this.quarterTurns,
     required this.mirrored,
   });
@@ -154,6 +161,7 @@ class _DetectionBoxPainter extends CustomPainter {
   final double minScore;
   final Color color;
   final bool showLabels;
+  final DuetDetectionLabelBuilder labelBuilder;
   final int quarterTurns;
   final bool mirrored;
 
@@ -184,7 +192,7 @@ class _DetectionBoxPainter extends CustomPainter {
 
       if (!showLabels) continue;
       DetectionLabel(
-        text: '${box.object.label} ${(box.score * 100).round()}%',
+        text: labelBuilder(box.object, box.score),
         color: color.withValues(alpha: 0.85),
       ).paint(canvas, rect, frame);
     }
@@ -196,6 +204,7 @@ class _DetectionBoxPainter extends CustomPainter {
       oldDelegate.minScore != minScore ||
       oldDelegate.color != color ||
       oldDelegate.showLabels != showLabels ||
+      oldDelegate.labelBuilder != labelBuilder ||
       oldDelegate.quarterTurns != quarterTurns ||
       oldDelegate.mirrored != mirrored;
 }

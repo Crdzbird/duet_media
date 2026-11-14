@@ -3,6 +3,28 @@
 Packaging release: the detection runtime becomes something an app opts
 into, so a camera-only app stops paying for it.
 
+New conveniences (Dart only, no native change):
+
+- `DuetCameraView`: a preview that takes only a `DuetCameraController`
+  and derives rotation, mirroring, zoom limits and the camera id from it.
+- `DuetCameraLifecycle`: finalizes a recording and stops the preview when
+  the app is hidden, and restarts the preview when it returns. Background
+  recordings are left running.
+- `DuetCameraController.flipCamera()`, `recordingElapsed` (pause-aware),
+  `keepsRecordingInBackground`, and `DuetCameraValue.zoomRange`.
+- Stream extensions: `analysisStream.forCamera`, `whereObject`,
+  `withDetections`, `withMotion`, `latestEvery` and `tracked`; on tracked
+  frames `entered`, `exited` and `inZones`.
+- `DuetDetectionBox` geometry: `width`, `height`, `area`, `center`, `iou`
+  and `toUpright`, which converts a sensor-space box to what the user
+  sees.
+- `DuetRecordingState` checks (`isRecording`, `isPaused`, `isPreviewing`,
+  `canRecord`, `hasError`) and `DuetCameraDescription.uprightRotation` /
+  `isFrontFacing`.
+- `DuetIncidentRecorder` and `DuetIncident`: detections and the photos and
+  clips they triggered, grouped per episode.
+- `labelBuilder` on both detection overlays, for localized chip text.
+
 Fixes from the 2026-11-10 review:
 
 - `DuetCameraController` and `DuetCameraRecovery` keep receiving events
