@@ -29,7 +29,7 @@ jobs:
   build:
     uses: VeryGoodOpenSource/very_good_workflows/.github/workflows/flutter_package.yml@v1
     with:
-      flutter_version: 3.47.9
+      flutter_version: 3.50.0
       run_bloc_lint: false
       # The floor is the level the package is at today (91.2 percent);
       # raise it as coverage grows, never lower it.

@@ -5,6 +5,11 @@ on:
   push:
     branches: [main]
 
+# Pinned to the release the four package workflows pin, so a new stable
+# cannot fail every job at once. Raise it here and there together.
+env:
+  FLUTTER_VERSION: 3.50.0
+
 jobs:
   platform_interface:
     runs-on: ubuntu-latest
@@ -16,6 +21,7 @@ jobs:
       - uses: subosito/flutter-action@v2
         with:
           channel: stable
+          flutter-version: ${{ env.FLUTTER_VERSION }}
       - run: flutter pub get
       - run: dart format --set-exit-if-changed lib test
       - run: flutter analyze
@@ -31,6 +37,7 @@ jobs:
       - uses: subosito/flutter-action@v2
         with:
           channel: stable
+          flutter-version: ${{ env.FLUTTER_VERSION }}
       - run: flutter pub get
       - run: flutter analyze
       - run: flutter test
@@ -58,6 +65,7 @@ jobs:
       - uses: subosito/flutter-action@v2
         with:
           channel: stable
+          flutter-version: ${{ env.FLUTTER_VERSION }}
       - run: flutter pub get
       - run: flutter build apk --debug --target-platform android-arm64
 
@@ -77,6 +85,7 @@ jobs:
       - uses: subosito/flutter-action@v2
         with:
           channel: stable
+          flutter-version: ${{ env.FLUTTER_VERSION }}
       - run: ./tools/detection_free_build.sh
 
   # R8 only runs on release builds, so this is the one place a stripped
@@ -93,6 +102,7 @@ jobs:
       - uses: subosito/flutter-action@v2
         with:
           channel: stable
+          flutter-version: ${{ env.FLUTTER_VERSION }}
       - run: ./tools/release_jni_check.sh
 
   ios_build:
@@ -105,6 +115,7 @@ jobs:
       - uses: subosito/flutter-action@v2
         with:
           channel: stable
+          flutter-version: ${{ env.FLUTTER_VERSION }}
       - run: flutter pub get
       - run: flutter build ios --debug --no-codesign
 
@@ -121,6 +132,7 @@ jobs:
       - uses: subosito/flutter-action@v2
         with:
           channel: stable
+          flutter-version: ${{ env.FLUTTER_VERSION }}
       - run: flutter pub get
       - run: flutter build macos --debug
 
@@ -134,6 +146,7 @@ jobs:
       - uses: subosito/flutter-action@v2
         with:
           channel: stable
+          flutter-version: ${{ env.FLUTTER_VERSION }}
       - run: ./tools/detection_free_ios.sh
 
   # Real-device smoke (roadmap F4.5): init -> preview -> photo ->
