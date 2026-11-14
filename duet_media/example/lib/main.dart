@@ -6,7 +6,7 @@ import 'package:duet_media_example/benchmark.dart';
 import 'package:duet_media_example/detection_model.dart';
 import 'package:duet_media_example/options_sheet.dart';
 import 'package:duet_media_example/widgets.dart';
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 import 'package:permission_handler/permission_handler.dart';
 
 void main() => runApp(const MyApp());

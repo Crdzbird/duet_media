@@ -406,8 +406,6 @@ class DuetMedia {
   /// [cameraId] selects the camera in dual mode (null = the camera that
   /// has a torch, typically back). Emits a [CaptureError] event if the
   /// camera has no flash unit.
-  // The on/off flag IS the operation — a name would only restate it.
-  // ignore: avoid_positional_boolean_parameters
   Future<void> setTorch(bool enabled, {String? cameraId}) =>
       _platform.setTorch(enabled, cameraId: cameraId);
 

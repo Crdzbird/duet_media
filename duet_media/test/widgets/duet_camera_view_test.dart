@@ -1,6 +1,6 @@
 import 'package:duet_media/duet_media.dart';
-import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:material_ui/material_ui.dart';
 
 import '../support/native_events.dart';
 import '../support/two_camera_controller.dart';

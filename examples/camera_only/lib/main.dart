@@ -28,7 +28,7 @@ import 'dart:io';
 
 import 'package:duet_media/camera.dart';
 import 'package:duet_media/detection.dart';
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 import 'package:permission_handler/permission_handler.dart';
 
 void main() => runApp(const CameraOnlyApp());
