@@ -1,5 +1,11 @@
 # 0.6.0
 
+- The native motion detector clamps `motionThreshold` to 0.0-1.0 and
+  treats NaN as 0.05. A negative threshold used to report motion on
+  every frame, still ones included, and NaN never reported motion.
+  The check reads the float bits, so it still holds with the fast math
+  option the Apple builds compile with.
+
 - Fixed a compile break: `detector_load_model` takes a thread count since
   the P3.6 change and the macOS analyzer still passed three arguments.
   `flutter build macos` is now part of CI.

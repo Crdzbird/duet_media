@@ -1,5 +1,9 @@
 # 0.6.0
 
+- `DuetFrameAnalysisConfig.forProfile(motionThreshold: ...)` sets motion
+  sensitivity on a profile-built configuration (from
+  `duet_media_platform_interface`). The README describes the threshold.
+
 Packaging release: the detection runtime becomes something an app opts
 into, so a camera-only app stops paying for it.
 
@@ -135,6 +139,19 @@ Fixes from the 2026-11-10 review:
   Android: 4.41 came from a spike that also dropped `object_detector.cpp`,
   which the shipped runtime-bound mechanism keeps compiled. iOS's 4.49 MB
   stands — its opt-in is compile-time, so it does drop the source.
+- Flutter 3.50.0: the widget libraries import
+  `package:flutter/widgets.dart` instead of the deprecated
+  `package:flutter/material.dart`. The package only used two Material
+  color constants, so it takes no `material_ui` dependency, and the
+  public API and the Flutter 3.35 floor are unchanged. The tests and the
+  example app import `package:material_ui/material_ui.dart`. The example
+  builds with Gradle 9.5.0, Android Gradle Plugin 9.3.1 and the Kotlin
+  Gradle plugin 2.4.20 (Flutter 3.50.0 refuses anything below 9.3.1,
+  9.1.1 and 2.4.10), and sets its Kotlin JVM target through
+  `compilerOptions`.
+- Removed the `avoid_positional_boolean_parameters` ignore above
+  `DuetMedia.setTorch`; the lint does not fire there and Flutter 3.50.0
+  reports the ignore as unnecessary.
 
 # 0.5.0
 

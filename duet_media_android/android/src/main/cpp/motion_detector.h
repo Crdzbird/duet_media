@@ -3,8 +3,20 @@
 #include "bridge.h"
 #include "detector_context.h"
 
+/// Motion threshold used when the caller's value is not a number.
+constexpr float kDefaultMotionThreshold = 0.05f;
+
+/// Maps a caller's motion threshold onto the range in which it has a
+/// meaning: NaN becomes kDefaultMotionThreshold, values below 0 become 0
+/// and values above 1 become 1. Both motion_detect() and
+/// motion_detect_bgra() apply it, so every platform shares the same rule.
+float motion_threshold_clamp(float threshold);
+
 /// Detect motion by comparing the current Y-plane frame against the previous
 /// frame stored in `ctx`. Returns change_percentage (0-1) and motion flag.
+/// change_percentage is the fraction of the kDownW x kDownH luma grid whose
+/// absolute change exceeds `dead_zone`; the flag is set when it is strictly
+/// greater than motion_threshold_clamp(threshold).
 /// `row_stride` is the byte stride between rows of `y_plane` (>= width).
 MotionResult motion_detect(
     DetectorContext* ctx,

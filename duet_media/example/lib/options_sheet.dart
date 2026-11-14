@@ -11,7 +11,7 @@
 // row is for things you reach for while filming, this is for things you
 // set up once.
 import 'package:duet_media/duet_media.dart';
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 
 /// Streaming knobs, held by the home page so they survive the sheet
 /// being dismissed and reopened.

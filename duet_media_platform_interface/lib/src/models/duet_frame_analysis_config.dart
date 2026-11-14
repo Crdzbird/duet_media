@@ -104,6 +104,7 @@ final class DuetFrameAnalysisConfig extends Equatable {
     Duration? modelKeepAlive,
     DuetAnalysisDutyCycle? analysisDutyCycle,
     bool suspendWhenIdle = false,
+    double? motionThreshold,
   }) {
     // Eco leans on the two effects that measured largest: motion gating
     // (~68% of analysis CPU on a static scene) and a low load target.
@@ -139,6 +140,7 @@ final class DuetFrameAnalysisConfig extends Equatable {
       powerProfile: profile,
       analysisDutyCycle: analysisDutyCycle,
       suspendWhenIdle: suspendWhenIdle,
+      motionThreshold: motionThreshold ?? 0.05,
     );
   }
 
@@ -148,10 +150,27 @@ final class DuetFrameAnalysisConfig extends Equatable {
   /// Whether to run human shape detection (heavier, ~5-15ms per frame).
   final bool enableHumanDetection;
 
-  /// Motion sensitivity 0.0–1.0 (default 0.05 = 5% pixel change).
+  /// Fraction of the frame that must change for motion to be reported,
+  /// 0.0 to 1.0 (default 0.05).
+  ///
+  /// Each analyzed frame is reduced to a 160x120 luma grid and compared
+  /// with the previous analyzed frame. A grid cell counts as changed when
+  /// its luma moved by more than [motionDeadZone] steps (0-255).
+  /// `DuetAnalysisResult.changePercentage` is the changed fraction, and
+  /// `DuetAnalysisResult.motionDetected` is true when it is strictly
+  /// greater than this threshold. So 0.0 reports any changed cell but never
+  /// a still frame, 1.0 never reports motion, and lower values are more
+  /// sensitive. The first frame after a start or reset has nothing to
+  /// compare with and never reports motion.
+  ///
+  /// The same flag gates [enableHumanDetection] and [modelOnMotionOnly].
+  /// Values outside 0.0-1.0 fail an assertion in debug builds; the native
+  /// detector clamps them to that range, and treats NaN as 0.05. The rule
+  /// is the same on Android, iOS and macOS, which share the detector.
   final double motionThreshold;
 
-  /// Pixel diff threshold to ignore sensor noise (default 15).
+  /// Luma change (0-255) a grid cell must exceed to count as changed, so
+  /// sensor noise is ignored (default 15). See [motionThreshold].
   final int motionDeadZone;
 
   /// Absolute path to a TFLite object-detection model. When set, native

@@ -425,6 +425,73 @@ void main() {
       expect(api.analysisLoadTarget, 0.2);
     });
 
+    test('forProfile carries an explicit motion threshold', () async {
+      await platform.startFrameAnalysis(
+        DuetFrameAnalysisConfig.forProfile(
+          DuetPowerProfile.eco,
+          motionThreshold: 0.12,
+        ),
+      );
+      final api = hostApi.frameAnalysisConfig!;
+      expect(api.motionThreshold, 0.12);
+      expect(api.powerProfile, 'eco');
+      expect(api.modelOnMotionOnly, isTrue);
+    });
+
+    test('forProfile keeps the 0.05 motion threshold by default', () async {
+      for (final profile in DuetPowerProfile.values) {
+        await platform.startFrameAnalysis(
+          DuetFrameAnalysisConfig.forProfile(profile),
+        );
+        expect(hostApi.frameAnalysisConfig!.motionThreshold, 0.05);
+      }
+    });
+
+    test('forProfile accepts both ends of the motion threshold range', () {
+      expect(
+        DuetFrameAnalysisConfig.forProfile(
+          DuetPowerProfile.balanced,
+          motionThreshold: 0,
+        ).motionThreshold,
+        0,
+      );
+      expect(
+        DuetFrameAnalysisConfig.forProfile(
+          DuetPowerProfile.balanced,
+          motionThreshold: 1,
+        ).motionThreshold,
+        1,
+      );
+    });
+
+    test('a motion threshold outside 0.0-1.0 fails the assertion', () {
+      for (final bad in [-0.01, 1.01, double.nan, double.infinity]) {
+        expect(
+          () => DuetFrameAnalysisConfig.forProfile(
+            DuetPowerProfile.eco,
+            motionThreshold: bad,
+          ),
+          throwsA(isA<AssertionError>()),
+          reason: 'forProfile($bad)',
+        );
+        expect(
+          () => DuetFrameAnalysisConfig(motionThreshold: bad),
+          throwsA(isA<AssertionError>()),
+          reason: 'DuetFrameAnalysisConfig($bad)',
+        );
+      }
+    });
+
+    test('the motion threshold takes part in equality', () {
+      expect(
+        DuetFrameAnalysisConfig.forProfile(
+          DuetPowerProfile.eco,
+          motionThreshold: 0.2,
+        ),
+        isNot(DuetFrameAnalysisConfig.forProfile(DuetPowerProfile.eco)),
+      );
+    });
+
     test('previewEnabled defaults true and is forwarded when false', () async {
       await platform.initialize(
         mode: const SingleCameraMode(cameraId: '0'),
