@@ -629,6 +629,89 @@ void main() {
       expect(api.durationMs, 7000);
       expect(api.camera, ApiDetectionCamera.both);
     });
+
+    test('leaves live null when nothing is set (original stream)', () async {
+      await platform.startStreaming();
+      expect(hostApi.streamConfig!.live, isNull);
+    });
+
+    test('maps a width and height box with a fixed ratio', () async {
+      await platform.startStreaming(
+        const DuetStreamConfig(
+          live: DuetLiveFrameSettings(
+            size: DuetLiveFrameSize.bounds(width: 1280, height: 720),
+            aspectRatio: DuetLiveAspectRatio.sixteenByNine,
+            jpegQuality: 85,
+          ),
+        ),
+      );
+
+      final live = hostApi.streamConfig!.live!;
+      expect(live.longEdge, isNull);
+      expect(live.maxWidth, 1280);
+      expect(live.maxHeight, 720);
+      expect(live.aspectRatio, closeTo(16 / 9, 1e-9));
+      expect(live.jpegQuality, 85);
+    });
+
+    test('maps a long edge with the sensor ratio and a free ratio', () async {
+      await platform.startStreaming(
+        const DuetStreamConfig(
+          live: DuetLiveFrameSettings(size: DuetLiveFrameSize.longEdge(640)),
+        ),
+      );
+      final sensor = hostApi.streamConfig!.live!;
+      expect(sensor.longEdge, 640);
+      expect(sensor.maxWidth, isNull);
+      expect(sensor.aspectRatio, isNull);
+      expect(sensor.jpegQuality, 70);
+
+      await platform.startStreaming(
+        const DuetStreamConfig(
+          live: DuetLiveFrameSettings(
+            size: DuetLiveFrameSize.longEdge(720),
+            aspectRatio: DuetLiveAspectRatio.free(1.5),
+          ),
+        ),
+      );
+      expect(hostApi.streamConfig!.live!.aspectRatio, 1.5);
+    });
+  });
+
+  group('stream frames', () {
+    test('carry the delivered and source sizes and the drop count', () async {
+      final frames = <DuetStreamFrame>[];
+      final sub = platform.streamFrameStream.listen(frames.add);
+      addTearDown(sub.cancel);
+
+      await sendFlutterApiMessage(
+        'onStreamFrame',
+        ApiStreamFrame(
+          jpegBytes: Uint8List.fromList([1, 2, 3]),
+          width: 1280,
+          height: 720,
+          rotationDegrees: 90,
+          cameraId: 'cam0',
+          sourceWidth: 1280,
+          sourceHeight: 960,
+          droppedFrames: 4,
+        ),
+      );
+      await sendFlutterApiMessage(
+        'onStreamFrame',
+        ApiStreamFrame(jpegBytes: Uint8List(0), width: 320, height: 240),
+      );
+      await pumpEventQueue();
+
+      expect(frames, hasLength(2));
+      expect(frames.first.width, 1280);
+      expect(frames.first.height, 720);
+      expect(frames.first.sourceWidth, 1280);
+      expect(frames.first.sourceHeight, 960);
+      expect(frames.first.droppedFrames, 4);
+      expect(frames.last.sourceWidth, isNull);
+      expect(frames.last.droppedFrames, 0);
+    });
   });
 
   group('camera controls', () {
