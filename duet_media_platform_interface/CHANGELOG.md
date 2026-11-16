@@ -1,4 +1,4 @@
-# 0.7.0
+# 0.6.0
 
 - `DuetStreamConfig.live` takes a `DuetLiveFrameSettings`: the size,
   aspect ratio and JPEG quality of the live frame stream, separate from
@@ -15,10 +15,8 @@
   because the encoder was still busy, latest wins).
 - Pigeon: `ApiLiveFrameConfig`, `ApiStreamConfig.live`, and
   `ApiStreamFrame.sourceWidth`, `sourceHeight` and `droppedFrames`. The
-  wire format changed, so the platform packages move to 0.7.0 with it.
-
-# 0.6.0
-
+  wire format changed, so the platform packages have to come from the
+  same release.
 - `copyWith` on `DuetFrameAnalysisConfig`, `DuetStreamConfig`,
   `DuetDetectionActions` and `DuetResolutionConfig` (as extensions).
   Nullable fields take a getter, so `modelPath: () => null` clears one.

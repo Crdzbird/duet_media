@@ -1,4 +1,4 @@
-# 0.7.0
+# 0.6.0
 
 - **Configurable live frame size.** With `DuetStreamConfig.live` set, the
   live stream is no longer limited to the 320x240 analysis frames. The
@@ -30,9 +30,17 @@
 - JVM unit tests for the size arithmetic and the sampler
   (`./gradlew :duet_media_android:testDebugUnitTest` from
   `duet_media/example/android`).
-
-# 0.6.0
-
+- A YUV output that is replaced or dropped now stays open and drained
+  until the next capture session has configured, in both the single and
+  the dual session. Closing it under the live session and then
+  reconfiguring twice in a row (output swap, then a recording start)
+  crashed the camera HAL of a Pixel 11 Pro XL in dual mode: 5 of 5 runs
+  with a 640x480 live stream and 4 of 7 with a 1280x720 one, against 0
+  of 16 after the change.
+- Run on a Pixel 7 Pro and a Pixel 11 Pro XL (Android 17). Single
+  camera at `hd720` delivers 1280x720 from a 1280x960 output next to
+  analysis and a recording, with no stream or analysis drops; the
+  numbers are in `baselines/live-frame-size.md`.
 - The native motion detector clamps `motionThreshold` to 0.0-1.0 and
   treats NaN as 0.05. A negative threshold used to report motion on
   every frame, still ones included, and NaN never reported motion.
