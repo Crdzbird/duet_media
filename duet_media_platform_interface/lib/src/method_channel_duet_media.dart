@@ -670,6 +670,17 @@ extension on DuetStreamConfig {
     maxWidth: maxWidth,
     durationMs: duration?.inMilliseconds,
     camera: ApiDetectionCamera.values.byName(camera.name),
+    live: live?.toApi(),
+  );
+}
+
+extension on DuetLiveFrameSettings {
+  ApiLiveFrameConfig toApi() => ApiLiveFrameConfig(
+    longEdge: size.longEdge,
+    maxWidth: size.maxWidth,
+    maxHeight: size.maxHeight,
+    aspectRatio: aspectRatio.widthOverHeight,
+    jpegQuality: jpegQuality,
   );
 }
 
@@ -728,6 +739,9 @@ extension on ApiStreamFrame {
     timestamp: timestampMs != null
         ? DateTime.fromMillisecondsSinceEpoch(timestampMs!)
         : null,
+    sourceWidth: sourceWidth,
+    sourceHeight: sourceHeight,
+    droppedFrames: droppedFrames ?? 0,
   );
 }
 

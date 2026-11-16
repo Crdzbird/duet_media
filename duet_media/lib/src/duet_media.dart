@@ -394,6 +394,23 @@ class DuetMedia {
   /// after that long. (Detection-triggered streams configured via
   /// [startFrameAnalysis] treat a null duration as the native 10-second
   /// post-detection window instead.)
+  ///
+  /// [DuetStreamConfig.live] sets the size, aspect ratio and quality of
+  /// the frames; read `DuetStreamFrame.width` and `height` for what was
+  /// delivered. Calling this again while streaming replaces the config,
+  /// which is how a running stream changes size:
+  ///
+  /// ```dart
+  /// await media.startStreaming(
+  ///   const DuetStreamConfig(
+  ///     fps: 10,
+  ///     live: DuetLiveFrameSettings(
+  ///       size: DuetLiveFrameSize.bounds(width: 1280, height: 720),
+  ///       aspectRatio: DuetLiveAspectRatio.sixteenByNine,
+  ///     ),
+  ///   ),
+  /// );
+  /// ```
   Future<void> startStreaming([
     DuetStreamConfig config = const DuetStreamConfig(),
   ]) => _platform.startStreaming(config);

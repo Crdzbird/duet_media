@@ -3,46 +3,45 @@ package ni.devotion.duet_media
 import android.graphics.ImageFormat
 import android.graphics.Rect
 import android.graphics.YuvImage
+import android.media.Image
 import android.os.Handler
 import android.os.HandlerThread
 import android.os.Looper
 import android.os.SystemClock
 import android.util.Log
 import java.io.ByteArrayOutputStream
+import java.util.concurrent.atomic.AtomicLong
 
 /**
- * Paces, downscales, and JPEG-encodes YUV_420_888 frames, emitting them to
- * Dart via [DuetMediaFlutterApi.onStreamFrame].
+ * Paces, crops, scales and JPEG-encodes YUV_420_888 camera images, emitting
+ * them to Dart via [DuetMediaFlutterApi.onStreamFrame].
  *
- * Consumes the same low-resolution analysis frames as [FrameAnalyzer]: the
- * session calls [shouldStream] (cheap gate, *before* copying plane data) and
- * then [streamYuvFrame] from the camera callback thread. The camera thread
- * only packs the planes into a reused NV21 staging buffer; conversion output
- * is handed to a dedicated per-streamer encode thread through a 1-deep
- * latest-wins slot, so JPEG encoding never blocks the thread that also
- * services Camera2 callbacks and timers. Only the FlutterApi call is posted
- * to the main thread.
+ * Fed by [YuvFramePipeline], the shared YUV reader of one camera. The camera
+ * thread calls [shouldStream] (a cheap pacing gate) and then [offer], which
+ * only parks the [Image] in a 1-deep slot and posts the encode thread. All
+ * pixel work runs on the encode thread: it samples the parked image straight
+ * from the plane buffers into an NV21 frame of the planned size, closes the
+ * image, then encodes. So a bigger live frame costs the encode thread, never
+ * the camera thread that also runs frame analysis.
  *
- * Buffer ownership (at most three NV21 buffers ever exist, reused forever):
- *  - [stagingNv21]  — camera-thread-confined; the buffer [streamYuvFrame] is
- *    currently filling. Never touched by any other thread.
- *  - [pendingNv21]  — the handoff slot, guarded by [frameLock] together with
- *    [pendingWidth]/[pendingHeight]/[spareNv21]/[released]. Holds the latest
- *    packed frame awaiting encode; overwritten (older frame dropped, its
- *    buffer recycled to staging) when the encoder is busy.
- *  - the encoder's local — popped from the slot on the encode thread,
- *    returned to [spareNv21] after the encode so the camera thread can stage
- *    into it next.
+ * Latest wins: an image still waiting in the slot when a newer one is offered
+ * is closed and counted in [droppedFrames], never queued. At most two images
+ * are held from the reader (one waiting, one being sampled), which
+ * [YuvFramePipeline.MAX_IMAGES] leaves room for.
+ *
+ * Without live settings the stream keeps its original output: the smallest
+ * integer subsample of the 320x240 analysis reader whose long side fits
+ * `maxWidth`. With them, [LiveFrameGeometry.plan] decides the crop and size.
+ *
+ * Image lifetime: the reader closes its acquired images when it is closed.
+ * [releaseImages] (called before every reader close) drops the waiting image
+ * and waits for an image being sampled, and bumps a generation so a popped
+ * image from the old reader is discarded instead of read.
  *
  * Detection-triggered streams auto-stop [durationMs] after the last
- * triggering detection; [extend] reschedules that window (cancel +
- * re-postDelayed on [timerHandler], the camera thread handler, so the timer
- * never races the frame path). A null duration streams until [stop].
- *
- * A streamer is single-use: [stop] and the auto-stop both shut the encode
- * thread down and release the handoff buffers, so a stopped streamer must be
- * discarded — the sessions null their reference on every stop path and build
- * a fresh streamer for the next stream.
+ * triggering detection; [extend] reschedules that window on [timerHandler].
+ * A streamer is single-use: [stop] and the auto-stop shut the encode thread
+ * down, and the sessions build a fresh streamer for the next stream.
  */
 class FrameStreamer(
     private val flutterApi: DuetMediaFlutterApi,
@@ -52,51 +51,54 @@ class FrameStreamer(
     private val onAutoStop: () -> Unit,
 ) {
     private val mainHandler = Handler(Looper.getMainLooper())
-
-    // Dedicated encode thread: NV21 -> JPEG runs here, off the camera
-    // callback thread. Quit (safely: queued encodes still drain) by
-    // [shutdown] on stop/auto-stop.
     private val encodeThread = HandlerThread("StreamEncode-$cameraId").apply { start() }
     private val encodeHandler = Handler(encodeThread.looper)
 
-    // JPEG output stream, encode-thread-confined and reused across encodes
-    // (reset() keeps its grown backing array instead of reallocating).
+    /** Encode-thread confined. */
     private val jpegStream = ByteArrayOutputStream()
+    private val sampler = YuvSampler()
+    private var nv21 = ByteArray(0)
 
-    // NV21 staging buffer the camera thread packs into before swapping it
-    // into the pending slot. Camera-thread-confined (the reader listener's
-    // delivery thread); grow-only. Dropped with the streamer object — the
-    // sessions null their reference on every stop path.
-    private var stagingNv21: ByteArray? = null
-
-    // Handoff state shared between the camera thread (producer) and the
-    // encode thread (consumer). ALL five fields below are guarded by
-    // [frameLock]; nothing else may touch them.
-    private val frameLock = Any()
-    private var pendingNv21: ByteArray? = null
-    private var pendingWidth = 0
-    private var pendingHeight = 0
-    private var spareNv21: ByteArray? = null
+    /** Guards [pendingImage], [pendingGeneration] and [released]. */
+    private val slotLock = Any()
+    private var pendingImage: Image? = null
+    private var pendingGeneration = 0
     private var released = false
+
+    /** Held while an image is sampled; [generation] changes only under it. */
+    private val samplingLock = Any()
+    private var generation = 0
+
+    private val dropped = AtomicLong()
+
+    /** Encode-thread cost, logged every [YuvFramePipeline.LOG_INTERVAL_MS]. */
+    private val sampleCost = CostMeter()
+    private val encodeCost = CostMeter()
+    private var lastLogMs = SystemClock.elapsedRealtime()
 
     @Volatile
     var isStreaming = false
         private set
 
-    // Stream parameters: written by start() (main or camera thread), read on
-    // the camera callback thread and the encode thread, so @Volatile for
-    // cross-thread visibility.
     @Volatile
-    private var frameIntervalMs = 1000L / DEFAULT_FPS
-    @Volatile
-    private var jpegQuality = DEFAULT_JPEG_QUALITY.toInt()
-    @Volatile
-    private var maxWidth = DEFAULT_MAX_WIDTH.toInt()
+    private var settings = StreamSettings.from(null)
+
     @Volatile
     private var durationMs: Long? = null
 
     @Volatile
     private var lastFrameMs = 0L
+
+    /**
+     * Thermal degradation (P3.2): multiplies the pacing interval so a hot
+     * device streams fewer frames (2 = half the configured fps).
+     */
+    @Volatile
+    var thermalIntervalMultiplier = 1L
+
+    /** The live request in effect, or null for the original 320x240 stream. */
+    val liveRequest: LiveFrameRequest?
+        get() = settings.live
 
     private val autoStopRunnable = Runnable {
         if (!isStreaming) return@Runnable
@@ -108,47 +110,25 @@ class FrameStreamer(
     /**
      * Starts (or reconfigures) streaming. Null [config] fields fall back to
      * the documented defaults. [defaultDurationMs] applies only when no
-     * [config] was supplied at all — an explicit config with a null duration
-     * means "stream until [stop]". No-op on a stopped (single-use) streamer.
+     * [config] was supplied at all; an explicit config with a null duration
+     * streams until [stop]. No-op on a stopped (single-use) streamer.
      */
-    /**
-     * Thermal degradation (P3.2): multiplies the pacing interval so a hot
-     * device streams fewer frames (2 = half the configured fps). 1 = no
-     * degradation. Set by the owning session from the thermal ladder; read
-     * on the camera thread in [shouldStream].
-     */
-    @Volatile
-    var thermalIntervalMultiplier = 1L
-
     fun start(config: ApiStreamConfig?, defaultDurationMs: Long?) {
-        synchronized(frameLock) { if (released) return }
-        val fps = (config?.fps ?: DEFAULT_FPS).coerceAtLeast(1L)
-        frameIntervalMs = 1000L / fps
-        jpegQuality =
-            (config?.jpegQuality ?: DEFAULT_JPEG_QUALITY).toInt().coerceIn(1, 100)
-        maxWidth = (config?.maxWidth ?: DEFAULT_MAX_WIDTH).toInt().coerceAtLeast(2)
+        synchronized(slotLock) { if (released) return }
+        settings = StreamSettings.from(config)
         durationMs = if (config != null) config.durationMs else defaultDurationMs
         lastFrameMs = 0L
         isStreaming = true
         scheduleAutoStop()
     }
 
-    /**
-     * Extends the auto-stop window by the configured duration (each debounced
-     * re-detection). No-op for unlimited or already-stopped streams.
-     */
+    /** Extends the auto-stop window (each debounced re-detection). */
     fun extend() {
         if (!isStreaming) return
         scheduleAutoStop()
     }
 
-    /**
-     * Stops streaming, cancels any pending auto-stop, releases the handoff
-     * buffers, and shuts the encode thread down. Idempotent, and safe while
-     * frames are still arriving: the listener checks [shouldStream] first,
-     * and a frame already past the gate is dropped at the [released] check
-     * (or, if it reached the encoder, skipped via [isStreaming]).
-     */
+    /** Stops streaming, cancels the auto-stop and shuts the encoder down. */
     fun stop() {
         isStreaming = false
         timerHandler.removeCallbacks(autoStopRunnable)
@@ -156,29 +136,14 @@ class FrameStreamer(
     }
 
     /**
-     * Releases the handoff buffers and quits the encode thread (safely, so
-     * an already-queued encode still drains — it sees [isStreaming] false
-     * and just discards its buffer). Idempotent via [released].
-     */
-    private fun shutdown() {
-        synchronized(frameLock) {
-            if (released) return
-            released = true
-            pendingNv21 = null
-            spareNv21 = null
-        }
-        encodeThread.quitSafely()
-    }
-
-    /**
-     * Cheap per-frame gate: returns true when the next [streamYuvFrame] call
-     * should encode. Paces to the configured fps using elapsed real time.
-     * Call *before* copying plane data so off-cadence frames cost nothing.
+     * Cheap per-frame gate, called on the camera thread before [offer]:
+     * true when the configured fps (times the thermal multiplier) allows
+     * another frame.
      */
     fun shouldStream(): Boolean {
         if (!isStreaming) return false
         val now = SystemClock.elapsedRealtime()
-        if (now - lastFrameMs < frameIntervalMs * thermalIntervalMultiplier) {
+        if (now - lastFrameMs < settings.frameIntervalMs * thermalIntervalMultiplier) {
             return false
         }
         lastFrameMs = now
@@ -186,140 +151,157 @@ class FrameStreamer(
     }
 
     /**
-     * Integer-subsamples in YUV space (nearest-neighbor) so the longest side
-     * fits [maxWidth], converts to NV21 (handles uvPixelStride 1 and 2 plus
-     * row-stride padding), and hands the result to the encode thread. Call
-     * from the camera callback thread, gated by [shouldStream].
-     *
-     * The NV21 interleave runs HERE, on the camera thread, into the reused
-     * [stagingNv21] buffer: the interleave is itself the copy that decouples
-     * the streamer from the caller's reused plane arrays, so doing it here
-     * adds no extra copy — and it writes at most outWidth*outHeight*1.5
-     * bytes (less than re-copying the three full planes whenever the frame
-     * is downscaled). The encode thread then only encodes.
-     *
-     * The caller may reuse [yPlane]/[uPlane]/[vPlane] as soon as this
-     * returns: nothing here retains them.
+     * Takes [image] for encoding. Returns true when the streamer now owns it
+     * (it closes it), false when the caller must close it. A frame still
+     * waiting from before is dropped and closed.
      */
-    fun streamYuvFrame(
-        yPlane: ByteArray,
-        uPlane: ByteArray,
-        vPlane: ByteArray,
-        width: Int,
-        height: Int,
-        yRowStride: Int,
-        uvRowStride: Int,
-        uvPixelStride: Int,
-    ) {
-        if (!isStreaming) return
-
-        // Smallest integer factor with max(width, height) / factor <= maxWidth.
-        val longSide = maxOf(width, height)
-        val factor = ((longSide + maxWidth - 1) / maxWidth).coerceAtLeast(1)
-        // Even output dimensions keep the 2x2-subsampled chroma aligned.
-        val outWidth = ((width / factor) and 1.inv()).coerceAtLeast(2)
-        val outHeight = ((height / factor) and 1.inv()).coerceAtLeast(2)
-
-        // Reuse the staging buffer, growing only when a frame needs more
-        // (YuvImage ignores trailing bytes, so a larger-than-needed buffer
-        // from an earlier configuration is fine).
-        val needed = outWidth * outHeight * 3 / 2
-        var nv21 = stagingNv21
-        if (nv21 == null || nv21.size < needed) nv21 = ByteArray(needed)
-
-        var dst = 0
-        for (row in 0 until outHeight) {
-            val srcRow = row * factor * yRowStride
-            for (col in 0 until outWidth) {
-                nv21[dst++] = yPlane[srcRow + col * factor]
+    fun offer(image: Image): Boolean {
+        synchronized(slotLock) {
+            if (released) return false
+            pendingImage?.let {
+                dropped.incrementAndGet()
+                it.close()
             }
+            pendingImage = image
+            pendingGeneration = generation
         }
-        // NV21 chroma is interleaved V,U at quarter resolution. Stepping by
-        // uvPixelStride handles both planar (1) and semi-planar (2) layouts.
-        for (row in 0 until outHeight / 2) {
-            val srcRow = row * factor * uvRowStride
-            for (col in 0 until outWidth / 2) {
-                val src = srcRow + col * factor * uvPixelStride
-                nv21[dst++] = vPlane[src]
-                nv21[dst++] = uPlane[src]
-            }
-        }
-
-        // Swap the packed frame into the 1-deep pending slot (latest wins):
-        // an unconsumed pending frame is dropped and its buffer recycled as
-        // the next staging buffer; otherwise take the encoder's returned
-        // spare (null until the first encode completes — the next frame then
-        // allocates, capping the pool at three buffers).
-        val recycled: ByteArray?
-        synchronized(frameLock) {
-            if (released) return // stop() raced past the shouldStream gate
-            recycled = if (pendingNv21 != null) {
-                pendingNv21
-            } else {
-                val spare = spareNv21
-                spareNv21 = null
-                spare
-            }
-            pendingNv21 = nv21
-            pendingWidth = outWidth
-            pendingHeight = outHeight
-        }
-        stagingNv21 = recycled
-
-        // One drain post per packed frame; a post landing while the encoder
-        // is busy finds the slot already emptied by an earlier drain and
-        // no-ops. A post after quitSafely() is silently rejected — the slot
-        // was already released above in that case.
         encodeHandler.post(encodeRunnable)
+        return true
     }
 
     /**
-     * Encode-thread drain: pops the pending frame (if any), JPEG-encodes it,
-     * posts the emission to the main thread, and returns the buffer to the
-     * spare slot for the camera thread to stage into.
+     * Drops the waiting image and waits for any image being sampled. Call on
+     * the thread that is about to close the reader, before closing it.
      */
-    private val encodeRunnable = Runnable {
-        val nv21: ByteArray?
-        val outWidth: Int
-        val outHeight: Int
-        synchronized(frameLock) {
-            nv21 = pendingNv21
-            pendingNv21 = null
-            outWidth = pendingWidth
-            outHeight = pendingHeight
-        }
-        if (nv21 == null) return@Runnable // already drained (or released)
-
-        if (isStreaming) {
-            jpegStream.reset()
-            YuvImage(nv21, ImageFormat.NV21, outWidth, outHeight, null)
-                .compressToJpeg(Rect(0, 0, outWidth, outHeight), jpegQuality, jpegStream)
-
-            val frame = ApiStreamFrame(
-                jpegBytes = jpegStream.toByteArray(),
-                width = outWidth.toLong(),
-                height = outHeight.toLong(),
-                rotationDegrees = rotationDegrees,
-                cameraId = cameraId,
-                timestampMs = System.currentTimeMillis(),
-            )
-            mainHandler.post {
-                flutterApi.onStreamFrame(frame) { r -> if (r.isFailure) Log.w("DuetStream", "emit failed: ${r.exceptionOrNull()}") }
+    fun releaseImages() {
+        synchronized(samplingLock) {
+            synchronized(slotLock) {
+                pendingImage?.close()
+                pendingImage = null
+                generation++
             }
-        }
-
-        synchronized(frameLock) {
-            if (!released) spareNv21 = nv21
         }
     }
 
-    /** Cancels and (when a duration is set) reschedules the auto-stop. */
+    private fun shutdown() {
+        synchronized(samplingLock) {
+            synchronized(slotLock) {
+                if (released) return
+                released = true
+                pendingImage?.close()
+                pendingImage = null
+                generation++
+            }
+        }
+        encodeThread.quitSafely()
+    }
+
+    private val encodeRunnable = Runnable {
+        val image: Image
+        val imageGeneration: Int
+        synchronized(slotLock) {
+            image = pendingImage ?: return@Runnable
+            pendingImage = null
+            imageGeneration = pendingGeneration
+        }
+        val current = settings
+        val plan = synchronized(samplingLock) {
+            if (imageGeneration != generation || !isStreaming) {
+                image.close()
+                return@Runnable
+            }
+            try {
+                val start = System.nanoTime()
+                sample(image, current).also { sampleCost.add(System.nanoTime() - start) }
+            } catch (e: RuntimeException) {
+                Log.w(TAG, "stream frame skipped: ${e.message}")
+                null
+            } finally {
+                image.close()
+            }
+        } ?: return@Runnable
+        encodeAndEmit(plan, current.jpegQuality)
+    }
+
+    private fun sample(image: Image, current: StreamSettings): LiveFramePlan {
+        val source = PixelSize(image.width, image.height)
+        val plan = current.live?.let { LiveFrameGeometry.plan(source, it) }
+            ?: LiveFrameGeometry.legacyPlan(source, current.maxWidth)
+        val needed = plan.output.width * plan.output.height * 3 / 2
+        if (nv21.size < needed) nv21 = ByteArray(needed)
+        sampler.toNv21(YuvPlanes.of(image), plan.crop, plan.output.width, plan.output.height, nv21)
+        return plan
+    }
+
+    private fun encodeAndEmit(plan: LiveFramePlan, quality: Int) {
+        if (!isStreaming) return
+        val width = plan.output.width
+        val height = plan.output.height
+        val start = System.nanoTime()
+        jpegStream.reset()
+        YuvImage(nv21, ImageFormat.NV21, width, height, null)
+            .compressToJpeg(Rect(0, 0, width, height), quality, jpegStream)
+        encodeCost.add(System.nanoTime() - start)
+        logCost(plan)
+        val frame = ApiStreamFrame(
+            jpegBytes = jpegStream.toByteArray(),
+            width = width.toLong(),
+            height = height.toLong(),
+            rotationDegrees = rotationDegrees,
+            cameraId = cameraId,
+            timestampMs = System.currentTimeMillis(),
+            sourceWidth = plan.source.width.toLong(),
+            sourceHeight = plan.source.height.toLong(),
+            droppedFrames = dropped.get(),
+        )
+        mainHandler.post {
+            flutterApi.onStreamFrame(frame) { r ->
+                if (r.isFailure) Log.w(TAG, "emit failed: ${r.exceptionOrNull()}")
+            }
+        }
+    }
+
+    private fun logCost(plan: LiveFramePlan) {
+        val now = SystemClock.elapsedRealtime()
+        if (now - lastLogMs < YuvFramePipeline.LOG_INTERVAL_MS) return
+        lastLogMs = now
+        Log.d(
+            YuvFramePipeline.TAG,
+            "stream ${plan.output.width}x${plan.output.height} from " +
+                "${plan.source.width}x${plan.source.height} encode thread: " +
+                "sample ${sampleCost.report()}, jpeg ${encodeCost.report()}, " +
+                "dropped ${dropped.get()}",
+        )
+    }
+
     private fun scheduleAutoStop() {
         timerHandler.removeCallbacks(autoStopRunnable)
         durationMs?.let { timerHandler.postDelayed(autoStopRunnable, it) }
     }
 
+    /** One immutable snapshot of the stream parameters. */
+    private data class StreamSettings(
+        val frameIntervalMs: Long,
+        val jpegQuality: Int,
+        val maxWidth: Int,
+        val live: LiveFrameRequest?,
+    ) {
+        companion object {
+            fun from(config: ApiStreamConfig?): StreamSettings {
+                val fps = (config?.fps ?: DEFAULT_FPS).coerceAtLeast(1L)
+                val quality = config?.live?.jpegQuality ?: config?.jpegQuality ?: DEFAULT_JPEG_QUALITY
+                return StreamSettings(
+                    frameIntervalMs = 1000L / fps,
+                    jpegQuality = quality.toInt().coerceIn(1, 100),
+                    maxWidth = (config?.maxWidth ?: DEFAULT_MAX_WIDTH).toInt().coerceAtLeast(2),
+                    live = config?.live?.let(LiveFrameRequest::from),
+                )
+            }
+        }
+    }
+
     companion object {
+        private const val TAG = "DuetStream"
         private const val DEFAULT_FPS = 5L
         private const val DEFAULT_JPEG_QUALITY = 70L
         private const val DEFAULT_MAX_WIDTH = 640L

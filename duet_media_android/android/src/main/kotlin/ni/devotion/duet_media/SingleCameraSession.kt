@@ -141,10 +141,18 @@ class SingleCameraSession(
             }
         }
 
-    // Frame analysis state. The YUV reader is shared with frame streaming:
-    // either consumer keeps it alive, and the listener gates each one
-    // independently per frame.
-    private var analysisReader: ImageReader? = null
+    // Frame analysis state. The YUV pipeline is shared with frame
+    // streaming: either consumer keeps it alive, and its listener gates
+    // each one independently per frame.
+    private var yuvPipeline: YuvFramePipeline? = null
+
+    /**
+     * YUV pipelines replaced or dropped while a capture session still
+     * targeted their surface. They keep draining and are closed once the
+     * next session has configured, or on teardown, so a reader is never
+     * closed under a live session. Camera-thread confined.
+     */
+    private val retiredYuvPipelines = mutableListOf<YuvFramePipeline>()
     private var frameAnalyzer: FrameAnalyzer? = null
 
     // Eco power profile (roadmap P5.2): biases the thermal ladder one
@@ -154,7 +162,7 @@ class SingleCameraSession(
 
 
     // Frame streaming state (manual or detection-triggered). Consumes the
-    // shared analysis reader — never a second ImageReader on this camera.
+    // shared YUV pipeline, never a second ImageReader on this camera.
     private var frameStreamer: FrameStreamer? = null
 
     // Detection-action state. Written by startFrameAnalysis/stopFrameAnalysis
@@ -570,8 +578,9 @@ class SingleCameraSession(
         frameAnalyzer = null
         frameStreamer?.stop()
         frameStreamer = null
-        analysisReader?.close()
-        analysisReader = null
+        yuvPipeline?.close()
+        yuvPipeline = null
+        closeRetiredYuvPipelines()
 
         stopAutoCapture()
         cancelRecordingAutoStop()
@@ -797,6 +806,7 @@ class SingleCameraSession(
         sessionManager.sendStateChanged("previewing")
 
         // Restart preview-only session
+        if (yuvPipeline != null) ensureYuvPipeline(rebuild = false)
         createPreviewSession()
     }
 
@@ -1634,8 +1644,9 @@ class SingleCameraSession(
         frameAnalyzer = null
         frameStreamer?.stop()
         frameStreamer = null
-        analysisReader?.close()
-        analysisReader = null
+        yuvPipeline?.close()
+        yuvPipeline = null
+        closeRetiredYuvPipelines()
         if (isRecording) {
             try {
                 recordingEngine?.stopAndRelease()
@@ -1793,12 +1804,13 @@ class SingleCameraSession(
 
     /**
      * Starts (or reconfigures) the [FrameStreamer] and makes sure the shared
-     * YUV pipeline feeds it — in pass-through mode when analysis is inactive.
+     * YUV pipeline feeds it at the size its live request needs.
      */
     private fun startStreamer(config: ApiStreamConfig?, defaultDurationMs: Long?) {
         val existing = frameStreamer
         if (existing != null) {
             existing.start(config, defaultDurationMs)
+            ensureYuvPipeline(allowShrink = !(isRecording || recordingStartPending))
             return
         }
         val streamer = FrameStreamer(
@@ -1817,95 +1829,82 @@ class SingleCameraSession(
             ThermalLadder.streamIntervalMultiplier(thermalStatus, thermalEcoBias)
         streamer.start(config, defaultDurationMs)
         frameStreamer = streamer
-        ensureYuvPipeline()
+        ensureYuvPipeline(allowShrink = !(isRecording || recordingStartPending))
     }
 
     /**
-     * Creates the shared low-resolution YUV [ImageReader] — frame analysis
-     * and streaming both consume it, gated independently per frame — and
-     * rebuilds the capture session to include its surface. No-op when the
-     * reader already exists (the listener reads the consumer fields live, so
-     * reconfiguration needs no rebuild).
+     * Makes sure the shared [YuvFramePipeline] exists at the size its
+     * consumers need (the original 320x240 unless a live request asks for
+     * more) and rebuilds the capture session when the reader is created or
+     * replaced. Reconfiguring a consumer at the same size needs no rebuild:
+     * the listener reads the consumer fields live.
+     *
+     * [allowShrink] false keeps a bigger reader than needed, so a stream
+     * stopping or shrinking during a recording never costs the recording a
+     * session reconfiguration; the reader shrinks when the recording stops.
+     * [rebuild] false leaves the session rebuild to the caller.
      */
-    private fun ensureYuvPipeline() {
-        if (analysisReader != null) return
-        val reader = ImageReader.newInstance(
-            320, 240, ImageFormat.YUV_420_888, 2,
+    private fun ensureYuvPipeline(allowShrink: Boolean = true, rebuild: Boolean = true) {
+        val wanted = YuvFramePipeline.sourceSizeFor(
+            characteristics(),
+            frameStreamer?.liveRequest,
+            PixelSize(resolution.width, resolution.height),
+            dual = false,
         )
-        // Reusable plane buffers, confined to the camera thread (the
-        // listener's delivery handler). Sized on the first consumed frame and
-        // grown only if a later frame's plane is larger (both consumers index
-        // via width/height/strides, never via array length, so a larger
-        // buffer is harmless). Reuse across frames is safe because both
-        // consumers are done with the arrays before the listener returns:
-        // the analyzer's native call is synchronous, and the streamer packs
-        // what it needs into its own staging buffer inside streamYuvFrame.
-        var yBytes = ByteArray(0)
-        var uBytes = ByteArray(0)
-        var vBytes = ByteArray(0)
-        reader.setOnImageAvailableListener({ imgReader ->
-            val image = imgReader.acquireLatestImage() ?: return@setOnImageAvailableListener
-            try {
-                // Gate both consumers before copying so skipped frames cost
-                // nothing. The streamer paces itself by wall clock,
-                // independent of the analyzer's skip counter.
-                val analyzer = frameAnalyzer
-                val streamer = frameStreamer
-                val analyze = analyzer != null && analyzer.shouldAnalyze()
-                val stream = streamer != null && streamer.shouldStream()
-                if (analyze || stream) {
-                    val yPlane = image.planes[0]
-                    val uPlane = image.planes[1]
-                    val vPlane = image.planes[2]
-                    val ySize = yPlane.buffer.remaining()
-                    val uSize = uPlane.buffer.remaining()
-                    val vSize = vPlane.buffer.remaining()
-                    if (yBytes.size < ySize) yBytes = ByteArray(ySize)
-                    if (uBytes.size < uSize) uBytes = ByteArray(uSize)
-                    if (vBytes.size < vSize) vBytes = ByteArray(vSize)
-                    yPlane.buffer.get(yBytes, 0, ySize)
-                    uPlane.buffer.get(uBytes, 0, uSize)
-                    vPlane.buffer.get(vBytes, 0, vSize)
-                    if (analyze) {
-                        analyzer!!.analyzeYuvFrame(
-                            yBytes, uBytes, vBytes,
-                            image.width, image.height,
-                            yPlane.rowStride, uPlane.rowStride, uPlane.pixelStride,
-                        )
-                    }
-                    if (stream) {
-                        streamer!!.streamYuvFrame(
-                            yBytes, uBytes, vBytes,
-                            image.width, image.height,
-                            yPlane.rowStride, uPlane.rowStride, uPlane.pixelStride,
-                        )
-                    }
-                }
-            } finally {
-                image.close()
-            }
-        }, cameraHandler)
-
-        analysisReader = reader
-
-        // Rebuild the capture session to include the analysis surface
-        rebuildPreviewSession()
+        val current = yuvPipeline
+        if (current != null && current.size == wanted) return
+        if (current != null && !allowShrink && current.size.area >= wanted.area) return
+        current?.let(::retireYuvPipeline)
+        yuvPipeline = YuvFramePipeline(wanted, cameraHandler, { frameAnalyzer }, { frameStreamer })
+        if (rebuild) rebuildAfterPipelineChange()
     }
 
     /**
-     * Closes the shared YUV reader and rebuilds the session once neither the
-     * analyzer nor a streamer consumes it.
+     * Closes the shared YUV pipeline and rebuilds the session once neither
+     * the analyzer nor a streamer consumes it; otherwise lets it shrink back
+     * to what the remaining consumer needs, unless a recording is running.
      */
     private fun releaseYuvPipelineIfIdle() {
-        if (frameAnalyzer != null || frameStreamer != null) return
-        val hadReader = analysisReader != null
-        analysisReader?.close()
-        analysisReader = null
-
-        // Rebuild session without the analysis surface if one was active
-        if (hadReader && cameraDevice != null) {
-            rebuildPreviewSession()
+        if (frameAnalyzer != null || frameStreamer != null) {
+            if (yuvPipeline != null) ensureYuvPipeline(allowShrink = !(isRecording || recordingStartPending))
+            return
         }
+        val pipeline = yuvPipeline ?: return
+        yuvPipeline = null
+        retireYuvPipeline(pipeline)
+        rebuildAfterPipelineChange()
+    }
+
+    /**
+     * Keeps [pipeline] draining until the session that still targets its
+     * surface has been replaced; [closeRetiredYuvPipelines] closes it then.
+     */
+    private fun retireYuvPipeline(pipeline: YuvFramePipeline) {
+        pipeline.retire()
+        retiredYuvPipelines.add(pipeline)
+    }
+
+    /**
+     * Closes the retired pipelines. Called once a new session has configured
+     * (so nothing targets their surfaces any more), when there is no device
+     * to configure one on, and on teardown.
+     */
+    private fun closeRetiredYuvPipelines() {
+        retiredYuvPipelines.forEach { it.close() }
+        retiredYuvPipelines.clear()
+    }
+
+    /**
+     * Rebuilds the session after the YUV pipeline was swapped or dropped.
+     * Without a device there is no session to wait for, so the retired
+     * pipelines close at once.
+     */
+    private fun rebuildAfterPipelineChange() {
+        if (cameraDevice == null) {
+            closeRetiredYuvPipelines()
+            return
+        }
+        rebuildPreviewSession()
     }
 
     /**
@@ -2051,9 +2050,9 @@ class SingleCameraSession(
         // surface used to configure the session is the one added to the
         // CaptureRequest inside onConfigured. Without this snapshot, a
         // concurrent startFrameAnalysis/stopFrameAnalysis could swap the
-        // analysisReader between session creation and onConfigured,
+        // yuvPipeline between session creation and onConfigured,
         // leading to "CaptureRequest contains unconfigured Surface".
-        val analysisSurface = analysisReader?.surface
+        val analysisSurface = yuvPipeline?.surface
 
         val surfaces = mutableListOf<Surface>()
         previewSurface?.let { surfaces.add(it) }
@@ -2087,6 +2086,7 @@ class SingleCameraSession(
                         return
                     }
                     captureSession = session
+                    closeRetiredYuvPipelines()
                     try {
                         val builder = device.createCaptureRequest(CameraDevice.TEMPLATE_PREVIEW)
                         repeatingTargets.forEach(builder::addTarget)
@@ -2229,7 +2229,7 @@ class SingleCameraSession(
 
         // Snapshot the analysis surface to guarantee the same reference
         // is used for both session configuration and CaptureRequest targets.
-        val analysisSurface = analysisReader?.surface
+        val analysisSurface = yuvPipeline?.surface
 
         val surfaces = mutableListOf(recorderSurface)
         previewSurface?.let { surfaces.add(0, it) }
@@ -2270,6 +2270,7 @@ class SingleCameraSession(
                         return
                     }
                     captureSession = session
+                    closeRetiredYuvPipelines()
                     try {
                         val builder = device.createCaptureRequest(CameraDevice.TEMPLATE_RECORD)
                         previewSurface?.let { builder.addTarget(it) }

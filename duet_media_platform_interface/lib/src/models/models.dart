@@ -1,5 +1,6 @@
 export 'copy/duet_detection_actions_copy.dart';
 export 'copy/duet_frame_analysis_config_copy.dart';
+export 'copy/duet_live_frame_settings_copy.dart';
 export 'copy/duet_resolution_config_copy.dart';
 export 'copy/duet_stream_config_copy.dart';
 export 'duet_analysis_duty_cycle.dart';
@@ -20,6 +21,9 @@ export 'duet_flash_mode.dart';
 export 'duet_focus_mode.dart';
 export 'duet_frame_analysis_config.dart';
 export 'duet_lens_direction.dart';
+export 'duet_live_aspect_ratio.dart';
+export 'duet_live_frame_settings.dart';
+export 'duet_live_frame_size.dart';
 export 'duet_photo_capture_config.dart';
 export 'duet_power_profile.dart';
 export 'duet_recording_engine.dart';

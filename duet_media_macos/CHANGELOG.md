@@ -1,5 +1,8 @@
 # 0.6.0
 
+- `DuetStreamConfig.live`, with the same crop and scale as iOS (the
+  streamer and geometry sources are copies of the iOS ones, checked by
+  `tools/swift_tests/run_tests.sh`).
 - The native motion detector clamps `motionThreshold` to 0.0-1.0 and
   treats NaN as 0.05. A negative threshold used to report motion on
   every frame, still ones included, and NaN never reported motion.

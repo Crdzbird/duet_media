@@ -1,4 +1,5 @@
 import 'package:duet_media_platform_interface/src/models/duet_detection_camera.dart';
+import 'package:duet_media_platform_interface/src/models/duet_live_frame_settings.dart';
 import 'package:equatable/equatable.dart';
 
 /// Configuration for JPEG frame streaming, used both for manual
@@ -12,6 +13,7 @@ final class DuetStreamConfig extends Equatable {
     this.maxWidth = 640,
     this.duration,
     this.camera = DuetDetectionCamera.back,
+    this.live,
   }) : assert(fps > 0, 'fps must be positive'),
        assert(
          jpegQuality >= 1 && jpegQuality <= 100,
@@ -23,10 +25,12 @@ final class DuetStreamConfig extends Equatable {
   /// analysis frame rate.
   final int fps;
 
-  /// JPEG compression quality, 1–100.
+  /// JPEG compression quality, 1 to 100. Replaced by
+  /// [DuetLiveFrameSettings.jpegQuality] when [live] is set.
   final int jpegQuality;
 
-  /// Longest-side cap in pixels; frames are downscaled to fit.
+  /// Longest-side cap in pixels; frames are downscaled to fit. Ignored
+  /// when [live] is set.
   final int maxWidth;
 
   /// How long to stream after the last trigger.
@@ -43,6 +47,28 @@ final class DuetStreamConfig extends Equatable {
   /// detection-triggered streams, which follow the detecting camera.
   final DuetDetectionCamera camera;
 
+  /// Size, aspect ratio and quality of the live frames.
+  ///
+  /// Null (the default) keeps the behaviour from before this setting
+  /// existed: frames come from the frame-analysis path, capped by
+  /// [maxWidth], which is 320x240 on Android. Set it to stream a bigger
+  /// or differently shaped picture without changing what detection
+  /// analyzes.
+  ///
+  /// Calling `startStreaming` again with a different value changes a
+  /// running stream. On Android a value that needs a different camera
+  /// output size reconfigures the capture session once (a short preview
+  /// stall, and a short gap in a recording that is running). iOS and macOS
+  /// apply it to the next frame without touching the session.
+  final DuetLiveFrameSettings? live;
+
   @override
-  List<Object?> get props => [fps, jpegQuality, maxWidth, duration, camera];
+  List<Object?> get props => [
+    fps,
+    jpegQuality,
+    maxWidth,
+    duration,
+    camera,
+    live,
+  ];
 }

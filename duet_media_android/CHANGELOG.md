@@ -1,5 +1,46 @@
 # 0.6.0
 
+- **Configurable live frame size.** With `DuetStreamConfig.live` set, the
+  live stream is no longer limited to the 320x240 analysis frames. The
+  camera's one YUV reader is sized for its bigger consumer, picked from
+  the supported YUV sizes: the size that delivers the biggest frame for
+  the request, preferring the sensor's ratio among equals, up to the
+  session resolution's long edge (at least 640, at most 1920x1080; in
+  dual mode within the camera's resolution). A second YUV output is not
+  added because it does not fit next to the preview, recorder and photo
+  outputs on most devices.
+- Analysis keeps its size: when the reader is bigger than 320x240 the
+  camera thread samples it down to 320 pixels on the long edge. On the
+  emulator that costs about 0.5 ms per analyzed frame against 0.2 ms for
+  the old plane copy, and analysis fps and drops did not change
+  (`baselines/live-frame-size.md`).
+- The streamer now takes the camera `Image` itself and does the crop,
+  scale (nearest pixel, straight from the plane buffers) and JPEG
+  encode on its own thread. The camera thread only parks the image in a
+  one-deep slot; an image still waiting there is closed and counted as
+  dropped (latest wins). This also applies without `live`, with the same
+  output as before.
+- A running stream changes size when `startStreaming` is called again.
+  A change that needs a different reader size reconfigures the capture
+  session once. Shrinking never reconfigures a running recording: the
+  reader stays big until the recording stops (single camera), or until
+  the next stream or analysis change after it (dual).
+- Logs the camera-thread and encode-thread cost every 5 s under the tag
+  `DuetLiveFrame`.
+- JVM unit tests for the size arithmetic and the sampler
+  (`./gradlew :duet_media_android:testDebugUnitTest` from
+  `duet_media/example/android`).
+- A YUV output that is replaced or dropped now stays open and drained
+  until the next capture session has configured, in both the single and
+  the dual session. Closing it under the live session and then
+  reconfiguring twice in a row (output swap, then a recording start)
+  crashed the camera HAL of a Pixel 11 Pro XL in dual mode: 5 of 5 runs
+  with a 640x480 live stream and 4 of 7 with a 1280x720 one, against 0
+  of 16 after the change.
+- Run on a Pixel 7 Pro and a Pixel 11 Pro XL (Android 17). Single
+  camera at `hd720` delivers 1280x720 from a 1280x960 output next to
+  analysis and a recording, with no stream or analysis drops; the
+  numbers are in `baselines/live-frame-size.md`.
 - The native motion detector clamps `motionThreshold` to 0.0-1.0 and
   treats NaN as 0.05. A negative threshold used to report motion on
   every frame, still ones included, and NaN never reported motion.

@@ -677,7 +677,13 @@ data class ApiStreamConfig (
    * Ignored for detection-triggered streams, which always follow the
    * detecting camera.
    */
-  val camera: ApiDetectionCamera? = null
+  val camera: ApiDetectionCamera? = null,
+  /**
+   * Size, aspect ratio and quality of the live frames. Null keeps the
+   * behaviour from before this field existed: [maxWidth] caps the frames
+   * the analysis path produces (320x240 on Android).
+   */
+  val live: ApiLiveFrameConfig? = null
 )
  {
   companion object {
@@ -687,7 +693,8 @@ data class ApiStreamConfig (
       val maxWidth = pigeonVar_list[2] as Long?
       val durationMs = pigeonVar_list[3] as Long?
       val camera = pigeonVar_list[4] as ApiDetectionCamera?
-      return ApiStreamConfig(fps, jpegQuality, maxWidth, durationMs, camera)
+      val live = pigeonVar_list[5] as ApiLiveFrameConfig?
+      return ApiStreamConfig(fps, jpegQuality, maxWidth, durationMs, camera, live)
     }
   }
   fun toList(): List<Any?> {
@@ -697,6 +704,57 @@ data class ApiStreamConfig (
       maxWidth,
       durationMs,
       camera,
+      live,
+    )
+  }
+}
+
+/**
+ * Size, aspect ratio and JPEG quality of streamed live frames.
+ *
+ * The platform picks the camera output closest to the request, crops it
+ * to [aspectRatio] around the centre and scales it down to the bound.
+ * It never scales up, so a frame can be smaller than asked for. Each
+ * [ApiStreamFrame] reports the size actually delivered.
+ *
+ * Generated class from Pigeon that represents data sent in messages.
+ */
+data class ApiLiveFrameConfig (
+  /**
+   * Longest side of the frame in pixels. Null when a width and height
+   * bound is used instead.
+   */
+  val longEdge: Long? = null,
+  /** Width bound in pixels, used together with [maxHeight]. */
+  val maxWidth: Long? = null,
+  /** Height bound in pixels, used together with [maxWidth]. */
+  val maxHeight: Long? = null,
+  /**
+   * Width over height, in sensor orientation. Null keeps the camera
+   * output's own ratio.
+   */
+  val aspectRatio: Double? = null,
+  /** JPEG compression quality 1-100 (default 70). */
+  val jpegQuality: Long? = null
+)
+ {
+  companion object {
+    fun fromList(pigeonVar_list: List<Any?>): ApiLiveFrameConfig {
+      val longEdge = pigeonVar_list[0] as Long?
+      val maxWidth = pigeonVar_list[1] as Long?
+      val maxHeight = pigeonVar_list[2] as Long?
+      val aspectRatio = pigeonVar_list[3] as Double?
+      val jpegQuality = pigeonVar_list[4] as Long?
+      return ApiLiveFrameConfig(longEdge, maxWidth, maxHeight, aspectRatio, jpegQuality)
+    }
+  }
+  fun toList(): List<Any?> {
+    return listOf(
+      longEdge,
+      maxWidth,
+      maxHeight,
+      aspectRatio,
+      jpegQuality,
     )
   }
 }
@@ -715,7 +773,18 @@ data class ApiStreamFrame (
   val rotationDegrees: Long? = null,
   val cameraId: String? = null,
   /** Capture timestamp, epoch milliseconds. */
-  val timestampMs: Long? = null
+  val timestampMs: Long? = null,
+  /**
+   * Size of the camera output this frame was cut from, before the crop
+   * and scale. Null on platforms that do not report it.
+   */
+  val sourceWidth: Long? = null,
+  val sourceHeight: Long? = null,
+  /**
+   * Frames the stream dropped since it started because the encoder was
+   * still busy with a newer one (latest wins). Null when not reported.
+   */
+  val droppedFrames: Long? = null
 )
  {
   companion object {
@@ -726,7 +795,10 @@ data class ApiStreamFrame (
       val rotationDegrees = pigeonVar_list[3] as Long?
       val cameraId = pigeonVar_list[4] as String?
       val timestampMs = pigeonVar_list[5] as Long?
-      return ApiStreamFrame(jpegBytes, width, height, rotationDegrees, cameraId, timestampMs)
+      val sourceWidth = pigeonVar_list[6] as Long?
+      val sourceHeight = pigeonVar_list[7] as Long?
+      val droppedFrames = pigeonVar_list[8] as Long?
+      return ApiStreamFrame(jpegBytes, width, height, rotationDegrees, cameraId, timestampMs, sourceWidth, sourceHeight, droppedFrames)
     }
   }
   fun toList(): List<Any?> {
@@ -737,6 +809,9 @@ data class ApiStreamFrame (
       rotationDegrees,
       cameraId,
       timestampMs,
+      sourceWidth,
+      sourceHeight,
+      droppedFrames,
     )
   }
 }
@@ -1227,30 +1302,35 @@ private open class DuetMediaApiPigeonCodec : StandardMessageCodec() {
       }
       146.toByte() -> {
         return (readValue(buffer) as? List<Any?>)?.let {
-          ApiStreamFrame.fromList(it)
+          ApiLiveFrameConfig.fromList(it)
         }
       }
       147.toByte() -> {
         return (readValue(buffer) as? List<Any?>)?.let {
-          ApiFrameAnalysisConfig.fromList(it)
+          ApiStreamFrame.fromList(it)
         }
       }
       148.toByte() -> {
         return (readValue(buffer) as? List<Any?>)?.let {
-          ApiDetectionBox.fromList(it)
+          ApiFrameAnalysisConfig.fromList(it)
         }
       }
       149.toByte() -> {
         return (readValue(buffer) as? List<Any?>)?.let {
-          ApiAnalysisResult.fromList(it)
+          ApiDetectionBox.fromList(it)
         }
       }
       150.toByte() -> {
         return (readValue(buffer) as? List<Any?>)?.let {
-          ApiCameraPerfStats.fromList(it)
+          ApiAnalysisResult.fromList(it)
         }
       }
       151.toByte() -> {
+        return (readValue(buffer) as? List<Any?>)?.let {
+          ApiCameraPerfStats.fromList(it)
+        }
+      }
+      152.toByte() -> {
         return (readValue(buffer) as? List<Any?>)?.let {
           ApiCaptureEvent.fromList(it)
         }
@@ -1328,28 +1408,32 @@ private open class DuetMediaApiPigeonCodec : StandardMessageCodec() {
         stream.write(145)
         writeValue(stream, value.toList())
       }
-      is ApiStreamFrame -> {
+      is ApiLiveFrameConfig -> {
         stream.write(146)
         writeValue(stream, value.toList())
       }
-      is ApiFrameAnalysisConfig -> {
+      is ApiStreamFrame -> {
         stream.write(147)
         writeValue(stream, value.toList())
       }
-      is ApiDetectionBox -> {
+      is ApiFrameAnalysisConfig -> {
         stream.write(148)
         writeValue(stream, value.toList())
       }
-      is ApiAnalysisResult -> {
+      is ApiDetectionBox -> {
         stream.write(149)
         writeValue(stream, value.toList())
       }
-      is ApiCameraPerfStats -> {
+      is ApiAnalysisResult -> {
         stream.write(150)
         writeValue(stream, value.toList())
       }
-      is ApiCaptureEvent -> {
+      is ApiCameraPerfStats -> {
         stream.write(151)
+        writeValue(stream, value.toList())
+      }
+      is ApiCaptureEvent -> {
+        stream.write(152)
         writeValue(stream, value.toList())
       }
       else -> super.writeValue(stream, value)
@@ -1468,7 +1552,10 @@ interface DuetMediaHostApi {
   fun setDetectionModel(modelPath: String, callback: (Result<Unit>) -> Unit)
   /**
    * Starts streaming JPEG frames to [DuetMediaFlutterApi.onStreamFrame],
-   * independent of detection. Replaces any active stream config.
+   * independent of detection. Replaces any active stream config, so a
+   * running stream changes its settings by calling this again. On
+   * Android a change that needs a different camera output size
+   * reconfigures the capture session once; Apple platforms never do.
    */
   fun startStreaming(config: ApiStreamConfig, callback: (Result<Unit>) -> Unit)
   /** Stops frame streaming (manual or detection-triggered). */
