@@ -264,6 +264,17 @@ class DualCameraSession(
     // secondary YUV reader listener reads them on the secondary camera
     // thread while the primary thread (owner) writes them.
     private var yuvPipeline: YuvFramePipeline? = null
+
+    /**
+     * YUV pipelines replaced or dropped while a capture session still
+     * targeted their surface, per camera. They keep draining and are closed
+     * once the next session of that camera has configured, or on teardown.
+     * Closing a reader under a live session and then reconfiguring twice in
+     * a row (reader swap, then recording start) crashed the camera HAL of a
+     * Pixel 11 Pro XL in dual mode. Primary-thread confined.
+     */
+    private val retiredPrimaryPipelines = mutableListOf<YuvFramePipeline>()
+    private val retiredSecondaryPipelines = mutableListOf<YuvFramePipeline>()
     private var frameAnalyzer: FrameAnalyzer? = null
 
     // Eco power profile (roadmap P5.2): biases the thermal ladder one
@@ -1823,6 +1834,8 @@ class DualCameraSession(
         yuvPipeline = null
         secondaryYuvPipeline?.close()
         secondaryYuvPipeline = null
+        closeRetiredYuvPipelines(isPrimary = true)
+        closeRetiredYuvPipelines(isPrimary = false)
         if (isRecording) {
             stopRecorder(primaryRecorder)
             stopRecorder(secondaryRecorder)
@@ -2041,6 +2054,8 @@ class DualCameraSession(
         yuvPipeline = null
         secondaryYuvPipeline?.close()
         secondaryYuvPipeline = null
+        closeRetiredYuvPipelines(isPrimary = true)
+        closeRetiredYuvPipelines(isPrimary = false)
 
         stopAutoCapture()
         cancelRecordingAutoStop()
@@ -2280,9 +2295,9 @@ class DualCameraSession(
         val current = yuvPipeline
         if (current != null && current.size == wanted) return
         if (current != null && !allowShrink && current.size.area >= wanted.area) return
-        current?.close()
+        current?.let { retireYuvPipeline(it, isPrimary = true) }
         yuvPipeline = YuvFramePipeline(wanted, primaryHandler, { frameAnalyzer }, { frameStreamer })
-        primaryDevice?.let { rebuildPrimaryPreviewSession(it) }
+        rebuildAfterPipelineChange(isPrimary = true)
     }
 
     /**
@@ -2296,8 +2311,8 @@ class DualCameraSession(
         }
         val pipeline = yuvPipeline ?: return
         yuvPipeline = null
-        pipeline.close()
-        primaryDevice?.let { rebuildPrimaryPreviewSession(it) }
+        retireYuvPipeline(pipeline, isPrimary = true)
+        rebuildAfterPipelineChange(isPrimary = true)
     }
 
     /**
@@ -2312,11 +2327,11 @@ class DualCameraSession(
         val current = secondaryYuvPipeline
         if (current != null && current.size == wanted) return
         if (current != null && !allowShrink && current.size.area >= wanted.area) return
-        current?.close()
+        current?.let { retireYuvPipeline(it, isPrimary = false) }
         secondaryYuvPipeline = YuvFramePipeline(
             wanted, secondaryHandler, { secondaryFrameAnalyzer }, { secondaryFrameStreamer },
         )
-        secondaryDevice?.let { rebuildSecondaryPreviewSession(it) }
+        rebuildAfterPipelineChange(isPrimary = false)
     }
 
     /**
@@ -2330,8 +2345,42 @@ class DualCameraSession(
         }
         val pipeline = secondaryYuvPipeline ?: return
         secondaryYuvPipeline = null
-        pipeline.close()
-        secondaryDevice?.let { rebuildSecondaryPreviewSession(it) }
+        retireYuvPipeline(pipeline, isPrimary = false)
+        rebuildAfterPipelineChange(isPrimary = false)
+    }
+
+    /**
+     * Keeps [pipeline] draining until the session that still targets its
+     * surface has been replaced; [closeRetiredYuvPipelines] closes it then.
+     */
+    private fun retireYuvPipeline(pipeline: YuvFramePipeline, isPrimary: Boolean) {
+        pipeline.retire()
+        (if (isPrimary) retiredPrimaryPipelines else retiredSecondaryPipelines).add(pipeline)
+    }
+
+    /**
+     * Closes the retired pipelines of one camera. Called once a new session
+     * of that camera has configured (so nothing targets their surfaces any
+     * more), when there is no device to configure one on, and on teardown.
+     */
+    private fun closeRetiredYuvPipelines(isPrimary: Boolean) {
+        val retired = if (isPrimary) retiredPrimaryPipelines else retiredSecondaryPipelines
+        retired.forEach { it.close() }
+        retired.clear()
+    }
+
+    /**
+     * Rebuilds one camera's session after its YUV pipeline was swapped or
+     * dropped. Without a device there is no session to wait for, so the
+     * retired pipelines close at once.
+     */
+    private fun rebuildAfterPipelineChange(isPrimary: Boolean) {
+        val device = if (isPrimary) primaryDevice else secondaryDevice
+        if (device == null) {
+            closeRetiredYuvPipelines(isPrimary)
+            return
+        }
+        if (isPrimary) rebuildPrimaryPreviewSession(device) else rebuildSecondaryPreviewSession(device)
     }
 
     /** Reader size for [camId] given its streamer's live request. */
@@ -2641,6 +2690,7 @@ class DualCameraSession(
                         return
                     }
                     if (isPrimary) primarySession = session else secondarySession = session
+                    closeRetiredYuvPipelines(isPrimary)
                     try {
                         val builder = device.createCaptureRequest(CameraDevice.TEMPLATE_PREVIEW)
                         builder.addTarget(surface)
@@ -2848,6 +2898,7 @@ class DualCameraSession(
                         return
                     }
                     if (isPrimary) primarySession = session else secondarySession = session
+                    closeRetiredYuvPipelines(isPrimary)
                     try {
                         val builder = device.createCaptureRequest(CameraDevice.TEMPLATE_RECORD)
                         previewSurface?.let { builder.addTarget(it) }

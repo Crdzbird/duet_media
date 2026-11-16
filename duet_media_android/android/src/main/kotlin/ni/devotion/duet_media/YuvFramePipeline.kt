@@ -57,6 +57,9 @@ class YuvFramePipeline(
     @Volatile
     private var closed = false
 
+    @Volatile
+    private var retired = false
+
     /** Camera-thread cost, logged every [LOG_INTERVAL_MS] under [TAG]. */
     private val analysisCost = CostMeter()
     private val handoffCost = CostMeter()
@@ -64,6 +67,16 @@ class YuvFramePipeline(
 
     init {
         reader.setOnImageAvailableListener({ onImage(it) }, handler)
+    }
+
+    /**
+     * Stops feeding the analyzer and the streamer but keeps draining the
+     * reader, so a capture session that still targets [surface] is not
+     * starved while its replacement configures. Follow with [close] once no
+     * session targets the surface.
+     */
+    fun retire() {
+        retired = true
     }
 
     /**
@@ -92,6 +105,10 @@ class YuvFramePipeline(
         } catch (_: RuntimeException) {
             null
         } ?: return
+        if (retired) {
+            image.close()
+            return
+        }
         var handedOff = false
         try {
             val analysis = analyzer()
