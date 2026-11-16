@@ -165,6 +165,20 @@ void main() {
       expect(const DuetStreamConfig().duration, isNull);
     });
 
+    test('startStreaming passes live frame settings through', () async {
+      when(() => mockPlatform.startStreaming(any())).thenAnswer((_) async {});
+      const config = DuetStreamConfig(
+        live: DuetLiveFrameSettings(
+          size: DuetLiveFrameSize.bounds(width: 1280, height: 720),
+          aspectRatio: DuetLiveAspectRatio.sixteenByNine,
+        ),
+      );
+
+      await media.startStreaming(config);
+
+      verify(() => mockPlatform.startStreaming(config)).called(1);
+    });
+
     test('setTorch delegates to platform', () async {
       when(
         () => mockPlatform.setTorch(any(), cameraId: any(named: 'cameraId')),

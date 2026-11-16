@@ -1,3 +1,13 @@
+# 0.7.0
+
+- Configurable live frames: `DuetStreamConfig.live` with
+  `DuetLiveFrameSettings`, `DuetLiveFrameSize` and `DuetLiveAspectRatio`
+  (exported from `camera.dart`) sets the size, aspect ratio and JPEG
+  quality of streamed frames without changing what detection analyzes.
+  `DuetStreamFrame` reports the delivered size as before, plus the
+  source size and a latest-wins drop count. Callers that set nothing get
+  the same frames as in 0.6.0. See "Live frame size" in the README.
+
 # 0.6.0
 
 - `DuetFrameAnalysisConfig.forProfile(motionThreshold: ...)` sets motion

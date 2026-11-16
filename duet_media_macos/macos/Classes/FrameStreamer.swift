@@ -10,9 +10,12 @@ import QuartzCore
 ///
 /// Fed the same BGRA `CVPixelBuffer`s the `FrameAnalyzer` receives from the
 /// video data output, so no extra capture output is needed. Emission is paced
-/// to the configured fps; frames are downscaled so the longest side fits
-/// `maxWidth` and JPEG-encoded with a single reused `CIContext` (creating one
-/// per frame is prohibitively expensive).
+/// to the configured fps. Without live settings frames are downscaled so the
+/// longest side fits `maxWidth`; with them, `LiveFrameGeometry.plan` crops the
+/// buffer to the requested ratio and scales it down to the bound. Either way
+/// they are JPEG-encoded with a single reused `CIContext` (creating one per
+/// frame is prohibitively expensive). The analyzer reads the same buffer at
+/// its own size, so the live settings never change what it analyzes.
 ///
 /// Scale + JPEG encode run on a dedicated per-streamer serial queue, never on
 /// the video capture queue: the capture side only checks the fps gate and
@@ -45,10 +48,18 @@ final class FrameStreamer {
     /// Whether a drain block is already queued/running for the current slot
     /// content, so the capture side enqueues at most one block at a time.
     private var drainScheduled = false
+    /// Frames replaced in the slot before the encoder took them (latest
+    /// wins). Guarded by `stateLock`.
+    private var droppedFrames: Int64 = 0
+    /// Stream parameters, replaced whole by `configure`. Guarded by
+    /// `stateLock`.
+    private var settings = Settings(
+        minFrameInterval: 1.0 / 5.0,
+        jpegQuality: 0.7,
+        maxWidth: 640,
+        live: nil
+    )
 
-    private var minFrameInterval: CFTimeInterval = 1.0 / 5.0
-    private var jpegQuality: Double = 0.7
-    private var maxWidth: CGFloat = 640
     private var lastEmitUptime: CFTimeInterval = 0
 
     private(set) var isStreaming = false
@@ -71,10 +82,16 @@ final class FrameStreamer {
     /// passing frames through. `durationMs` is handled by the owning session.
     func configure(config: ApiStreamConfig) {
         let fps = max(1, config.fps ?? 5)
-        minFrameInterval = 1.0 / Double(fps)
-        let quality = min(100, max(1, config.jpegQuality ?? 70))
-        jpegQuality = Double(quality) / 100.0
-        maxWidth = CGFloat(max(1, config.maxWidth ?? 640))
+        let quality = min(100, max(1, config.live?.jpegQuality ?? config.jpegQuality ?? 70))
+        let next = Settings(
+            minFrameInterval: 1.0 / Double(fps),
+            jpegQuality: Double(quality) / 100.0,
+            maxWidth: CGFloat(max(1, config.maxWidth ?? 640)),
+            live: config.live.map { LiveFrameRequest(config: $0) }
+        )
+        stateLock.lock()
+        settings = next
+        stateLock.unlock()
         lastEmitUptime = 0
         isStreaming = true
     }
@@ -99,12 +116,18 @@ final class FrameStreamer {
 
         // fps pacing stays on the capture side so dropped frames are free.
         let now = CACurrentMediaTime()
-        guard now - lastEmitUptime >= minFrameInterval else { return }
+        stateLock.lock()
+        let interval = settings.minFrameInterval
+        stateLock.unlock()
+        guard now - lastEmitUptime >= interval else { return }
         lastEmitUptime = now
 
         stateLock.lock()
         // Latest-frame policy: replacing the slot releases (via ARC) any
         // frame the encoder did not get to, so at most one buffer waits here.
+        if pendingBuffer != nil {
+            droppedFrames += 1
+        }
         pendingBuffer = pixelBuffer
         let alreadyScheduled = drainScheduled
         drainScheduled = true
@@ -130,26 +153,37 @@ final class FrameStreamer {
         let pixelBuffer = pendingBuffer
         pendingBuffer = nil
         drainScheduled = false
+        let current = settings
+        let dropped = droppedFrames
         stateLock.unlock()
 
         guard let pixelBuffer, isStreaming else { return }
-        encodeAndEmit(pixelBuffer)
+        encodeAndEmit(pixelBuffer, settings: current, dropped: dropped)
     }
 
-    /// Scales, JPEG-encodes, and emits one frame. Runs on `encodeQueue`.
-    private func encodeAndEmit(_ pixelBuffer: CVPixelBuffer) {
-        var image = CIImage(cvPixelBuffer: pixelBuffer)
-        let longestSide = max(image.extent.width, image.extent.height)
-        if longestSide > maxWidth && longestSide > 0 {
-            let scale = maxWidth / longestSide
-            image = image.transformed(
-                by: CGAffineTransform(scaleX: scale, y: scale)
-            )
+    /// The legacy path: scale so the longest side fits `maxWidth`.
+    private func legacyImage(_ source: CIImage, maxWidth: CGFloat) -> CIImage {
+        let longestSide = max(source.extent.width, source.extent.height)
+        guard longestSide > maxWidth && longestSide > 0 else { return source }
+        let scale = maxWidth / longestSide
+        return source.transformed(by: CGAffineTransform(scaleX: scale, y: scale))
+    }
+
+    /// Crops, scales, JPEG-encodes, and emits one frame. Runs on
+    /// `encodeQueue`.
+    private func encodeAndEmit(_ pixelBuffer: CVPixelBuffer, settings: Settings, dropped: Int64) {
+        let source = CIImage(cvPixelBuffer: pixelBuffer)
+        let sourceWidth = CVPixelBufferGetWidth(pixelBuffer)
+        let sourceHeight = CVPixelBufferGetHeight(pixelBuffer)
+        let plan = settings.live.map {
+            LiveFrameGeometry.plan(sourceWidth: sourceWidth, sourceHeight: sourceHeight, request: $0)
         }
+        let image = plan.map { LiveFrameImage.render(source, plan: $0) }
+            ?? legacyImage(source, maxWidth: settings.maxWidth)
 
         let options: [CIImageRepresentationOption: Any] = [
             kCGImageDestinationLossyCompressionQuality
-                as CIImageRepresentationOption: jpegQuality,
+                as CIImageRepresentationOption: settings.jpegQuality,
         ]
         guard let jpegData = ciContext.jpegRepresentation(
             of: image,
@@ -163,11 +197,22 @@ final class FrameStreamer {
             height: Int64(image.extent.height.rounded()),
             rotationDegrees: rotationDegrees,
             cameraId: cameraId,
-            timestampMs: Int64(Date().timeIntervalSince1970 * 1000)
+            timestampMs: Int64(Date().timeIntervalSince1970 * 1000),
+            sourceWidth: Int64(sourceWidth),
+            sourceHeight: Int64(sourceHeight),
+            droppedFrames: dropped
         )
 
         DispatchQueue.main.async { [weak self] in
             self?.flutterApi.onStreamFrame(frame: frame) { _ in }
         }
+    }
+
+    /// One snapshot of the stream parameters.
+    private struct Settings {
+        let minFrameInterval: CFTimeInterval
+        let jpegQuality: Double
+        let maxWidth: CGFloat
+        let live: LiveFrameRequest?
     }
 }

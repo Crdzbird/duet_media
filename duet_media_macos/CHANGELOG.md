@@ -1,3 +1,9 @@
+# 0.7.0
+
+- `DuetStreamConfig.live`, with the same crop and scale as iOS (the
+  streamer and geometry sources are copies of the iOS ones, checked by
+  `tools/swift_tests/run_tests.sh`).
+
 # 0.6.0
 
 - The native motion detector clamps `motionThreshold` to 0.0-1.0 and

@@ -263,7 +263,7 @@ class DualCameraSession(
     // @Volatile. The secondary analyzer/streamer fields KEEP @Volatile: the
     // secondary YUV reader listener reads them on the secondary camera
     // thread while the primary thread (owner) writes them.
-    private var analysisReader: ImageReader? = null
+    private var yuvPipeline: YuvFramePipeline? = null
     private var frameAnalyzer: FrameAnalyzer? = null
 
     // Eco power profile (roadmap P5.2): biases the thermal ladder one
@@ -271,7 +271,7 @@ class DualCameraSession(
     // rather than after it is hot. Set from the analysis config.
     private var thermalEcoBias = false
 
-    private var secondaryAnalysisReader: ImageReader? = null
+    private var secondaryYuvPipeline: YuvFramePipeline? = null
     @Volatile // written on the primary thread, read by the secondary YUV listener
     private var secondaryFrameAnalyzer: FrameAnalyzer? = null
 
@@ -1819,10 +1819,10 @@ class DualCameraSession(
         frameStreamer = null
         secondaryFrameStreamer?.stop()
         secondaryFrameStreamer = null
-        analysisReader?.close()
-        analysisReader = null
-        secondaryAnalysisReader?.close()
-        secondaryAnalysisReader = null
+        yuvPipeline?.close()
+        yuvPipeline = null
+        secondaryYuvPipeline?.close()
+        secondaryYuvPipeline = null
         if (isRecording) {
             stopRecorder(primaryRecorder)
             stopRecorder(secondaryRecorder)
@@ -2037,10 +2037,10 @@ class DualCameraSession(
         frameStreamer = null
         secondaryFrameStreamer?.stop()
         secondaryFrameStreamer = null
-        analysisReader?.close()
-        analysisReader = null
-        secondaryAnalysisReader?.close()
-        secondaryAnalysisReader = null
+        yuvPipeline?.close()
+        yuvPipeline = null
+        secondaryYuvPipeline?.close()
+        secondaryYuvPipeline = null
 
         stopAutoCapture()
         cancelRecordingAutoStop()
@@ -2210,6 +2210,7 @@ class DualCameraSession(
         val existing = frameStreamer
         if (existing != null) {
             existing.start(config, defaultDurationMs)
+            ensureYuvPipeline(allowShrink = !isRecording)
             return
         }
         val streamer = FrameStreamer(
@@ -2228,7 +2229,7 @@ class DualCameraSession(
             ThermalLadder.streamIntervalMultiplier(thermalStatus, thermalEcoBias)
         streamer.start(config, defaultDurationMs)
         frameStreamer = streamer
-        ensureYuvPipeline()
+        ensureYuvPipeline(allowShrink = !isRecording)
     }
 
     /**
@@ -2240,6 +2241,7 @@ class DualCameraSession(
         val existing = secondaryFrameStreamer
         if (existing != null) {
             existing.start(config, defaultDurationMs)
+            ensureSecondaryYuvPipeline(allowShrink = !isRecording)
             return
         }
         val streamer = FrameStreamer(
@@ -2263,186 +2265,83 @@ class DualCameraSession(
             ThermalLadder.streamIntervalMultiplier(thermalStatus, thermalEcoBias)
         streamer.start(config, defaultDurationMs)
         secondaryFrameStreamer = streamer
-        ensureSecondaryYuvPipeline()
+        ensureSecondaryYuvPipeline(allowShrink = !isRecording)
     }
 
     /**
-     * Creates the shared low-resolution YUV [ImageReader] on the primary
-     * camera — frame analysis and streaming both consume it, gated
-     * independently per frame — and rebuilds the primary capture session to
-     * include its surface. No-op when the reader already exists (the listener
-     * reads the consumer fields live, so reconfiguration needs no rebuild).
+     * Makes sure the primary camera's shared [YuvFramePipeline] exists at the
+     * size its consumers need and rebuilds the primary session when the
+     * reader is created or replaced. [allowShrink] false keeps a bigger
+     * reader during a recording, so the recording is not reconfigured; it
+     * shrinks at the next stream or analysis change after the recording.
      */
-    private fun ensureYuvPipeline() {
-        if (analysisReader != null) return
-        val reader = ImageReader.newInstance(
-            320, 240, ImageFormat.YUV_420_888, 2,
-        )
-        // Reusable plane buffers, confined to the primary camera thread (this
-        // listener's delivery handler). Sized on the first consumed frame and
-        // grown only if a later frame's plane is larger (both consumers index
-        // via width/height/strides, never via array length, so a larger
-        // buffer is harmless). Reuse across frames is safe because both
-        // consumers are done with the arrays before the listener returns:
-        // the analyzer's native call is synchronous, and the streamer packs
-        // what it needs into its own staging buffer inside streamYuvFrame.
-        var yBytes = ByteArray(0)
-        var uBytes = ByteArray(0)
-        var vBytes = ByteArray(0)
-        reader.setOnImageAvailableListener({ imgReader ->
-            val image = imgReader.acquireLatestImage() ?: return@setOnImageAvailableListener
-            try {
-                // Gate both consumers before copying so skipped frames cost
-                // nothing. The streamer paces itself by wall clock,
-                // independent of the analyzer's skip counter.
-                val analyzer = frameAnalyzer
-                val streamer = frameStreamer
-                val analyze = analyzer != null && analyzer.shouldAnalyze()
-                val stream = streamer != null && streamer.shouldStream()
-                if (analyze || stream) {
-                    val yPlane = image.planes[0]
-                    val uPlane = image.planes[1]
-                    val vPlane = image.planes[2]
-                    val ySize = yPlane.buffer.remaining()
-                    val uSize = uPlane.buffer.remaining()
-                    val vSize = vPlane.buffer.remaining()
-                    if (yBytes.size < ySize) yBytes = ByteArray(ySize)
-                    if (uBytes.size < uSize) uBytes = ByteArray(uSize)
-                    if (vBytes.size < vSize) vBytes = ByteArray(vSize)
-                    yPlane.buffer.get(yBytes, 0, ySize)
-                    uPlane.buffer.get(uBytes, 0, uSize)
-                    vPlane.buffer.get(vBytes, 0, vSize)
-                    if (analyze) {
-                        analyzer!!.analyzeYuvFrame(
-                            yBytes, uBytes, vBytes,
-                            image.width, image.height,
-                            yPlane.rowStride, uPlane.rowStride, uPlane.pixelStride,
-                        )
-                    }
-                    if (stream) {
-                        streamer!!.streamYuvFrame(
-                            yBytes, uBytes, vBytes,
-                            image.width, image.height,
-                            yPlane.rowStride, uPlane.rowStride, uPlane.pixelStride,
-                        )
-                    }
-                }
-            } finally {
-                image.close()
-            }
-        }, primaryHandler)
-
-        analysisReader = reader
-
-        // Rebuild the primary capture session to include the analysis surface
-        primaryDevice?.let {
-            rebuildPrimaryPreviewSession(it)
-        }
+    private fun ensureYuvPipeline(allowShrink: Boolean = true) {
+        val wanted = pipelineSizeFor(primaryCameraId, frameStreamer, effectivePrimaryResolution)
+        val current = yuvPipeline
+        if (current != null && current.size == wanted) return
+        if (current != null && !allowShrink && current.size.area >= wanted.area) return
+        current?.close()
+        yuvPipeline = YuvFramePipeline(wanted, primaryHandler, { frameAnalyzer }, { frameStreamer })
+        primaryDevice?.let { rebuildPrimaryPreviewSession(it) }
     }
 
     /**
-     * Closes the shared YUV reader and rebuilds the primary session once
-     * neither the analyzer nor a streamer consumes it.
+     * Closes the primary YUV pipeline once neither the analyzer nor a
+     * streamer consumes it, or lets it shrink back to what remains.
      */
     private fun releaseYuvPipelineIfIdle() {
-        if (frameAnalyzer != null || frameStreamer != null) return
-        val hadReader = analysisReader != null
-        analysisReader?.close()
-        analysisReader = null
-
-        if (hadReader && primaryDevice != null) {
-            primaryDevice?.let { rebuildPrimaryPreviewSession(it) }
+        if (frameAnalyzer != null || frameStreamer != null) {
+            if (yuvPipeline != null) ensureYuvPipeline(allowShrink = !isRecording)
+            return
         }
+        val pipeline = yuvPipeline ?: return
+        yuvPipeline = null
+        pipeline.close()
+        primaryDevice?.let { rebuildPrimaryPreviewSession(it) }
     }
 
     /**
-     * Creates the shared low-resolution YUV [ImageReader] on the secondary
-     * (front) camera — frame analysis and streaming both consume it, gated
-     * independently per frame — and rebuilds the secondary capture session to
-     * include its surface. No-op when the reader already exists (the listener
-     * reads the consumer fields live, so reconfiguration needs no rebuild).
+     * The secondary (front) camera's counterpart of [ensureYuvPipeline]. Its
+     * listener runs on the secondary camera thread and reads the @Volatile
+     * secondary analyzer and streamer fields.
      */
-    private fun ensureSecondaryYuvPipeline() {
-        if (secondaryAnalysisReader != null) return
-        val reader = ImageReader.newInstance(
-            320, 240, ImageFormat.YUV_420_888, 2,
+    private fun ensureSecondaryYuvPipeline(allowShrink: Boolean = true) {
+        val wanted = pipelineSizeFor(
+            secondaryCameraId, secondaryFrameStreamer, effectiveSecondaryResolution,
         )
-        // Reusable plane buffers, confined to the SECONDARY camera thread
-        // (this listener's delivery handler) — distinct from the primary
-        // listener's buffers, so the two readers never share state. Sized on
-        // the first consumed frame and grown only if a later frame's plane is
-        // larger (both consumers index via width/height/strides, never via
-        // array length, so a larger buffer is harmless). Reuse across frames
-        // is safe because both consumers are done with the arrays before the
-        // listener returns: the analyzer's native call is synchronous, and
-        // the streamer packs what it needs into its own staging buffer
-        // inside streamYuvFrame.
-        var yBytes = ByteArray(0)
-        var uBytes = ByteArray(0)
-        var vBytes = ByteArray(0)
-        reader.setOnImageAvailableListener({ imgReader ->
-            val image = imgReader.acquireLatestImage() ?: return@setOnImageAvailableListener
-            try {
-                // Gate both consumers before copying so skipped frames cost
-                // nothing. The streamer paces itself by wall clock,
-                // independent of the analyzer's skip counter.
-                val analyzer = secondaryFrameAnalyzer
-                val streamer = secondaryFrameStreamer
-                val analyze = analyzer != null && analyzer.shouldAnalyze()
-                val stream = streamer != null && streamer.shouldStream()
-                if (analyze || stream) {
-                    val yPlane = image.planes[0]
-                    val uPlane = image.planes[1]
-                    val vPlane = image.planes[2]
-                    val ySize = yPlane.buffer.remaining()
-                    val uSize = uPlane.buffer.remaining()
-                    val vSize = vPlane.buffer.remaining()
-                    if (yBytes.size < ySize) yBytes = ByteArray(ySize)
-                    if (uBytes.size < uSize) uBytes = ByteArray(uSize)
-                    if (vBytes.size < vSize) vBytes = ByteArray(vSize)
-                    yPlane.buffer.get(yBytes, 0, ySize)
-                    uPlane.buffer.get(uBytes, 0, uSize)
-                    vPlane.buffer.get(vBytes, 0, vSize)
-                    if (analyze) {
-                        analyzer!!.analyzeYuvFrame(
-                            yBytes, uBytes, vBytes,
-                            image.width, image.height,
-                            yPlane.rowStride, uPlane.rowStride, uPlane.pixelStride,
-                        )
-                    }
-                    if (stream) {
-                        streamer!!.streamYuvFrame(
-                            yBytes, uBytes, vBytes,
-                            image.width, image.height,
-                            yPlane.rowStride, uPlane.rowStride, uPlane.pixelStride,
-                        )
-                    }
-                }
-            } finally {
-                image.close()
-            }
-        }, secondaryHandler)
-
-        secondaryAnalysisReader = reader
-
-        // Rebuild the secondary capture session to include the analysis surface
+        val current = secondaryYuvPipeline
+        if (current != null && current.size == wanted) return
+        if (current != null && !allowShrink && current.size.area >= wanted.area) return
+        current?.close()
+        secondaryYuvPipeline = YuvFramePipeline(
+            wanted, secondaryHandler, { secondaryFrameAnalyzer }, { secondaryFrameStreamer },
+        )
         secondaryDevice?.let { rebuildSecondaryPreviewSession(it) }
     }
 
     /**
-     * Closes the secondary YUV reader and rebuilds the secondary session once
-     * neither the front analyzer nor a front streamer consumes it.
+     * Closes the secondary YUV pipeline once neither the front analyzer nor a
+     * front streamer consumes it, or lets it shrink back to what remains.
      */
     private fun releaseSecondaryYuvPipelineIfIdle() {
-        if (secondaryFrameAnalyzer != null || secondaryFrameStreamer != null) return
-        val hadReader = secondaryAnalysisReader != null
-        secondaryAnalysisReader?.close()
-        secondaryAnalysisReader = null
-
-        if (hadReader && secondaryDevice != null) {
-            secondaryDevice?.let { rebuildSecondaryPreviewSession(it) }
+        if (secondaryFrameAnalyzer != null || secondaryFrameStreamer != null) {
+            if (secondaryYuvPipeline != null) ensureSecondaryYuvPipeline(allowShrink = !isRecording)
+            return
         }
+        val pipeline = secondaryYuvPipeline ?: return
+        secondaryYuvPipeline = null
+        pipeline.close()
+        secondaryDevice?.let { rebuildSecondaryPreviewSession(it) }
     }
+
+    /** Reader size for [camId] given its streamer's live request. */
+    private fun pipelineSizeFor(camId: String, streamer: FrameStreamer?, resolution: Size): PixelSize =
+        YuvFramePipeline.sourceSizeFor(
+            characteristics(camId),
+            streamer?.liveRequest,
+            PixelSize(resolution.width, resolution.height),
+            dual = true,
+        )
 
     /**
      * Stops [analyzer] and posts its native teardown onto [handler] — the
@@ -2637,7 +2536,7 @@ class DualCameraSession(
         fun plannedSurfaces(): List<Surface> {
             val list = mutableListOf(producer.surface)
             recorderSurface?.let { list.add(it) }
-            (if (isPrimary) analysisReader else secondaryAnalysisReader)
+            (if (isPrimary) yuvPipeline else secondaryYuvPipeline)
                 ?.surface?.let { list.add(it) }
             (if (isPrimary) primaryPhotoReader else secondaryPhotoReader)
                 ?.surface?.let { list.add(it) }
@@ -2725,7 +2624,7 @@ class DualCameraSession(
         val surface =
             (if (isPrimary) primarySurfaceProducer else secondarySurfaceProducer).surface
         val analysisSurface =
-            if (isPrimary) analysisReader?.surface else secondaryAnalysisReader?.surface
+            if (isPrimary) yuvPipeline?.surface else secondaryYuvPipeline?.surface
         val photoSurface =
             (if (isPrimary) primaryPhotoReader else secondaryPhotoReader)?.surface
 
@@ -2917,7 +2816,7 @@ class DualCameraSession(
             null
         }
         val analysisSurface =
-            if (isPrimary) analysisReader?.surface else secondaryAnalysisReader?.surface
+            if (isPrimary) yuvPipeline?.surface else secondaryYuvPipeline?.surface
         val photoSurface =
             (if (isPrimary) primaryPhotoReader else secondaryPhotoReader)?.surface
 

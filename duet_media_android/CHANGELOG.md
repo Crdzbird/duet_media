@@ -1,3 +1,36 @@
+# 0.7.0
+
+- **Configurable live frame size.** With `DuetStreamConfig.live` set, the
+  live stream is no longer limited to the 320x240 analysis frames. The
+  camera's one YUV reader is sized for its bigger consumer, picked from
+  the supported YUV sizes: the size that delivers the biggest frame for
+  the request, preferring the sensor's ratio among equals, up to the
+  session resolution's long edge (at least 640, at most 1920x1080; in
+  dual mode within the camera's resolution). A second YUV output is not
+  added because it does not fit next to the preview, recorder and photo
+  outputs on most devices.
+- Analysis keeps its size: when the reader is bigger than 320x240 the
+  camera thread samples it down to 320 pixels on the long edge. On the
+  emulator that costs about 0.5 ms per analyzed frame against 0.2 ms for
+  the old plane copy, and analysis fps and drops did not change
+  (`baselines/live-frame-size.md`).
+- The streamer now takes the camera `Image` itself and does the crop,
+  scale (nearest pixel, straight from the plane buffers) and JPEG
+  encode on its own thread. The camera thread only parks the image in a
+  one-deep slot; an image still waiting there is closed and counted as
+  dropped (latest wins). This also applies without `live`, with the same
+  output as before.
+- A running stream changes size when `startStreaming` is called again.
+  A change that needs a different reader size reconfigures the capture
+  session once. Shrinking never reconfigures a running recording: the
+  reader stays big until the recording stops (single camera), or until
+  the next stream or analysis change after it (dual).
+- Logs the camera-thread and encode-thread cost every 5 s under the tag
+  `DuetLiveFrame`.
+- JVM unit tests for the size arithmetic and the sampler
+  (`./gradlew :duet_media_android:testDebugUnitTest` from
+  `duet_media/example/android`).
+
 # 0.6.0
 
 - The native motion detector clamps `motionThreshold` to 0.0-1.0 and

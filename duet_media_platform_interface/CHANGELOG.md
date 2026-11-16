@@ -1,3 +1,22 @@
+# 0.7.0
+
+- `DuetStreamConfig.live` takes a `DuetLiveFrameSettings`: the size,
+  aspect ratio and JPEG quality of the live frame stream, separate from
+  frame analysis.
+  - `DuetLiveFrameSize.longEdge(pixels)` or
+    `DuetLiveFrameSize.bounds(width:, height:)`.
+  - `DuetLiveAspectRatio.fourByThree`, `sixteenByNine`, `square`,
+    `free(widthOverHeight)` or `sensor` (the default, no crop).
+  - `jpegQuality` (default 70) replaces `DuetStreamConfig.jpegQuality`
+    when `live` is set, and `maxWidth` is ignored.
+  Null (the default) keeps the stream exactly as before.
+- `DuetStreamFrame.sourceWidth` and `sourceHeight` (the camera output a
+  frame was cut from) and `droppedFrames` (frames the stream replaced
+  because the encoder was still busy, latest wins).
+- Pigeon: `ApiLiveFrameConfig`, `ApiStreamConfig.live`, and
+  `ApiStreamFrame.sourceWidth`, `sourceHeight` and `droppedFrames`. The
+  wire format changed, so the platform packages move to 0.7.0 with it.
+
 # 0.6.0
 
 - `copyWith` on `DuetFrameAnalysisConfig`, `DuetStreamConfig`,

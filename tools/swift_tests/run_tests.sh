@@ -1,0 +1,21 @@
+#!/usr/bin/env bash
+# Host-side tests for the Swift live frame geometry and its Core Image crop,
+# shared by iOS and macOS,
+# plus a check that the macOS copies of the live frame sources still match
+# the iOS ones (they differ only in the Flutter import).
+set -euo pipefail
+
+ROOT="$(cd "$(dirname "$0")/../.." && pwd)"
+IOS="$ROOT/duet_media_ios/ios/duet_media_ios/Sources/duet_media_ios"
+MAC="$ROOT/duet_media_macos/macos/Classes"
+OUT="${TMPDIR:-/tmp}/duet_media_swift_tests"
+
+diff "$IOS/LiveFrameGeometry.swift" "$MAC/LiveFrameGeometry.swift"
+diff "$IOS/LiveFrameImage.swift" "$MAC/LiveFrameImage.swift"
+diff <(sed 's/^@preconcurrency import Flutter$/IMPORT/' "$IOS/FrameStreamer.swift") \
+     <(sed 's/^@preconcurrency import FlutterMacOS$/IMPORT/' "$MAC/FrameStreamer.swift")
+
+swiftc -O "$IOS/LiveFrameGeometry.swift" "$IOS/LiveFrameImage.swift" \
+    "$ROOT/tools/swift_tests/main.swift" \
+    -o "$OUT"
+"$OUT"
