@@ -670,6 +670,7 @@ class ApiStreamConfig {
     this.maxWidth,
     this.durationMs,
     this.camera,
+    this.live,
   });
 
   /// Target frames per second (default 5).
@@ -692,6 +693,11 @@ class ApiStreamConfig {
   /// detecting camera.
   ApiDetectionCamera? camera;
 
+  /// Size, aspect ratio and quality of the live frames. Null keeps the
+  /// behaviour from before this field existed: [maxWidth] caps the frames
+  /// the analysis path produces (320x240 on Android).
+  ApiLiveFrameConfig? live;
+
   Object encode() {
     return <Object?>[
       fps,
@@ -699,6 +705,7 @@ class ApiStreamConfig {
       maxWidth,
       durationMs,
       camera,
+      live,
     ];
   }
 
@@ -710,6 +717,61 @@ class ApiStreamConfig {
       maxWidth: result[2] as int?,
       durationMs: result[3] as int?,
       camera: result[4] as ApiDetectionCamera?,
+      live: result[5] as ApiLiveFrameConfig?,
+    );
+  }
+}
+
+/// Size, aspect ratio and JPEG quality of streamed live frames.
+///
+/// The platform picks the camera output closest to the request, crops it
+/// to [aspectRatio] around the centre and scales it down to the bound.
+/// It never scales up, so a frame can be smaller than asked for. Each
+/// [ApiStreamFrame] reports the size actually delivered.
+class ApiLiveFrameConfig {
+  ApiLiveFrameConfig({
+    this.longEdge,
+    this.maxWidth,
+    this.maxHeight,
+    this.aspectRatio,
+    this.jpegQuality,
+  });
+
+  /// Longest side of the frame in pixels. Null when a width and height
+  /// bound is used instead.
+  int? longEdge;
+
+  /// Width bound in pixels, used together with [maxHeight].
+  int? maxWidth;
+
+  /// Height bound in pixels, used together with [maxWidth].
+  int? maxHeight;
+
+  /// Width over height, in sensor orientation. Null keeps the camera
+  /// output's own ratio.
+  double? aspectRatio;
+
+  /// JPEG compression quality 1-100 (default 70).
+  int? jpegQuality;
+
+  Object encode() {
+    return <Object?>[
+      longEdge,
+      maxWidth,
+      maxHeight,
+      aspectRatio,
+      jpegQuality,
+    ];
+  }
+
+  static ApiLiveFrameConfig decode(Object result) {
+    result as List<Object?>;
+    return ApiLiveFrameConfig(
+      longEdge: result[0] as int?,
+      maxWidth: result[1] as int?,
+      maxHeight: result[2] as int?,
+      aspectRatio: result[3] as double?,
+      jpegQuality: result[4] as int?,
     );
   }
 }
@@ -723,6 +785,9 @@ class ApiStreamFrame {
     this.rotationDegrees,
     this.cameraId,
     this.timestampMs,
+    this.sourceWidth,
+    this.sourceHeight,
+    this.droppedFrames,
   });
 
   Uint8List jpegBytes;
@@ -740,6 +805,16 @@ class ApiStreamFrame {
   /// Capture timestamp, epoch milliseconds.
   int? timestampMs;
 
+  /// Size of the camera output this frame was cut from, before the crop
+  /// and scale. Null on platforms that do not report it.
+  int? sourceWidth;
+
+  int? sourceHeight;
+
+  /// Frames the stream dropped since it started because the encoder was
+  /// still busy with a newer one (latest wins). Null when not reported.
+  int? droppedFrames;
+
   Object encode() {
     return <Object?>[
       jpegBytes,
@@ -748,6 +823,9 @@ class ApiStreamFrame {
       rotationDegrees,
       cameraId,
       timestampMs,
+      sourceWidth,
+      sourceHeight,
+      droppedFrames,
     ];
   }
 
@@ -760,6 +838,9 @@ class ApiStreamFrame {
       rotationDegrees: result[3] as int?,
       cameraId: result[4] as String?,
       timestampMs: result[5] as int?,
+      sourceWidth: result[6] as int?,
+      sourceHeight: result[7] as int?,
+      droppedFrames: result[8] as int?,
     );
   }
 }
@@ -1289,23 +1370,26 @@ class _PigeonCodec extends StandardMessageCodec {
     } else if (value is ApiStreamConfig) {
       buffer.putUint8(145);
       writeValue(buffer, value.encode());
-    } else if (value is ApiStreamFrame) {
+    } else if (value is ApiLiveFrameConfig) {
       buffer.putUint8(146);
       writeValue(buffer, value.encode());
-    } else if (value is ApiFrameAnalysisConfig) {
+    } else if (value is ApiStreamFrame) {
       buffer.putUint8(147);
       writeValue(buffer, value.encode());
-    } else if (value is ApiDetectionBox) {
+    } else if (value is ApiFrameAnalysisConfig) {
       buffer.putUint8(148);
       writeValue(buffer, value.encode());
-    } else if (value is ApiAnalysisResult) {
+    } else if (value is ApiDetectionBox) {
       buffer.putUint8(149);
       writeValue(buffer, value.encode());
-    } else if (value is ApiCameraPerfStats) {
+    } else if (value is ApiAnalysisResult) {
       buffer.putUint8(150);
       writeValue(buffer, value.encode());
-    } else if (value is ApiCaptureEvent) {
+    } else if (value is ApiCameraPerfStats) {
       buffer.putUint8(151);
+      writeValue(buffer, value.encode());
+    } else if (value is ApiCaptureEvent) {
+      buffer.putUint8(152);
       writeValue(buffer, value.encode());
     } else {
       super.writeValue(buffer, value);
@@ -1355,16 +1439,18 @@ class _PigeonCodec extends StandardMessageCodec {
       case 145:
         return ApiStreamConfig.decode(readValue(buffer)!);
       case 146:
-        return ApiStreamFrame.decode(readValue(buffer)!);
+        return ApiLiveFrameConfig.decode(readValue(buffer)!);
       case 147:
-        return ApiFrameAnalysisConfig.decode(readValue(buffer)!);
+        return ApiStreamFrame.decode(readValue(buffer)!);
       case 148:
-        return ApiDetectionBox.decode(readValue(buffer)!);
+        return ApiFrameAnalysisConfig.decode(readValue(buffer)!);
       case 149:
-        return ApiAnalysisResult.decode(readValue(buffer)!);
+        return ApiDetectionBox.decode(readValue(buffer)!);
       case 150:
-        return ApiCameraPerfStats.decode(readValue(buffer)!);
+        return ApiAnalysisResult.decode(readValue(buffer)!);
       case 151:
+        return ApiCameraPerfStats.decode(readValue(buffer)!);
+      case 152:
         return ApiCaptureEvent.decode(readValue(buffer)!);
       default:
         return super.readValueOfType(type, buffer);
@@ -2019,7 +2105,10 @@ class DuetMediaHostApi {
   }
 
   /// Starts streaming JPEG frames to [DuetMediaFlutterApi.onStreamFrame],
-  /// independent of detection. Replaces any active stream config.
+  /// independent of detection. Replaces any active stream config, so a
+  /// running stream changes its settings by calling this again. On
+  /// Android a change that needs a different camera output size
+  /// reconfigures the capture session once; Apple platforms never do.
   Future<void> startStreaming(ApiStreamConfig config) async {
     final String pigeonVar_channelName =
         'dev.flutter.pigeon.duet_media_platform_interface.DuetMediaHostApi.startStreaming$pigeonVar_messageChannelSuffix';

@@ -1,3 +1,13 @@
+# 0.7.0
+
+- `DuetStreamConfig.live`: the streamer crops the capture buffer around
+  the centre to the requested ratio and scales it down to the requested
+  bound (never up), on its own encode queue. It never exceeds the
+  session resolution, and a change applies to the next frame without
+  touching the session. Frames report `sourceWidth`, `sourceHeight` and
+  `droppedFrames`. The size arithmetic is checked on the host by
+  `tools/swift_tests/run_tests.sh`. Builds; not yet run on an iPhone.
+
 # 0.6.0
 
 - Builds through Swift Package Manager. `CameraSessionProtocol.swift`

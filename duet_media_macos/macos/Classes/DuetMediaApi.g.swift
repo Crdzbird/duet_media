@@ -667,6 +667,10 @@ struct ApiStreamConfig {
   /// Ignored for detection-triggered streams, which always follow the
   /// detecting camera.
   var camera: ApiDetectionCamera? = nil
+  /// Size, aspect ratio and quality of the live frames. Null keeps the
+  /// behaviour from before this field existed: [maxWidth] caps the frames
+  /// the analysis path produces (320x240 on Android).
+  var live: ApiLiveFrameConfig? = nil
 
 
   // swift-format-ignore: AlwaysUseLowerCamelCase
@@ -676,13 +680,15 @@ struct ApiStreamConfig {
     let maxWidth: Int64? = nilOrValue(pigeonVar_list[2])
     let durationMs: Int64? = nilOrValue(pigeonVar_list[3])
     let camera: ApiDetectionCamera? = nilOrValue(pigeonVar_list[4])
+    let live: ApiLiveFrameConfig? = nilOrValue(pigeonVar_list[5])
 
     return ApiStreamConfig(
       fps: fps,
       jpegQuality: jpegQuality,
       maxWidth: maxWidth,
       durationMs: durationMs,
-      camera: camera
+      camera: camera,
+      live: live
     )
   }
   func toList() -> [Any?] {
@@ -692,6 +698,57 @@ struct ApiStreamConfig {
       maxWidth,
       durationMs,
       camera,
+      live,
+    ]
+  }
+}
+
+/// Size, aspect ratio and JPEG quality of streamed live frames.
+///
+/// The platform picks the camera output closest to the request, crops it
+/// to [aspectRatio] around the centre and scales it down to the bound.
+/// It never scales up, so a frame can be smaller than asked for. Each
+/// [ApiStreamFrame] reports the size actually delivered.
+///
+/// Generated class from Pigeon that represents data sent in messages.
+struct ApiLiveFrameConfig {
+  /// Longest side of the frame in pixels. Null when a width and height
+  /// bound is used instead.
+  var longEdge: Int64? = nil
+  /// Width bound in pixels, used together with [maxHeight].
+  var maxWidth: Int64? = nil
+  /// Height bound in pixels, used together with [maxWidth].
+  var maxHeight: Int64? = nil
+  /// Width over height, in sensor orientation. Null keeps the camera
+  /// output's own ratio.
+  var aspectRatio: Double? = nil
+  /// JPEG compression quality 1-100 (default 70).
+  var jpegQuality: Int64? = nil
+
+
+  // swift-format-ignore: AlwaysUseLowerCamelCase
+  static func fromList(_ pigeonVar_list: [Any?]) -> ApiLiveFrameConfig? {
+    let longEdge: Int64? = nilOrValue(pigeonVar_list[0])
+    let maxWidth: Int64? = nilOrValue(pigeonVar_list[1])
+    let maxHeight: Int64? = nilOrValue(pigeonVar_list[2])
+    let aspectRatio: Double? = nilOrValue(pigeonVar_list[3])
+    let jpegQuality: Int64? = nilOrValue(pigeonVar_list[4])
+
+    return ApiLiveFrameConfig(
+      longEdge: longEdge,
+      maxWidth: maxWidth,
+      maxHeight: maxHeight,
+      aspectRatio: aspectRatio,
+      jpegQuality: jpegQuality
+    )
+  }
+  func toList() -> [Any?] {
+    return [
+      longEdge,
+      maxWidth,
+      maxHeight,
+      aspectRatio,
+      jpegQuality,
     ]
   }
 }
@@ -709,6 +766,13 @@ struct ApiStreamFrame {
   var cameraId: String? = nil
   /// Capture timestamp, epoch milliseconds.
   var timestampMs: Int64? = nil
+  /// Size of the camera output this frame was cut from, before the crop
+  /// and scale. Null on platforms that do not report it.
+  var sourceWidth: Int64? = nil
+  var sourceHeight: Int64? = nil
+  /// Frames the stream dropped since it started because the encoder was
+  /// still busy with a newer one (latest wins). Null when not reported.
+  var droppedFrames: Int64? = nil
 
 
   // swift-format-ignore: AlwaysUseLowerCamelCase
@@ -719,6 +783,9 @@ struct ApiStreamFrame {
     let rotationDegrees: Int64? = nilOrValue(pigeonVar_list[3])
     let cameraId: String? = nilOrValue(pigeonVar_list[4])
     let timestampMs: Int64? = nilOrValue(pigeonVar_list[5])
+    let sourceWidth: Int64? = nilOrValue(pigeonVar_list[6])
+    let sourceHeight: Int64? = nilOrValue(pigeonVar_list[7])
+    let droppedFrames: Int64? = nilOrValue(pigeonVar_list[8])
 
     return ApiStreamFrame(
       jpegBytes: jpegBytes,
@@ -726,7 +793,10 @@ struct ApiStreamFrame {
       height: height,
       rotationDegrees: rotationDegrees,
       cameraId: cameraId,
-      timestampMs: timestampMs
+      timestampMs: timestampMs,
+      sourceWidth: sourceWidth,
+      sourceHeight: sourceHeight,
+      droppedFrames: droppedFrames
     )
   }
   func toList() -> [Any?] {
@@ -737,6 +807,9 @@ struct ApiStreamFrame {
       rotationDegrees,
       cameraId,
       timestampMs,
+      sourceWidth,
+      sourceHeight,
+      droppedFrames,
     ]
   }
 }
@@ -1211,16 +1284,18 @@ private class DuetMediaApiPigeonCodecReader: FlutterStandardReader {
     case 145:
       return ApiStreamConfig.fromList(self.readValue() as! [Any?])
     case 146:
-      return ApiStreamFrame.fromList(self.readValue() as! [Any?])
+      return ApiLiveFrameConfig.fromList(self.readValue() as! [Any?])
     case 147:
-      return ApiFrameAnalysisConfig.fromList(self.readValue() as! [Any?])
+      return ApiStreamFrame.fromList(self.readValue() as! [Any?])
     case 148:
-      return ApiDetectionBox.fromList(self.readValue() as! [Any?])
+      return ApiFrameAnalysisConfig.fromList(self.readValue() as! [Any?])
     case 149:
-      return ApiAnalysisResult.fromList(self.readValue() as! [Any?])
+      return ApiDetectionBox.fromList(self.readValue() as! [Any?])
     case 150:
-      return ApiCameraPerfStats.fromList(self.readValue() as! [Any?])
+      return ApiAnalysisResult.fromList(self.readValue() as! [Any?])
     case 151:
+      return ApiCameraPerfStats.fromList(self.readValue() as! [Any?])
+    case 152:
       return ApiCaptureEvent.fromList(self.readValue() as! [Any?])
     default:
       return super.readValue(ofType: type)
@@ -1281,23 +1356,26 @@ private class DuetMediaApiPigeonCodecWriter: FlutterStandardWriter {
     } else if let value = value as? ApiStreamConfig {
       super.writeByte(145)
       super.writeValue(value.toList())
-    } else if let value = value as? ApiStreamFrame {
+    } else if let value = value as? ApiLiveFrameConfig {
       super.writeByte(146)
       super.writeValue(value.toList())
-    } else if let value = value as? ApiFrameAnalysisConfig {
+    } else if let value = value as? ApiStreamFrame {
       super.writeByte(147)
       super.writeValue(value.toList())
-    } else if let value = value as? ApiDetectionBox {
+    } else if let value = value as? ApiFrameAnalysisConfig {
       super.writeByte(148)
       super.writeValue(value.toList())
-    } else if let value = value as? ApiAnalysisResult {
+    } else if let value = value as? ApiDetectionBox {
       super.writeByte(149)
       super.writeValue(value.toList())
-    } else if let value = value as? ApiCameraPerfStats {
+    } else if let value = value as? ApiAnalysisResult {
       super.writeByte(150)
       super.writeValue(value.toList())
-    } else if let value = value as? ApiCaptureEvent {
+    } else if let value = value as? ApiCameraPerfStats {
       super.writeByte(151)
+      super.writeValue(value.toList())
+    } else if let value = value as? ApiCaptureEvent {
+      super.writeByte(152)
       super.writeValue(value.toList())
     } else {
       super.writeValue(value)
@@ -1409,7 +1487,10 @@ protocol DuetMediaHostApi {
   /// with the model.
   func setDetectionModel(modelPath: String, completion: @escaping (Result<Void, Error>) -> Void)
   /// Starts streaming JPEG frames to [DuetMediaFlutterApi.onStreamFrame],
-  /// independent of detection. Replaces any active stream config.
+  /// independent of detection. Replaces any active stream config, so a
+  /// running stream changes its settings by calling this again. On
+  /// Android a change that needs a different camera output size
+  /// reconfigures the capture session once; Apple platforms never do.
   func startStreaming(config: ApiStreamConfig, completion: @escaping (Result<Void, Error>) -> Void)
   /// Stops frame streaming (manual or detection-triggered).
   func stopStreaming(completion: @escaping (Result<Void, Error>) -> Void)
@@ -1847,7 +1928,10 @@ class DuetMediaHostApiSetup {
       setDetectionModelChannel.setMessageHandler(nil)
     }
     /// Starts streaming JPEG frames to [DuetMediaFlutterApi.onStreamFrame],
-    /// independent of detection. Replaces any active stream config.
+    /// independent of detection. Replaces any active stream config, so a
+    /// running stream changes its settings by calling this again. On
+    /// Android a change that needs a different camera output size
+    /// reconfigures the capture session once; Apple platforms never do.
     let startStreamingChannel = FlutterBasicMessageChannel(name: "dev.flutter.pigeon.duet_media_platform_interface.DuetMediaHostApi.startStreaming\(channelSuffix)", binaryMessenger: binaryMessenger, codec: codec)
     if let api = api {
       startStreamingChannel.setMessageHandler { message, reply in

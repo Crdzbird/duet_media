@@ -397,6 +397,7 @@ class ApiStreamConfig {
     this.jpegQuality,
     this.maxWidth,
     this.durationMs,
+    this.live,
   });
 
   /// Target frames per second (default 5).
@@ -418,6 +419,44 @@ class ApiStreamConfig {
   /// Ignored for detection-triggered streams, which always follow the
   /// detecting camera.
   final ApiDetectionCamera? camera;
+
+  /// Size, aspect ratio and quality of the live frames. Null keeps the
+  /// behaviour from before this field existed: [maxWidth] caps the frames
+  /// the analysis path produces (320x240 on Android).
+  final ApiLiveFrameConfig? live;
+}
+
+/// Size, aspect ratio and JPEG quality of streamed live frames.
+///
+/// The platform picks the camera output closest to the request, crops it
+/// to [aspectRatio] around the centre and scales it down to the bound.
+/// It never scales up, so a frame can be smaller than asked for. Each
+/// [ApiStreamFrame] reports the size actually delivered.
+class ApiLiveFrameConfig {
+  ApiLiveFrameConfig({
+    this.longEdge,
+    this.maxWidth,
+    this.maxHeight,
+    this.aspectRatio,
+    this.jpegQuality,
+  });
+
+  /// Longest side of the frame in pixels. Null when a width and height
+  /// bound is used instead.
+  final int? longEdge;
+
+  /// Width bound in pixels, used together with [maxHeight].
+  final int? maxWidth;
+
+  /// Height bound in pixels, used together with [maxWidth].
+  final int? maxHeight;
+
+  /// Width over height, in sensor orientation. Null keeps the camera
+  /// output's own ratio.
+  final double? aspectRatio;
+
+  /// JPEG compression quality 1-100 (default 70).
+  final int? jpegQuality;
 }
 
 /// A single streamed camera frame, JPEG-compressed.
@@ -429,6 +468,9 @@ class ApiStreamFrame {
     this.rotationDegrees,
     this.cameraId,
     this.timestampMs,
+    this.sourceWidth,
+    this.sourceHeight,
+    this.droppedFrames,
   });
 
   final Uint8List jpegBytes;
@@ -444,6 +486,15 @@ class ApiStreamFrame {
 
   /// Capture timestamp, epoch milliseconds.
   final int? timestampMs;
+
+  /// Size of the camera output this frame was cut from, before the crop
+  /// and scale. Null on platforms that do not report it.
+  final int? sourceWidth;
+  final int? sourceHeight;
+
+  /// Frames the stream dropped since it started because the encoder was
+  /// still busy with a newer one (latest wins). Null when not reported.
+  final int? droppedFrames;
 }
 
 class ApiFrameAnalysisConfig {
@@ -872,7 +923,10 @@ abstract class DuetMediaHostApi {
   void setDetectionModel(String modelPath);
 
   /// Starts streaming JPEG frames to [DuetMediaFlutterApi.onStreamFrame],
-  /// independent of detection. Replaces any active stream config.
+  /// independent of detection. Replaces any active stream config, so a
+  /// running stream changes its settings by calling this again. On
+  /// Android a change that needs a different camera output size
+  /// reconfigures the capture session once; Apple platforms never do.
   @async
   void startStreaming(ApiStreamConfig config);
 

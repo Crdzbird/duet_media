@@ -13,6 +13,9 @@ final class DuetStreamFrame {
     this.rotationDegrees = 0,
     this.cameraId,
     this.timestamp,
+    this.sourceWidth,
+    this.sourceHeight,
+    this.droppedFrames = 0,
   });
 
   /// JPEG-encoded frame, ready for `Image.memory` or network upload.
@@ -32,4 +35,17 @@ final class DuetStreamFrame {
 
   /// Capture time, if reported by the platform.
   final DateTime? timestamp;
+
+  /// Width of the camera output this frame was cut from, before the crop
+  /// and scale. Null when the platform does not report it.
+  final int? sourceWidth;
+
+  /// Height of the camera output this frame was cut from, before the crop
+  /// and scale. Null when the platform does not report it.
+  final int? sourceHeight;
+
+  /// Frames this stream dropped since it started because the encoder was
+  /// still busy (latest wins: an older waiting frame is replaced, never
+  /// queued). Zero when the platform does not report it.
+  final int droppedFrames;
 }
