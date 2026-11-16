@@ -116,7 +116,7 @@ below). Add one dependency to get detection back:
 
 ```yaml
 dependencies:
-  duet_media: ^0.7.0
+  duet_media: ^0.6.0
   duet_media_detection: ^0.6.0   # adds the TFLite runtime
 ```
 
@@ -839,8 +839,11 @@ sensor orientation, like every streamed frame: rotate by
   within the camera's resolution). Among sizes that deliver the same, one
   in the sensor's ratio wins, so the crop happens in software and
   analysis keeps its field of view; `DuetLiveAspectRatio.sensor` only
-  uses sensor-ratio sizes. Analysis always receives a frame 320 pixels
-  on its long edge, and the live crop, scale and JPEG encode run on the
+  uses sensor-ratio sizes. When no sensor-ratio size delivers as much
+  (dual mode at 720p with a 16:9 request), the output takes the
+  requested ratio and analysis sees that narrower field of view while
+  the stream runs. Analysis always receives a frame 320 pixels on its
+  long edge, and the live crop, scale and JPEG encode run on the
   stream's own thread. Changing to a setting that needs a different output size
   reconfigures the capture session once: a short preview stall, and a
   short gap if a recording is running. Shrinking never reconfigures a

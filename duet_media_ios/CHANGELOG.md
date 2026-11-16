@@ -1,4 +1,4 @@
-# 0.7.0
+# 0.6.0
 
 - `DuetStreamConfig.live`: the streamer crops the capture buffer around
   the centre to the requested ratio and scales it down to the requested
@@ -7,9 +7,6 @@
   touching the session. Frames report `sourceWidth`, `sourceHeight` and
   `droppedFrames`. The size arithmetic is checked on the host by
   `tools/swift_tests/run_tests.sh`. Builds; not yet run on an iPhone.
-
-# 0.6.0
-
 - Builds through Swift Package Manager. `CameraSessionProtocol.swift`
   used `UIImage` without importing UIKit, which CocoaPods hid behind its
   generated umbrella header, and `Package.swift` (tools version 6.1)
