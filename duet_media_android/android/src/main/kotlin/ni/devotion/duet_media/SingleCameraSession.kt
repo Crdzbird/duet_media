@@ -145,6 +145,14 @@ class SingleCameraSession(
     // streaming: either consumer keeps it alive, and its listener gates
     // each one independently per frame.
     private var yuvPipeline: YuvFramePipeline? = null
+
+    /**
+     * YUV pipelines replaced or dropped while a capture session still
+     * targeted their surface. They keep draining and are closed once the
+     * next session has configured, or on teardown, so a reader is never
+     * closed under a live session. Camera-thread confined.
+     */
+    private val retiredYuvPipelines = mutableListOf<YuvFramePipeline>()
     private var frameAnalyzer: FrameAnalyzer? = null
 
     // Eco power profile (roadmap P5.2): biases the thermal ladder one
@@ -572,6 +580,7 @@ class SingleCameraSession(
         frameStreamer = null
         yuvPipeline?.close()
         yuvPipeline = null
+        closeRetiredYuvPipelines()
 
         stopAutoCapture()
         cancelRecordingAutoStop()
@@ -1637,6 +1646,7 @@ class SingleCameraSession(
         frameStreamer = null
         yuvPipeline?.close()
         yuvPipeline = null
+        closeRetiredYuvPipelines()
         if (isRecording) {
             try {
                 recordingEngine?.stopAndRelease()
@@ -1844,9 +1854,9 @@ class SingleCameraSession(
         val current = yuvPipeline
         if (current != null && current.size == wanted) return
         if (current != null && !allowShrink && current.size.area >= wanted.area) return
-        current?.close()
+        current?.let(::retireYuvPipeline)
         yuvPipeline = YuvFramePipeline(wanted, cameraHandler, { frameAnalyzer }, { frameStreamer })
-        if (rebuild) rebuildPreviewSession()
+        if (rebuild) rebuildAfterPipelineChange()
     }
 
     /**
@@ -1861,8 +1871,40 @@ class SingleCameraSession(
         }
         val pipeline = yuvPipeline ?: return
         yuvPipeline = null
-        pipeline.close()
-        if (cameraDevice != null) rebuildPreviewSession()
+        retireYuvPipeline(pipeline)
+        rebuildAfterPipelineChange()
+    }
+
+    /**
+     * Keeps [pipeline] draining until the session that still targets its
+     * surface has been replaced; [closeRetiredYuvPipelines] closes it then.
+     */
+    private fun retireYuvPipeline(pipeline: YuvFramePipeline) {
+        pipeline.retire()
+        retiredYuvPipelines.add(pipeline)
+    }
+
+    /**
+     * Closes the retired pipelines. Called once a new session has configured
+     * (so nothing targets their surfaces any more), when there is no device
+     * to configure one on, and on teardown.
+     */
+    private fun closeRetiredYuvPipelines() {
+        retiredYuvPipelines.forEach { it.close() }
+        retiredYuvPipelines.clear()
+    }
+
+    /**
+     * Rebuilds the session after the YUV pipeline was swapped or dropped.
+     * Without a device there is no session to wait for, so the retired
+     * pipelines close at once.
+     */
+    private fun rebuildAfterPipelineChange() {
+        if (cameraDevice == null) {
+            closeRetiredYuvPipelines()
+            return
+        }
+        rebuildPreviewSession()
     }
 
     /**
@@ -2044,6 +2086,7 @@ class SingleCameraSession(
                         return
                     }
                     captureSession = session
+                    closeRetiredYuvPipelines()
                     try {
                         val builder = device.createCaptureRequest(CameraDevice.TEMPLATE_PREVIEW)
                         repeatingTargets.forEach(builder::addTarget)
@@ -2227,6 +2270,7 @@ class SingleCameraSession(
                         return
                     }
                     captureSession = session
+                    closeRetiredYuvPipelines()
                     try {
                         val builder = device.createCaptureRequest(CameraDevice.TEMPLATE_RECORD)
                         previewSurface?.let { builder.addTarget(it) }
