@@ -1,4 +1,4 @@
-# Unreleased
+# 0.6.0
 
 - `CameraUnavailable`, a `CaptureError` subtype for a camera that was lost
   or refused, with a typed `reason` (`DuetCameraLossReason`):
@@ -18,9 +18,6 @@
 - Pigeon: `ApiCaptureEvent.reason` and the `cameraAvailable` event type.
   The wire format changed, so the platform packages have to come from the
   same release.
-
-# 0.6.0
-
 - `DuetStreamConfig.live` takes a `DuetLiveFrameSettings`: the size,
   aspect ratio and JPEG quality of the live frame stream, separate from
   frame analysis.

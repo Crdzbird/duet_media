@@ -1,4 +1,4 @@
-# Unreleased
+# 0.6.0
 
 - `DuetMedia.cameraUnavailableStream` and `cameraAvailableStream`, and
   `CameraUnavailable`, `CameraAvailable` and `DuetCameraLossReason`
@@ -7,9 +7,6 @@
   it, and reopen when the camera is free again. The same events still
   arrive on `errorStream` and `infoStream`, and `DuetCameraRecovery`
   treats them as before.
-
-# 0.6.0
-
 - Configurable live frames: `DuetStreamConfig.live` with
   `DuetLiveFrameSettings`, `DuetLiveFrameSize` and `DuetLiveAspectRatio`
   (exported from `camera.dart`) sets the size, aspect ratio and JPEG
