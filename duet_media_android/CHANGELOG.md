@@ -1,3 +1,14 @@
+# Unreleased
+
+- **No crash when the engine detaches during teardown.** Releasing the
+  preview `SurfaceProducer` after the Flutter engine had detached threw
+  RuntimeException "FlutterJNI is not attached to native" and killed the
+  app: when the activity closed while capturing, and on Android 17 when
+  `PackageUpdateActivity` relaunched the app with CLEAR_TASK after a
+  reinstall. The release still runs (it closes the image readers first)
+  and the camera is still closed by the session teardown; only that
+  exception is dropped, and only once the engine has detached.
+
 # 0.6.0
 
 - **Configurable live frame size.** With `DuetStreamConfig.live` set, the

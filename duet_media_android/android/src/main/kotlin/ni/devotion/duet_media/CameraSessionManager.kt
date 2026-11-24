@@ -38,6 +38,14 @@ class CameraSessionManager(
     @Volatile
     private var thermalStatus = 0
 
+    /**
+     * False from [close] on: the engine is detaching and FlutterJNI is
+     * about to drop its native half, so texture releases that land later
+     * go through [EngineSafeRelease]. Written and read on the main thread.
+     */
+    @Volatile
+    private var engineAttached = true
+
     init {
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
             val pm = applicationContext
@@ -86,6 +94,7 @@ class CameraSessionManager(
      * session.
      */
     fun close() {
+        engineAttached = false
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
             thermalListener?.let { powerManager?.removeThermalStatusListener(it) }
         }
@@ -499,8 +508,8 @@ class CameraSessionManager(
         // these.
         val finishOnMain = {
             runOnMain {
-                primary?.release()
-                secondary?.release()
+                primary?.let { EngineSafeRelease.run(engineAttached) { it.release() } }
+                secondary?.let { EngineSafeRelease.run(engineAttached) { it.release() } }
                 onDone()
             }
         }
