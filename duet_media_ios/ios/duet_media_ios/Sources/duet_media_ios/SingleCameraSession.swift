@@ -979,7 +979,8 @@ final class SingleCameraSession: NSObject, CameraSessionProtocol {
                 message: "Capture session interrupted: "
                     + describeInterruptionReason(reason),
                 code: "camera_interrupted",
-                cameraId: self.cameraId
+                cameraId: self.cameraId,
+                reason: interruptionLossReason(reason)
             )
         }
     }
@@ -987,6 +988,7 @@ final class SingleCameraSession: NSObject, CameraSessionProtocol {
     @objc private func sessionInterruptionEnded(_ notification: Notification) {
         sessionQueue.async { [weak self] in
             guard let self = self else { return }
+            self.sendCameraAvailable(self.cameraId)
             guard self.previewIntended, !self.captureSession.isRunning else { return }
             self.captureSession.startRunning()
             self.reapplyStoredTorchOnSessionQueue()
@@ -1011,7 +1013,8 @@ final class SingleCameraSession: NSObject, CameraSessionProtocol {
                     message: "Camera runtime error: "
                         + (error?.localizedDescription ?? "unknown"),
                     code: "camera_runtime_error",
-                    cameraId: self.cameraId
+                    cameraId: self.cameraId,
+                    reason: runtimeErrorLossReason(error)
                 )
             }
         }
@@ -1263,12 +1266,31 @@ final class SingleCameraSession: NSObject, CameraSessionProtocol {
         }
     }
 
-    private func sendError(message: String, code: String? = nil, cameraId: String? = nil) {
+    private func sendError(
+        message: String,
+        code: String? = nil,
+        cameraId: String? = nil,
+        reason: String? = nil
+    ) {
         let event = ApiCaptureEvent(
             type: "error",
             cameraId: cameraId,
             message: message,
-            code: code
+            code: code,
+            reason: reason
+        )
+        DispatchQueue.main.async { [weak self] in
+            self?.flutterApi.onCaptureEvent(event: event) { _ in }
+        }
+    }
+
+    /// Tells Dart the camera is usable again after an interruption, so a
+    /// consumer that showed the camera as lost can reopen or refresh it.
+    private func sendCameraAvailable(_ cameraId: String) {
+        let event = ApiCaptureEvent(
+            type: "cameraAvailable",
+            cameraId: cameraId,
+            message: "Camera \(cameraId) is available again"
         )
         DispatchQueue.main.async { [weak self] in
             self?.flutterApi.onCaptureEvent(event: event) { _ in }

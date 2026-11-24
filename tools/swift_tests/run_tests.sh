@@ -2,7 +2,9 @@
 # Host-side tests for the Swift live frame geometry and its Core Image crop,
 # shared by iOS and macOS,
 # plus a check that the macOS copies of the live frame sources still match
-# the iOS ones (they differ only in the Flutter import).
+# the iOS ones (they differ only in the Flutter import), plus the iOS camera
+# loss reasons, built for Mac Catalyst because the interruption reasons are
+# not available to plain macOS code.
 set -euo pipefail
 
 ROOT="$(cd "$(dirname "$0")/../.." && pwd)"
@@ -19,3 +21,11 @@ swiftc -O "$IOS/LiveFrameGeometry.swift" "$IOS/LiveFrameImage.swift" \
     "$ROOT/tools/swift_tests/main.swift" \
     -o "$OUT"
 "$OUT"
+
+SDK="$(xcrun --show-sdk-path --sdk macosx)"
+swiftc -target "$(uname -m)-apple-ios17.0-macabi" -sdk "$SDK" \
+    -Fsystem "$SDK/System/iOSSupport/System/Library/Frameworks" \
+    "$IOS/CameraLossReason.swift" \
+    "$ROOT/tools/swift_tests/camera_loss/main.swift" \
+    -o "$OUT-camera-loss"
+"$OUT-camera-loss"

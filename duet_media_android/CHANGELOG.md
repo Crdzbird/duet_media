@@ -8,6 +8,24 @@
   reinstall. The release still runs (it closes the image readers first)
   and the camera is still closed by the session teardown; only that
   exception is dropped, and only once the engine has detached.
+- **Typed camera loss.** `onDisconnected` and `onError` now carry a
+  reason (`disconnected`, `inUse`, `maxCamerasInUse`, `disabled`,
+  `deviceError`, `serviceError`). A camera the service refuses at open
+  time, for example "disabled by policy" while the app is covered, used
+  to surface only as a generic `operation_error` (single camera) or a
+  `dual_camera_error` after the 5 s open timeout (dual); it is now a
+  `camera_error` with reason `disabled` (or the matching reason),
+  reported once, and the single-camera session returns to `initialized`.
+- **Camera available again.** After a loss to another client
+  (`disconnected`, `inUse`, `maxCamerasInUse`) the plugin watches the
+  cameras through `CameraManager.AvailabilityCallback` and sends
+  `cameraAvailable` for the lost camera once no camera is held by anyone,
+  for example when face unlock closes the front camera. Waiting for every
+  camera, not only the lost one, matters when the loss came from a
+  concurrency conflict: the evicted back camera looks free while face
+  unlock still holds the front one, and reopening it then would fail
+  again. The watch stops once a preview or recording runs again and when
+  the engine detaches.
 
 # 0.6.0
 

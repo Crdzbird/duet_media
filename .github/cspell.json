@@ -49,6 +49,7 @@
     "ifdef",
     "jank",
     "keepclasseswithmembernames",
+    "keyguard",
     "libapp",
     "libc",
     "libdartjni",

@@ -1185,7 +1185,13 @@ data class ApiCaptureEvent (
   val thumbnailPath: String? = null,
   val stateName: String? = null,
   val message: String? = null,
-  val code: String? = null
+  val code: String? = null,
+  /**
+   * For error events of a lost or refused camera: the typed cause, one of
+   * the `DuetCameraLossReason` names (for example `disconnected`, `inUse`,
+   * `disabled`). Null for every other event.
+   */
+  val reason: String? = null
 )
  {
   companion object {
@@ -1197,7 +1203,8 @@ data class ApiCaptureEvent (
       val stateName = pigeonVar_list[4] as String?
       val message = pigeonVar_list[5] as String?
       val code = pigeonVar_list[6] as String?
-      return ApiCaptureEvent(type, filePath, cameraId, thumbnailPath, stateName, message, code)
+      val reason = pigeonVar_list[7] as String?
+      return ApiCaptureEvent(type, filePath, cameraId, thumbnailPath, stateName, message, code, reason)
     }
   }
   fun toList(): List<Any?> {
@@ -1209,6 +1216,7 @@ data class ApiCaptureEvent (
       stateName,
       message,
       code,
+      reason,
     )
   }
 }

@@ -1012,6 +1012,36 @@ call, with doubling backoff up to `maxAttempts`. iOS
 `camera_interrupted`/`camera_runtime_error` are excluded by default —
 the platform resumes those itself.
 
+### Why the camera went away
+
+A lost or refused camera arrives as `CameraUnavailable`, a
+`CaptureError` with a typed `reason`, and a camera that is free again
+arrives as `CameraAvailable`, a `CaptureInfo`:
+
+```dart
+media.cameraUnavailableStream.listen((lost) {
+  switch (lost.reason) {
+    case DuetCameraLossReason.disabled:
+      showCameraOff('Camera blocked while the screen is locked');
+    case _ when lost.reason.isContention:
+      showCameraOff('Camera in use by another app');
+    case _:
+      showCameraOff(lost.message);
+  }
+});
+media.cameraAvailableStream.listen((_) => controller.startPreview());
+```
+
+`disabled` means the system refused the camera by policy: the app is
+covered (keyguard, screen saver) without a camera foreground service, a
+device policy disables the camera, or sensor privacy is on; reopen once
+the app is visible. On Android, `CameraAvailable` follows a loss to
+another client
+(`disconnected`, `inUse`, `maxCamerasInUse`) once the camera service
+reports the camera free; on a Pixel, face unlock opens the front camera
+on every wake and closes it again after unlocking. On iOS it is sent when
+a session interruption ends.
+
 ## Cookbook
 
 Task-oriented guides with complete, working snippets:
