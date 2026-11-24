@@ -1,3 +1,8 @@
+# Unreleased
+
+- Regenerated Pigeon code for `ApiCaptureEvent.reason`. macOS sends no
+  camera loss reasons yet.
+
 # 0.6.0
 
 - `DuetStreamConfig.live`, with the same crop and scale as iOS (the

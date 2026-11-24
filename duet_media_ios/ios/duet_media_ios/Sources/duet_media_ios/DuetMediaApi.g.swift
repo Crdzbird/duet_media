@@ -1191,6 +1191,10 @@ struct ApiCaptureEvent {
   var stateName: String? = nil
   var message: String? = nil
   var code: String? = nil
+  /// For error events of a lost or refused camera: the typed cause, one of
+  /// the `DuetCameraLossReason` names (for example `disconnected`, `inUse`,
+  /// `disabled`). Null for every other event.
+  var reason: String? = nil
 
 
   // swift-format-ignore: AlwaysUseLowerCamelCase
@@ -1202,6 +1206,7 @@ struct ApiCaptureEvent {
     let stateName: String? = nilOrValue(pigeonVar_list[4])
     let message: String? = nilOrValue(pigeonVar_list[5])
     let code: String? = nilOrValue(pigeonVar_list[6])
+    let reason: String? = nilOrValue(pigeonVar_list[7])
 
     return ApiCaptureEvent(
       type: type,
@@ -1210,7 +1215,8 @@ struct ApiCaptureEvent {
       thumbnailPath: thumbnailPath,
       stateName: stateName,
       message: message,
-      code: code
+      code: code,
+      reason: reason
     )
   }
   func toList() -> [Any?] {
@@ -1222,6 +1228,7 @@ struct ApiCaptureEvent {
       stateName,
       message,
       code,
+      reason,
     ]
   }
 }

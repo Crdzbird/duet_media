@@ -597,14 +597,15 @@ class DualCameraSession(
                     if (pendingOpens > 0) {
                         camera.close()
                         primaryDevice = null
-                        sessionManager.sendError("camera_disconnected", "Primary camera disconnected", primaryCameraId)
+                        sessionManager.sendCameraLost(CameraLossReason.DISCONNECTED, "Primary camera disconnected", primaryCameraId)
                         openSettled()
                     } else {
-                        handleDualDeviceLost(camera, "camera_disconnected", "Primary camera disconnected", primaryCameraId)
+                        handleDualDeviceLost(camera, CameraLossReason.DISCONNECTED, "Primary camera disconnected", primaryCameraId)
                     }
                 }
                 override fun onError(camera: CameraDevice, error: Int) {
                     settlePrimaryOpen()
+                    val reason = CameraLossReason.fromStateError(error)
                     if (generation != openGeneration && camera !== primaryDevice) {
                         camera.close()
                         return
@@ -612,16 +613,19 @@ class DualCameraSession(
                     if (pendingOpens > 0) {
                         camera.close()
                         primaryDevice = null
-                        sessionManager.sendError("camera_error", "Primary camera error: $error", primaryCameraId)
+                        sessionManager.sendCameraLost(reason, "Primary camera error: $error, ${CameraLossReason.describe(reason)}", primaryCameraId)
                         openSettled()
                     } else {
-                        handleDualDeviceLost(camera, "camera_error", "Primary camera error: $error", primaryCameraId)
+                        handleDualDeviceLost(camera, reason, "Primary camera error: $error, ${CameraLossReason.describe(reason)}", primaryCameraId)
                     }
                 }
             }, primaryHandler)
         } catch (e: Exception) {
             settlePrimaryOpen()
-            throw e
+            val reason = CameraLossReason.fromOpenFailure(e) ?: throw e
+            reportOpenRefused(reason, primaryCameraId)
+            closePartiallyOpenedDevices()
+            return
         }
 
         // Delivered on primaryHandler too: secondaryDevice is primary-owned
@@ -650,14 +654,15 @@ class DualCameraSession(
                     if (pendingOpens > 0) {
                         camera.close()
                         secondaryDevice = null
-                        sessionManager.sendError("camera_disconnected", "Secondary camera disconnected", secondaryCameraId)
+                        sessionManager.sendCameraLost(CameraLossReason.DISCONNECTED, "Secondary camera disconnected", secondaryCameraId)
                         openSettled()
                     } else {
-                        handleDualDeviceLost(camera, "camera_disconnected", "Secondary camera disconnected", secondaryCameraId)
+                        handleDualDeviceLost(camera, CameraLossReason.DISCONNECTED, "Secondary camera disconnected", secondaryCameraId)
                     }
                 }
                 override fun onError(camera: CameraDevice, error: Int) {
                     settleSecondaryOpen()
+                    val reason = CameraLossReason.fromStateError(error)
                     if (generation != openGeneration && camera !== secondaryDevice) {
                         camera.close()
                         return
@@ -665,16 +670,19 @@ class DualCameraSession(
                     if (pendingOpens > 0) {
                         camera.close()
                         secondaryDevice = null
-                        sessionManager.sendError("camera_error", "Secondary camera error: $error", secondaryCameraId)
+                        sessionManager.sendCameraLost(reason, "Secondary camera error: $error, ${CameraLossReason.describe(reason)}", secondaryCameraId)
                         openSettled()
                     } else {
-                        handleDualDeviceLost(camera, "camera_error", "Secondary camera error: $error", secondaryCameraId)
+                        handleDualDeviceLost(camera, reason, "Secondary camera error: $error, ${CameraLossReason.describe(reason)}", secondaryCameraId)
                     }
                 }
             }, primaryHandler)
         } catch (e: Exception) {
             settleSecondaryOpen()
-            throw e
+            val reason = CameraLossReason.fromOpenFailure(e) ?: throw e
+            reportOpenRefused(reason, secondaryCameraId)
+            closePartiallyOpenedDevices()
+            return
         }
     }
 
@@ -2011,10 +2019,11 @@ class DualCameraSession(
      */
     private fun handleDualDeviceLost(
         lostCamera: CameraDevice,
-        errorCode: String,
+        reason: String,
         errorMessage: String,
         lostCameraId: String,
     ) {
+        val errorCode = CameraLossReason.errorCode(reason)
         if (lostCamera !== primaryDevice && lostCamera !== secondaryDevice) {
             lostCamera.close()
             return
@@ -2084,8 +2093,25 @@ class DualCameraSession(
         survivor?.close()
 
         // Error FIRST (the cause), then the terminal state — see the KDoc.
-        sessionManager.sendError(errorCode, errorMessage, lostCameraId)
+        sessionManager.sendError(errorCode, errorMessage, lostCameraId, reason)
         sessionManager.sendStateChanged("initialized")
+    }
+
+    /**
+     * The camera service refused a dual open synchronously, for example
+     * "disabled by policy" while the app is covered. Invalidates the whole
+     * open, so the other camera's callbacks, the open timeout and any
+     * framework onError for this camera only close what they were handed,
+     * and reports the typed loss once.
+     */
+    private fun reportOpenRefused(reason: String, cameraId: String) {
+        openGeneration++
+        openInFlight = false
+        sessionManager.sendCameraLost(
+            reason,
+            "Camera open refused: ${CameraLossReason.describe(reason)}",
+            cameraId,
+        )
     }
 
     /**

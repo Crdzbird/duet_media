@@ -498,23 +498,43 @@ class SingleCameraSession(
                 override fun onDisconnected(camera: CameraDevice) {
                     settle()
                     handleDeviceLost(
-                        camera, generation,
-                        "camera_disconnected", "Camera disconnected",
+                        camera, generation, CameraLossReason.DISCONNECTED,
+                        "Camera disconnected: " +
+                            CameraLossReason.describe(CameraLossReason.DISCONNECTED),
                     )
                 }
 
                 override fun onError(camera: CameraDevice, error: Int) {
                     settle()
+                    val reason = CameraLossReason.fromStateError(error)
                     handleDeviceLost(
-                        camera, generation, "camera_error", "Camera error: $error",
+                        camera, generation, reason,
+                        "Camera error: $error, ${CameraLossReason.describe(reason)}",
                     )
                 }
             }, cameraHandler)
         } catch (e: Exception) {
             settle()
             if (generation == openGeneration) openInFlight = false
-            throw e
+            val reason = CameraLossReason.fromOpenFailure(e) ?: throw e
+            handleOpenRefused(generation, reason)
         }
+    }
+
+    /**
+     * The camera service refused the open synchronously, for example
+     * "disabled by policy" while the app is covered by the keyguard or a
+     * screen saver. Reports it like a device lost at open time, then
+     * invalidates the open: for some refusals the framework also delivers
+     * onError or onDisconnected, which must then only close that device
+     * instead of reporting the loss a second time.
+     */
+    private fun handleOpenRefused(generation: Int, reason: String) {
+        handleDeviceLost(
+            null, generation, reason,
+            "Camera open refused: ${CameraLossReason.describe(reason)}",
+        )
+        invalidateInFlightOpen()
     }
 
     /**
@@ -546,13 +566,14 @@ class SingleCameraSession(
      * closes that device.
      */
     private fun handleDeviceLost(
-        camera: CameraDevice,
+        camera: CameraDevice?,
         generation: Int,
-        errorCode: String,
+        reason: String,
         errorMessage: String,
     ) {
-        camera.close()
-        val lostBoundDevice = camera === cameraDevice
+        val errorCode = CameraLossReason.errorCode(reason)
+        camera?.close()
+        val lostBoundDevice = camera != null && camera === cameraDevice
         val lostWantedOpen = cameraDevice == null && generation == openGeneration
         if (!lostBoundDevice && !lostWantedOpen) return
         openInFlight = false
@@ -603,7 +624,7 @@ class SingleCameraSession(
         }
 
         // Error FIRST (the cause), then the terminal state — see the KDoc.
-        sessionManager.sendError(errorCode, errorMessage, cameraId)
+        sessionManager.sendError(errorCode, errorMessage, cameraId, reason)
         sessionManager.sendStateChanged("initialized")
     }
 

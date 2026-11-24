@@ -46,6 +46,17 @@ class CameraSessionManager(
     @Volatile
     private var engineAttached = true
 
+    private val mainHandler = Handler(Looper.getMainLooper())
+
+    /**
+     * Reports cameras lost to another client once they are free again.
+     * Main-thread confined.
+     */
+    private val availabilityWatcher = CameraAvailabilityWatcher(
+        applicationContext.getSystemService(Context.CAMERA_SERVICE) as? CameraManager,
+        mainHandler,
+    ) { cameraId -> sendCameraAvailable(cameraId) }
+
     init {
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
             val pm = applicationContext
@@ -95,6 +106,7 @@ class CameraSessionManager(
      */
     fun close() {
         engineAttached = false
+        availabilityWatcher.stop()
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
             thermalListener?.let { powerManager?.removeThermalStatusListener(it) }
         }
@@ -533,23 +545,57 @@ class CameraSessionManager(
     // Event helpers — used by camera sessions to send events to Dart
     // -------------------------------------------------------------------------
 
-    private val mainHandler = Handler(Looper.getMainLooper())
-
     fun sendCaptureEvent(event: ApiCaptureEvent) {
         mainHandler.post { flutterApi.onCaptureEvent(event) {} }
     }
 
     fun sendStateChanged(state: String) {
+        if (state == "previewing" || state == "recording") {
+            runOnMain { availabilityWatcher.stop() }
+        }
         sendCaptureEvent(ApiCaptureEvent(type = "stateChanged", stateName = state))
     }
 
-    fun sendError(code: String, message: String, cameraId: String? = null) {
+    /**
+     * Sends an error event. [reason] is the [CameraLossReason] of a lost or
+     * refused camera; for a camera another client took, the manager also
+     * watches [cameraId] and sends `cameraAvailable` once it is free.
+     */
+    fun sendError(
+        code: String,
+        message: String,
+        cameraId: String? = null,
+        reason: String? = null,
+    ) {
+        if (cameraId != null && CameraLossReason.isContention(reason)) {
+            runOnMain { availabilityWatcher.watch(cameraId) }
+        }
         sendCaptureEvent(
             ApiCaptureEvent(
                 type = "error",
                 code = code,
                 message = message,
                 cameraId = cameraId,
+                reason = reason,
+            )
+        )
+    }
+
+    /**
+     * Sends the typed error for a camera that was lost or refused with
+     * [reason], keeping the established `camera_disconnected` and
+     * `camera_error` codes.
+     */
+    fun sendCameraLost(reason: String, message: String, cameraId: String) {
+        sendError(CameraLossReason.errorCode(reason), message, cameraId, reason)
+    }
+
+    private fun sendCameraAvailable(cameraId: String) {
+        sendCaptureEvent(
+            ApiCaptureEvent(
+                type = "cameraAvailable",
+                cameraId = cameraId,
+                message = "Camera $cameraId is available again",
             )
         )
     }

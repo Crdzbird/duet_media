@@ -1,3 +1,13 @@
+# Unreleased
+
+- `DuetMedia.cameraUnavailableStream` and `cameraAvailableStream`, and
+  `CameraUnavailable`, `CameraAvailable` and `DuetCameraLossReason`
+  exported from `camera.dart`: an app can tell that the camera was taken
+  away (face unlock, another app, a policy refusal while covered), show
+  it, and reopen when the camera is free again. The same events still
+  arrive on `errorStream` and `infoStream`, and `DuetCameraRecovery`
+  treats them as before.
+
 # 0.6.0
 
 - Configurable live frames: `DuetStreamConfig.live` with
