@@ -1,4 +1,4 @@
-# 0.7.0
+# 0.6.0
 
 - Every recorded file carries the microphone sound: both files of a dual
   camera recording on iOS (the front one used to be silent), and
@@ -9,9 +9,6 @@
   See "Recording and photos" in the README.
 - `example/integration_test/recording_sound_test.dart` checks the files
   on a device, apart from the plugin's own report.
-
-# 0.6.0
-
 - `DuetMedia.cameraUnavailableStream` and `cameraAvailableStream`, and
   `CameraUnavailable`, `CameraAvailable` and `DuetCameraLossReason`
   exported from `camera.dart`: an app can tell that the camera was taken

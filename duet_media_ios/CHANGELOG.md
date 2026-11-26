@@ -1,4 +1,4 @@
-# 0.7.0
+# 0.6.0
 
 - Dual camera recordings put the microphone into both files. The front
   camera's file used to be video-only because the one microphone fed the
@@ -9,9 +9,6 @@
   rule both sessions use. `tools/swift_tests/run_tests.sh` checks the
   writer with a synthetic camera and microphone, on the Mac and, given a
   simulator id, inside an iOS simulator. Not yet run on an iPhone.
-
-# 0.6.0
-
 - Interruption and runtime error events carry a typed reason:
   `inUse` (another client holds the camera or microphone),
   `notAvailableInBackground` (background or several foreground apps),
