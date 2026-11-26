@@ -231,7 +231,7 @@ data class ApiClassActionOverride (
  * output file, composited natively into a single encoder surface.
  * Android-only for now (GL compositor; the iOS Metal stage is gated on
  * physical-device validation). Composited recordings use the MediaCodec
- * engine and are video-only.
+ * engine and carry the microphone sound.
  *
  * Generated class from Pigeon that represents data sent in messages.
  */
@@ -1191,7 +1191,12 @@ data class ApiCaptureEvent (
    * the `DuetCameraLossReason` names (for example `disconnected`, `inUse`,
    * `disabled`). Null for every other event.
    */
-  val reason: String? = null
+  val reason: String? = null,
+  /**
+   * For videoFileReady: true when the finished file holds the microphone
+   * sound (an audio track with samples). Null reads as false.
+   */
+  val hasAudio: Boolean? = null
 )
  {
   companion object {
@@ -1204,7 +1209,8 @@ data class ApiCaptureEvent (
       val message = pigeonVar_list[5] as String?
       val code = pigeonVar_list[6] as String?
       val reason = pigeonVar_list[7] as String?
-      return ApiCaptureEvent(type, filePath, cameraId, thumbnailPath, stateName, message, code, reason)
+      val hasAudio = pigeonVar_list[8] as Boolean?
+      return ApiCaptureEvent(type, filePath, cameraId, thumbnailPath, stateName, message, code, reason, hasAudio)
     }
   }
   fun toList(): List<Any?> {
@@ -1217,6 +1223,7 @@ data class ApiCaptureEvent (
       message,
       code,
       reason,
+      hasAudio,
     )
   }
 }
@@ -1487,13 +1494,15 @@ interface DuetMediaHostApi {
   /**
    * [videoBitrate] is bits/second (null = platform default); recording
    * stops automatically after [maxDurationMs] when set, emitting the usual
-   * file-ready events. [audioEnabled] false records video-only (null=true).
+   * file-ready events. [audioEnabled] false records video-only (null=true);
+   * otherwise every file carries the microphone sound, both files in dual
+   * mode, and the videoFileReady event says so in hasAudio.
    * [videoCodec] is 'h264' (default) or 'hevc' (F3.3 — roughly half the
    * file size at equal quality; Android falls back to H.264 below
    * API 24).
    * [engine] selects the Android recording backend (P3.4 spike):
    * null/'mediaRecorder' is the production default; 'mediaCodec' opts
-   * into the experimental video-only MediaCodec+MediaMuxer engine with
+   * into the experimental MediaCodec+MediaMuxer engine (sound included) with
    * gapless pause (single-camera only; dual falls back with an info
    * event). iOS ignores it — AVAssetWriter already provides per-frame
    * control.

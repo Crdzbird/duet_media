@@ -101,7 +101,7 @@ sealed interface CameraSession {
     /**
      * [engine] selects the recording backend (P3.4 spike): null /
      * "mediaRecorder" is the production default; "mediaCodec" opts into
-     * the experimental video-only MediaCodec+MediaMuxer engine
+     * the experimental MediaCodec+MediaMuxer engine, sound included
      * (single-camera sessions only — dual falls back with a notice).
      */
     fun startRecording(

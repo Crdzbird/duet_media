@@ -2,13 +2,13 @@ package ni.devotion.duet_media
 
 import android.media.MediaCodec
 import android.media.MediaFormat
-import android.media.MediaMuxer
 import android.os.Bundle
 import android.os.SystemClock
 import android.view.Surface
 
 /**
- * The P3.4 spike engine: MediaCodec (Surface input) + MediaMuxer.
+ * The P3.4 engine: MediaCodec (Surface input) + MediaMuxer, with the
+ * microphone on a second track when [recordAudio] is set.
  *
  * What this buys over MediaRecorder, proven here:
  * - **Per-frame timestamp control** — pause is GAPLESS: paused frames are
@@ -20,12 +20,16 @@ import android.view.Surface
  * - **Direct codec surface** — the full MediaFormat key space (profiles,
  *   B-frames, bitrate modes) instead of MediaRecorder's fixed profile.
  *
- * Deliberate spike limits (the verdict data, not oversights):
- * - VIDEO-ONLY. Audio parity needs an AudioRecord -> AAC encoder ->
- *   muxer leg with cross-track timestamp alignment — the bulk of the
- *   remaining work if this engine is promoted.
- * - No max-duration/size info callbacks (the session's own auto-stop
- *   timers cover duration).
+ * Sound: [MicrophoneEncoder] writes AAC to the same [TrackMuxer], which
+ * starts once both tracks exist, or with the picture alone when the sound
+ * track has not appeared [SOUND_WAIT_MS] after the first frame. Video
+ * frames encoded before that start are dropped up to the next keyframe.
+ * Sound is written from the first picture on, mapped onto the camera's
+ * clock, without what was captured during a pause and with the paused
+ * time before it taken out, as the picture is.
+ *
+ * No max-duration/size info callbacks (the session's own auto-stop
+ * timers cover duration).
  *
  * Threading: the constructor, [start], [pause], [resume] and the stop
  * methods run on the session's camera thread. The drain loop owns every
@@ -47,6 +51,8 @@ internal class MediaCodecRecorder(
      * declared rate is what players use for playback speed.
      */
     frameRate: Int = 30,
+    /** Records the microphone into the file; ignored for a timelapse. */
+    recordAudio: Boolean = false,
 ) : RecordingEngine {
 
     private val mime = if (videoCodec == "hevc") {
@@ -55,9 +61,13 @@ internal class MediaCodecRecorder(
         MediaFormat.MIMETYPE_VIDEO_AVC
     }
 
+    private val withSound = recordAudio && (timelapseSpeed ?: 0.0) <= 1.0
+
     private val encoder = MediaCodec.createEncoderByType(mime)
-    private val muxer =
-        MediaMuxer(outputPath, MediaMuxer.OutputFormat.MUXER_OUTPUT_MPEG_4)
+    private val muxer = TrackMuxer(
+        outputPath, orientationHintDegrees, if (withSound) 2 else 1,
+    )
+    private val microphone: MicrophoneEncoder?
 
     override val surface: Surface
 
@@ -72,10 +82,16 @@ internal class MediaCodecRecorder(
 
     // Drain-thread-only muxer state.
     private var trackIndex = -1
-    private var muxerStarted = false
     private var framesWritten = 0L
     private var lastWrittenPtsUs = -1L
     private var firstPtsUs = -1L
+    private var awaitingKeyframe = false
+    private var syncRequested = false
+    private var firstHeldAtMs = -1L
+
+    private val soundPauses = PauseWindows()
+    @Volatile private var videoStartUs = -1L
+    @Volatile private var clockOffsetUs = 0L
 
     init {
         val format = MediaFormat.createVideoFormat(mime, width, height).apply {
@@ -91,11 +107,23 @@ internal class MediaCodecRecorder(
             format, null, null, MediaCodec.CONFIGURE_FLAG_ENCODE,
         )
         surface = encoder.createInputSurface()
-        muxer.setOrientationHint(orientationHintDegrees)
+        microphone = try {
+            if (withSound) {
+                MicrophoneEncoder(muxer, ::soundPtsUs)
+            } else {
+                null
+            }
+        } catch (e: Exception) {
+            encoder.release()
+            surface.release()
+            muxer.release(finalize = false)
+            throw e
+        }
     }
 
     override fun start() {
         encoder.start()
+        microphone?.start()
         drainThread = Thread({ drainLoop() }, "MediaCodecRecorder-drain")
             .apply { start() }
     }
@@ -103,6 +131,7 @@ internal class MediaCodecRecorder(
     override fun pause() {
         if (paused) return
         pauseStartedMs = SystemClock.elapsedRealtime()
+        soundPauses.pause(System.nanoTime() / 1000L)
         paused = true
     }
 
@@ -110,6 +139,7 @@ internal class MediaCodecRecorder(
         if (!paused) return
         pausedUsTotal +=
             (SystemClock.elapsedRealtime() - pauseStartedMs) * 1000L
+        soundPauses.resume(System.nanoTime() / 1000L)
         paused = false
         // The frames dropped while paused may include the group's
         // keyframe; force a fresh one so the first written frame after
@@ -122,6 +152,7 @@ internal class MediaCodecRecorder(
     }
 
     override fun stopAndRelease(): Boolean {
+        microphone?.stopAndRelease()
         try {
             // EOS flows through the drain loop, which exits on the flagged
             // buffer; the join bounds a hung codec instead of hanging the
@@ -141,6 +172,7 @@ internal class MediaCodecRecorder(
     override fun abandonAndRelease() {
         // No EOS: nothing must be finalized. The drain thread exits on the
         // codec stop below (dequeue throws -> loop ends).
+        microphone?.stopAndRelease()
         releaseAll(stopMuxer = false)
         drainThread?.join(DRAIN_JOIN_TIMEOUT_MS)
         drainThread = null
@@ -152,12 +184,63 @@ internal class MediaCodecRecorder(
         } catch (_: Exception) {
         }
         encoder.release()
-        try {
-            if (stopMuxer && muxerStarted) muxer.stop()
-        } catch (_: Exception) {
-        }
-        muxer.release()
+        muxer.release(finalize = stopMuxer)
         surface.release()
+    }
+
+    /**
+     * Maps a microphone capture time (monotonic clock, microseconds) onto
+     * the file's timeline, or null to drop it: captured during a pause,
+     * before the first picture was written, or earlier than it.
+     */
+    private fun soundPtsUs(captureUs: Long): Long? {
+        val start = videoStartUs
+        if (start < 0) return null
+        val paused = soundPauses.pausedBefore(captureUs) ?: return null
+        val pts = captureUs + clockOffsetUs - paused
+        return pts.takeIf { it >= start }
+    }
+
+    /**
+     * Camera timestamps run on the monotonic or the boot clock depending
+     * on the device. The first written frame tells which: whichever clock
+     * reads closer to it now. The microphone runs on the monotonic one.
+     */
+    private fun alignSoundClock(frameUs: Long) {
+        val monotonicUs = System.nanoTime() / 1000L
+        val bootUs = SystemClock.elapsedRealtimeNanos() / 1000L
+        val onBootClock =
+            Math.abs(frameUs - bootUs) < Math.abs(frameUs - monotonicUs)
+        clockOffsetUs = if (onBootClock) bootUs - monotonicUs else 0L
+    }
+
+    /**
+     * True when a frame must be dropped because the muxer is not running
+     * yet, or because frames were dropped for that reason and this one is
+     * not the keyframe a fresh start needs.
+     */
+    private fun holdFrame(info: MediaCodec.BufferInfo): Boolean {
+        if (!muxer.started) {
+            awaitingKeyframe = true
+            val now = SystemClock.elapsedRealtime()
+            if (firstHeldAtMs < 0) firstHeldAtMs = now
+            if (now - firstHeldAtMs > SOUND_WAIT_MS) muxer.abandonTrack()
+            return true
+        }
+        if (!awaitingKeyframe) return false
+        if (info.flags and MediaCodec.BUFFER_FLAG_KEY_FRAME != 0) {
+            awaitingKeyframe = false
+            return false
+        }
+        if (!syncRequested) {
+            syncRequested = true
+            encoder.setParameters(
+                Bundle().apply {
+                    putInt(MediaCodec.PARAMETER_KEY_REQUEST_SYNC_FRAME, 0)
+                },
+            )
+        }
+        return true
     }
 
     /**
@@ -187,9 +270,7 @@ internal class MediaCodecRecorder(
             when {
                 index == MediaCodec.INFO_OUTPUT_FORMAT_CHANGED -> {
                     trackIndex = muxer.addTrack(encoder.outputFormat)
-                    muxer.start()
-                    muxerStarted = true
-                    android.util.Log.i("DuetMedia", "codec muxer started")
+                    android.util.Log.i("DuetMedia", "codec video track added")
                 }
                 index >= 0 -> {
                     val buffer = encoder.getOutputBuffer(index) ?: run {
@@ -198,13 +279,14 @@ internal class MediaCodecRecorder(
                     }
                     val isConfig =
                         info.flags and MediaCodec.BUFFER_FLAG_CODEC_CONFIG != 0
-                    if (!isConfig && info.size > 0 && muxerStarted && !paused) {
+                    if (!isConfig && info.size > 0 && !paused && !holdFrame(info)) {
                         // Gapless pause: shift by the accumulated pause and
                         // keep the stream strictly monotonic (a frame that
                         // straddled the resume boundary could otherwise
                         // step backwards). Timelapse (F3.2) then compresses
                         // the stream around the first written frame:
                         // pts' = first + (pts - first) / speed.
+                        if (framesWritten == 0L) alignSoundClock(info.presentationTimeUs)
                         var adjusted = info.presentationTimeUs - pausedUsTotal
                         val speed = timelapseSpeed
                         if (speed != null && speed > 1.0) {
@@ -215,8 +297,9 @@ internal class MediaCodecRecorder(
                         val pts = adjusted
                             .coerceAtLeast(lastWrittenPtsUs + 1)
                         info.presentationTimeUs = pts
-                        muxer.writeSampleData(trackIndex, buffer, info)
+                        muxer.write(trackIndex, buffer, info)
                         lastWrittenPtsUs = pts
+                        if (framesWritten == 0L) videoStartUs = pts
                         framesWritten++
                         if (framesWritten == 1L) {
                             android.util.Log.i(
@@ -237,5 +320,8 @@ internal class MediaCodecRecorder(
     companion object {
         private const val DEQUEUE_TIMEOUT_US = 10_000L
         private const val DRAIN_JOIN_TIMEOUT_MS = 2_000L
+
+        /** How long the picture waits for the sound track to appear. */
+        private const val SOUND_WAIT_MS = 2_000L
     }
 }

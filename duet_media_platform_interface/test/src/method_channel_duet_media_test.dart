@@ -1257,6 +1257,51 @@ void main() {
       );
     });
 
+    test('videoFileReady says whether the file holds sound', () async {
+      final events = <DuetCaptureEvent>[];
+      final sub = platform.captureEventStream.listen(events.add);
+      addTearDown(sub.cancel);
+
+      await sendCaptureEvent(
+        ApiCaptureEvent(
+          type: 'videoFileReady',
+          filePath: '/front.mp4',
+          cameraId: 'cam1',
+          hasAudio: true,
+        ),
+      );
+      await sendCaptureEvent(
+        ApiCaptureEvent(
+          type: 'videoFileReady',
+          filePath: '/timelapse.mp4',
+          cameraId: 'cam0',
+          hasAudio: false,
+        ),
+      );
+      await sendCaptureEvent(
+        ApiCaptureEvent(
+          type: 'videoFileReady',
+          filePath: '/unknown.mp4',
+          cameraId: 'cam0',
+        ),
+      );
+      await pumpEventQueue();
+
+      expect(events, const [
+        VideoFileReady(
+          filePath: '/front.mp4',
+          cameraId: 'cam1',
+          hasAudio: true,
+        ),
+        VideoFileReady(filePath: '/timelapse.mp4', cameraId: 'cam0'),
+        VideoFileReady(filePath: '/unknown.mp4', cameraId: 'cam0'),
+      ]);
+      expect(
+        const VideoFileReady(filePath: '/a.mp4', cameraId: 'c', hasAudio: true),
+        isNot(const VideoFileReady(filePath: '/a.mp4', cameraId: 'c')),
+      );
+    });
+
     test('info events map to CaptureInfo (thermal notices etc.)', () async {
       final events = <DuetCaptureEvent>[];
       final sub = platform.captureEventStream.listen(events.add);

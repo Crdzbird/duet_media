@@ -236,7 +236,9 @@ final class SingleCameraSession: NSObject, CameraSessionProtocol {
                     lensDirection: lensDirection,
                     displayRotationDegrees: displayRotationDegrees
                 )),
-                includeAudio: audioEnabled ?? true
+                includeAudio: MediaFileWriter.recordsAudio(
+                    audioEnabled: audioEnabled, timelapseSpeed: nil
+                )
             )
             mediaWriter = writer
             isRecording = true
@@ -289,13 +291,14 @@ final class SingleCameraSession: NSObject, CameraSessionProtocol {
         cancelRecordingAutoStopOnSessionQueue()
         let camId = cameraId
         let api = flutterApi
-        mediaWriter?.finishWriting { url, error in
+        mediaWriter?.finishWriting { url, hasAudio, error in
             Self.sendStateChangedViaApi(api, state: "previewing")
             if let url = url {
                 Self.sendCaptureEventViaApi(api, event: ApiCaptureEvent(
                     type: "videoFileReady",
                     filePath: url.path,
-                    cameraId: camId
+                    cameraId: camId,
+                    hasAudio: hasAudio
                 ))
             } else {
                 // The writer failed: no videoFileReady (there is no playable

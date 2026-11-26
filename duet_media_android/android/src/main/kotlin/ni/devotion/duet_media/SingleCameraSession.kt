@@ -694,21 +694,9 @@ class SingleCameraSession(
         // Timelapse (F3.2) is video-only by nature: sped-up audio is noise
         // (and MediaRecorder's capture-rate path requires no audio source).
         val speed = timelapseSpeed?.takeIf { it > 1.0 }
+        val recordAudio = audioEnabled != false && speed == null
         try {
             recordingEngine = if (engine == "mediaCodec") {
-                // P3.4 spike engine: video-only; an audio request is
-                // honored as video-only with a notice rather than failing
-                // the recording.
-                if (audioEnabled != false && speed == null) {
-                    sessionManager.sendCaptureEvent(
-                        ApiCaptureEvent(
-                            type = "info",
-                            message = "mediaCodec engine is video-only " +
-                                "(spike): recording without audio",
-                            cameraId = cameraId,
-                        ),
-                    )
-                }
                 MediaCodecRecorder(
                     outputPath = outputFile.absolutePath,
                     width = resolution.width,
@@ -721,11 +709,12 @@ class SingleCameraSession(
                     orientationHintDegrees = captureOrientationDegrees(),
                     timelapseSpeed = speed,
                     frameRate = recordingFps.toInt(),
+                    recordAudio = recordAudio,
                 )
             } else {
                 setupMediaRecorder(
                     outputFile, videoBitrate,
-                    recordAudio = audioEnabled != false && speed == null,
+                    recordAudio = recordAudio,
                     videoCodec = videoCodec,
                     timelapseSpeed = speed,
                 )

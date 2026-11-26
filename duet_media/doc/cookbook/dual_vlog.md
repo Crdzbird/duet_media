@@ -54,11 +54,11 @@ Row(children: [
 ## Recording: two files or one
 
 ```dart
-// Two synchronized files — one videoFileReady per camera; audio goes
-// to the back camera's file.
+// Two synchronized files, one videoFileReady per camera; the
+// microphone sound is in both (VideoFileReady.hasAudio says so).
 await controller.startRecording();
 
-// OR one composited picture-in-picture file (Android; video-only):
+// OR one composited picture-in-picture file (Android; with sound):
 await controller.startRecording(
   composite: const DuetCompositeConfig(
     // defaults: back full-canvas, front inset bottom-right at 30%

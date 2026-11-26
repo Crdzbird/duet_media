@@ -27,6 +27,9 @@ final class MediaFileWriter {
     private var writeFailed = false
     /// The error behind the latched failure, captured when it happened.
     private var writeError: Error?
+    /// Microphone buffers the audio input accepted, the proof behind the
+    /// `hasAudio` that `finishWriting` reports.
+    private var audioBuffersWritten = 0
 
     /// Offset accumulated during pauses.
     private var timeOffset = CMTime.zero
@@ -58,10 +61,9 @@ final class MediaFileWriter {
     /// from the sensor-to-display delta at recording start.
     ///
     /// When [includeAudio] is false no audio track is created and any audio
-    /// buffers handed to `appendAudioBuffer` are dropped. Used by the dual
-    /// session's front writer: the single microphone routes only to the back
-    /// (primary) writer, and an AAC input that never receives buffers would
-    /// otherwise leave the file with a starved audio track.
+    /// buffers handed to `appendAudioBuffer` are dropped. Sessions decide it
+    /// with `recordsAudio(audioEnabled:timelapseSpeed:)`; in dual mode both
+    /// writers get the track and the one microphone feeds both.
     func startWriting(
         to url: URL,
         width: Int,
@@ -88,6 +90,13 @@ final class MediaFileWriter {
                 frameRate: frameRate
             )
         }
+    }
+
+    /// Whether a recording's files carry the microphone: always, unless the
+    /// caller turned sound off ([audioEnabled] false) or records a
+    /// timelapse (speed above 1), whose sped-up sound would be noise.
+    static func recordsAudio(audioEnabled: Bool?, timelapseSpeed: Double?) -> Bool {
+        (audioEnabled ?? true) && (timelapseSpeed ?? 0) <= 1.0
     }
 
     /// Appends a video sample buffer, adjusting for any pause offset.
@@ -124,8 +133,10 @@ final class MediaFileWriter {
         }
     }
 
-    /// Finishes writing and invokes the completion with the output URL, or
-    /// nil plus the underlying error when the writer failed — a latched
+    /// Finishes writing and invokes the completion with the output URL and
+    /// whether the file holds sound (at least one microphone buffer went
+    /// into its audio track), or nil plus the underlying error when the
+    /// writer failed: a latched
     /// append failure, a writer that never started, or a finish that ends in
     /// any status other than `.completed`. The partial file is removed on
     /// failure so callers never receive (or leak) a corrupt recording.
@@ -135,14 +146,15 @@ final class MediaFileWriter {
     /// capture would let the writer deallocate before this block runs,
     /// silently losing the recording. The strong self↦writerQueue↦block cycle
     /// is temporary — it resolves the moment the block returns.
-    func finishWriting(completion: @escaping (URL?, Error?) -> Void) {
+    func finishWriting(completion: @escaping (URL?, Bool, Error?) -> Void) {
         writerQueue.async {
             guard self.isWriting, let writer = self.assetWriter else {
-                completion(nil, nil)
+                completion(nil, false, nil)
                 return
             }
             self.isWriting = false
             let url = self.outputURL
+            let hasAudio = self.audioInput != nil && self.audioBuffersWritten > 0
             // A latched write failure — or a writer that never reached
             // `.writing` (failed, or no buffer ever arrived) — cannot produce
             // a playable file: cancel, drop the partial file, and report.
@@ -152,19 +164,19 @@ final class MediaFileWriter {
                 if let url = url {
                     try? FileManager.default.removeItem(at: url)
                 }
-                completion(nil, error)
+                completion(nil, false, error)
                 return
             }
             self.videoInput?.markAsFinished()
             self.audioInput?.markAsFinished()
             writer.finishWriting {
                 if writer.status == .completed {
-                    completion(url, nil)
+                    completion(url, hasAudio, nil)
                 } else {
                     if let url = url {
                         try? FileManager.default.removeItem(at: url)
                     }
-                    completion(nil, writer.error)
+                    completion(nil, false, writer.error)
                 }
             }
         }
@@ -196,6 +208,7 @@ final class MediaFileWriter {
         sessionStarted = false
         writeFailed = false
         writeError = nil
+        audioBuffersWritten = 0
 
         let writer = try AVAssetWriter(outputURL: url, fileType: .mp4)
 
@@ -292,11 +305,12 @@ final class MediaFileWriter {
         guard let writer = assetWriter, let input = audioInput else { return }
         guard let adjusted = adjustedBuffer(sampleBuffer) else { return }
 
-        if input.isReadyForMoreMediaData {
-            if !input.append(adjusted) || writer.status == .failed {
-                latchWriteFailureLocked(writer.error)
-            }
+        guard input.isReadyForMoreMediaData else { return }
+        guard input.append(adjusted), writer.status != .failed else {
+            latchWriteFailureLocked(writer.error)
+            return
         }
+        audioBuffersWritten += 1
     }
 
     /// Must run on `writerQueue`. Latches the first write failure: later
@@ -382,5 +396,6 @@ final class MediaFileWriter {
         timelapseBasePts = nil
         writeFailed = false
         writeError = nil
+        audioBuffersWritten = 0
     }
 }
