@@ -1,11 +1,8 @@
-# 0.7.0
+# 0.6.0
 
 - `videoFileReady` reports `hasAudio`, as on iOS, and the writer uses the
   same `recordsAudio` rule. Its sound checks run in
   `tools/swift_tests/run_tests.sh`.
-
-# 0.6.0
-
 - Regenerated Pigeon code for `ApiCaptureEvent.reason`. macOS sends no
   camera loss reasons yet.
 - `DuetStreamConfig.live`, with the same crop and scale as iOS (the

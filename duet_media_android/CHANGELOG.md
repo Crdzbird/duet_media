@@ -1,4 +1,4 @@
-# 0.7.0
+# 0.6.0
 
 - The MediaCodec engine and composited dual recordings record the
   microphone. Before, both wrote video-only files and sent an info event
@@ -16,12 +16,11 @@
   `MediaExtractor`.
 - Dual camera recording with MediaRecorder already put the sound in both
   files: two recorders of one app both receive the microphone. Now
-  checked on a Pixel 11 Pro XL by
+  checked on a Pixel 11 Pro XL and a Pixel 7 Pro (Android 17) by
   `example/integration_test/recording_sound_test.dart`, which also checks
   both engines with and without a pause, and a recording without sound.
-
-# 0.6.0
-
+  On the Pixel 7 Pro the sound of each file differed from its picture
+  by no more than 50 ms in length.
 - **No crash when the engine detaches during teardown.** Releasing the
   preview `SurfaceProducer` after the Flutter engine had detached threw
   RuntimeException "FlutterJNI is not attached to native" and killed the
