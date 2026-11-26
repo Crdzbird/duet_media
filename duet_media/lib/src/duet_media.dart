@@ -166,10 +166,12 @@ class DuetMedia {
   ///
   /// [videoBitrate] is bits/second (null = platform default). When
   /// [maxDuration] is set, recording stops automatically after that long.
-  /// Pass [audioEnabled] false to record video-only.
+  /// Every file carries the microphone sound, both files of a dual
+  /// recording included, and [VideoFileReady.hasAudio] reports it. Pass
+  /// [audioEnabled] false to record video-only.
   /// [composite] (dual mode, Android) records BOTH cameras into one
   /// composited file — picture-in-picture or side-by-side — via the
-  /// MediaCodec engine (video-only). One `videoFileReady` fires for the
+  /// MediaCodec engine, sound included. One `videoFileReady` fires for the
   /// single output. iOS rejects with `unsupported` until the Metal
   /// compositor lands.
   ///

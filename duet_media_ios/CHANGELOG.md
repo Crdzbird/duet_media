@@ -1,3 +1,15 @@
+# 0.7.0
+
+- Dual camera recordings put the microphone into both files. The front
+  camera's file used to be video-only because the one microphone fed the
+  back file only; now each audio buffer goes to both writers.
+- `videoFileReady` reports `hasAudio`: true when the writer put at least
+  one microphone buffer into the file's audio track.
+- `MediaFileWriter.recordsAudio(audioEnabled:timelapseSpeed:)` is the one
+  rule both sessions use. `tools/swift_tests/run_tests.sh` checks the
+  writer with a synthetic camera and microphone, on the Mac and, given a
+  simulator id, inside an iOS simulator. Not yet run on an iPhone.
+
 # 0.6.0
 
 - Interruption and runtime error events carry a typed reason:

@@ -1,3 +1,15 @@
+# 0.7.0
+
+- Every recorded file carries the microphone sound: both files of a dual
+  camera recording on iOS (the front one used to be silent), and
+  composited and MediaCodec engine recordings on Android (they used to
+  be video-only). `audioEnabled: false` and timelapse recordings stay
+  without sound.
+- `VideoFileReady.hasAudio` says whether the finished file holds sound.
+  See "Recording and photos" in the README.
+- `example/integration_test/recording_sound_test.dart` checks the files
+  on a device, apart from the plugin's own report.
+
 # 0.6.0
 
 - `DuetMedia.cameraUnavailableStream` and `cameraAvailableStream`, and

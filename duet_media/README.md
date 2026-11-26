@@ -116,7 +116,7 @@ below). Add one dependency to get detection back:
 
 ```yaml
 dependencies:
-  duet_media: ^0.6.0
+  duet_media: ^0.7.0
   duet_media_detection: ^0.6.0   # adds the TFLite runtime
 ```
 
@@ -458,6 +458,18 @@ media.captureEventStream.listen((event) {
     case CaptureError(:final message):     // errors
   }
 });
+```
+
+Every recorded file carries the microphone sound: on both platforms, with
+either Android engine, in both files of a dual camera recording and in a
+composited one. Two things record without it: `audioEnabled: false`, and
+a timelapse (sped-up sound is noise). `VideoFileReady.hasAudio` says
+whether the finished file holds an audio track with sound in it, so an
+app never has to guess from the platform or the mode:
+
+```dart
+final video = await media.stopRecordingAndAwaitFile();
+if (!video.hasAudio) print('recorded without sound');
 ```
 
 ### Recording in the background

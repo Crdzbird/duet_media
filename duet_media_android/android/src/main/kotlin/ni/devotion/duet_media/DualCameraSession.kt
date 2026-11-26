@@ -2998,15 +2998,6 @@ class DualCameraSession(
         maxDurationMs: Long?,
         recordAudio: Boolean,
     ) {
-        if (recordAudio && timelapseSpeed == null) {
-            sessionManager.sendCaptureEvent(
-                ApiCaptureEvent(
-                    type = "info",
-                    message = "Composite recording is video-only " +
-                        "(MediaCodec engine): recording without audio",
-                ),
-            )
-        }
         // The single output replaces the two per-camera paths.
         val outputFile = File(dir, "VID_${timestamp}_composite.mp4")
         compositeOutputPath = outputFile.absolutePath
@@ -3052,6 +3043,7 @@ class DualCameraSession(
                     .toFloat().coerceIn(0.15f, 0.5f),
                 insetRelativeRotationDegrees = relativeRotation,
                 frameRate = recordingFpsFor(mainCameraId).toInt(),
+                recordAudio = recordAudio,
             )
             compositePipeline = pipeline
             compositePrimarySurface =
