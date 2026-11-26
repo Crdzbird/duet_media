@@ -413,9 +413,9 @@ protocol CameraSessionProtocol: AnyObject {
     /// video encoder — dual mode applies it to both writers. [maxDurationMs]
     /// auto-stops the recording through the normal stopRecording path, so
     /// videoFileReady events still fire; nil records until stopRecording().
-    /// [audioEnabled] false records video-only (nil = true); in dual mode it
-    /// controls the back (primary) writer — the front writer never records
-    /// audio because the single microphone routes only to the back file.
+    /// [audioEnabled] false records video-only (nil = true); otherwise every
+    /// file carries the microphone, in dual mode both, which share the one
+    /// microphone. A timelapse records no sound either way.
     func startRecording(
         outputDirectory: String?, videoBitrate: Int64?, maxDurationMs: Int64?,
         audioEnabled: Bool?, videoCodec: String?, timelapseSpeed: Double?

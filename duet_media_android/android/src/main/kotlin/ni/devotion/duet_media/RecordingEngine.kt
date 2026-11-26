@@ -15,9 +15,10 @@ import android.view.Surface
  *   max-duration/size info callbacks) but a black box: no per-frame
  *   control, coarse pause behavior, and the codec surface is limited to
  *   what MediaRecorder exposes.
- * - [MediaCodecRecorder]: the P3.4 spike — MediaCodec + MediaMuxer with
- *   the encoder's input Surface. VIDEO-ONLY for now, but with per-frame
- *   timestamp control (gapless pause, the F3.1 composition prerequisite).
+ * - [MediaCodecRecorder]: the P3.4 engine, MediaCodec + MediaMuxer with
+ *   the encoder's input Surface and the microphone on a second track,
+ *   with per-frame timestamp control (gapless pause, the F3.1
+ *   composition prerequisite).
  *
  * All methods run on the session's camera thread, matching every other
  * recording field's confinement.

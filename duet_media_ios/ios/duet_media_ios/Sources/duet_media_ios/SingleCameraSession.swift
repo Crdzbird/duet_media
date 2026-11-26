@@ -255,9 +255,9 @@ final class SingleCameraSession: NSObject, CameraSessionProtocol {
                     lensDirection: lensDirection,
                     displayRotationDegrees: displayRotationDegrees
                 )),
-                // Timelapse is video-only: sped-up audio is noise.
-                includeAudio: (audioEnabled ?? true)
-                    && (timelapseSpeed ?? 0) <= 1.0,
+                includeAudio: MediaFileWriter.recordsAudio(
+                    audioEnabled: audioEnabled, timelapseSpeed: timelapseSpeed
+                ),
                 videoCodec: videoCodec,
                 timelapseSpeed: timelapseSpeed,
                 frameRate: targetFps
@@ -315,7 +315,7 @@ final class SingleCameraSession: NSObject, CameraSessionProtocol {
         cancelRecordingAutoStopOnSessionQueue()
         let camId = cameraId
         let api = flutterApi
-        mediaWriter?.finishWriting { url, error in
+        mediaWriter?.finishWriting { url, hasAudio, error in
             Self.sendStateChangedViaApi(api, state: "previewing")
             if let url = url {
                 Self.sendCaptureEventViaApi(api, event: ApiCaptureEvent(
@@ -324,7 +324,8 @@ final class SingleCameraSession: NSObject, CameraSessionProtocol {
                     cameraId: camId,
                     // Poster frame (F3.5); the writer completion runs off
                     // the capture path, so the generator work is free.
-                    thumbnailPath: generateVideoThumbnail(for: url)
+                    thumbnailPath: generateVideoThumbnail(for: url),
+                    hasAudio: hasAudio
                 ))
             } else {
                 // The writer failed: no videoFileReady (there is no playable

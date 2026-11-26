@@ -82,7 +82,8 @@ abstract class DuetMediaPlatform extends PlatformInterface {
   /// [videoBitrate] is bits/second (null = platform default). When
   /// [maxDuration] is set, recording stops automatically after that long,
   /// emitting the usual file-ready events. [audioEnabled] false records
-  /// video-only.
+  /// video-only; otherwise every file carries the microphone sound (both
+  /// files in dual mode), as `VideoFileReady.hasAudio` reports.
   Future<void> startRecording({
     String? outputDirectory,
     int? videoBitrate,

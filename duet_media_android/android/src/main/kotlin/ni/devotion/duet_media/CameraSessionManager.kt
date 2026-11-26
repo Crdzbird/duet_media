@@ -610,6 +610,7 @@ class CameraSessionManager(
                 // (camera) thread — the recording just ended, so tens of
                 // milliseconds of retriever work cannot judder anything.
                 thumbnailPath = generateVideoThumbnail(filePath),
+                hasAudio = RecordedSound.isIn(filePath),
             )
         )
     }

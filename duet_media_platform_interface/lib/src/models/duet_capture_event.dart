@@ -3,6 +3,7 @@ import 'package:equatable/equatable.dart';
 
 part 'duet_camera_available.dart';
 part 'duet_camera_unavailable.dart';
+part 'duet_video_file_ready.dart';
 
 /// Events emitted by the native camera session, received on
 /// `DuetMediaPlatform.captureEventStream`.
@@ -11,29 +12,6 @@ sealed class DuetCaptureEvent extends Equatable {
 
   @override
   List<Object?> get props => const [];
-}
-
-/// A video recording has been finalized and the file is ready.
-final class VideoFileReady extends DuetCaptureEvent {
-  /// Creates a [VideoFileReady].
-  const VideoFileReady({
-    required this.filePath,
-    required this.cameraId,
-    this.thumbnailPath,
-  });
-
-  /// Absolute path to the video file.
-  final String filePath;
-
-  /// The camera that produced this file.
-  final String cameraId;
-
-  /// Path of a JPEG poster frame generated from the recording, ready for
-  /// gallery tiles — null when generation failed on the platform side.
-  final String? thumbnailPath;
-
-  @override
-  List<Object?> get props => [filePath, cameraId, thumbnailPath];
 }
 
 /// A photo has been captured (manual or auto).

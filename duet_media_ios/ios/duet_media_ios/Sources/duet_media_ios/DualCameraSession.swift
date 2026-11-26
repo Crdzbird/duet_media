@@ -284,13 +284,11 @@ final class DualCameraSession: NSObject, CameraSessionProtocol {
             // The same bitrate applies to both writers: each camera encodes
             // its own file at the requested rate. Upright rotations are
             // computed per camera at recording start from the display
-            // rotation the plugin tracks (see uprightRotationDegrees). The
-            // front writer skips the audio track: the single microphone only
-            // routes to the back (primary) writer, and an audio input that
-            // never receives buffers would end the file with a starved AAC
-            // track. [audioEnabled] (nil = true) therefore only governs the
-            // back writer's audio track.
+            // rotation the plugin tracks (see uprightRotationDegrees).
             let rotation = displayRotationDegrees
+            let includeAudio = MediaFileWriter.recordsAudio(
+                audioEnabled: audioEnabled, timelapseSpeed: timelapseSpeed
+            )
             let fWriter = MediaFileWriter()
             try fWriter.startWriting(
                 to: frontURL,
@@ -300,7 +298,7 @@ final class DualCameraSession: NSObject, CameraSessionProtocol {
                 rotationDegrees: Int(uprightRotationDegrees(
                     lensDirection: .front, displayRotationDegrees: rotation
                 )),
-                includeAudio: false,
+                includeAudio: includeAudio,
                 videoCodec: videoCodec,
                 timelapseSpeed: timelapseSpeed
             )
@@ -315,9 +313,7 @@ final class DualCameraSession: NSObject, CameraSessionProtocol {
                 rotationDegrees: Int(uprightRotationDegrees(
                     lensDirection: .back, displayRotationDegrees: rotation
                 )),
-                // Timelapse is video-only: sped-up audio is noise.
-                includeAudio: (audioEnabled ?? true)
-                    && (timelapseSpeed ?? 0) <= 1.0,
+                includeAudio: includeAudio,
                 videoCodec: videoCodec,
                 timelapseSpeed: timelapseSpeed
             )
@@ -386,17 +382,19 @@ final class DualCameraSession: NSObject, CameraSessionProtocol {
         let group = DispatchGroup()
 
         group.enter()
-        frontMediaWriter?.finishWriting { url, error in
+        frontMediaWriter?.finishWriting { url, hasAudio, error in
             Self.sendWriterResultViaApi(
-                api, url: url, error: error, cameraId: fCamId
+                api, url: url, hasAudio: hasAudio, error: error,
+                cameraId: fCamId
             )
             group.leave()
         }
 
         group.enter()
-        backMediaWriter?.finishWriting { url, error in
+        backMediaWriter?.finishWriting { url, hasAudio, error in
             Self.sendWriterResultViaApi(
-                api, url: url, error: error, cameraId: bCamId
+                api, url: url, hasAudio: hasAudio, error: error,
+                cameraId: bCamId
             )
             group.leave()
         }
@@ -1437,14 +1435,16 @@ final class DualCameraSession: NSObject, CameraSessionProtocol {
     /// but not self: emits videoFileReady on success, or a recording_failed
     /// error when the writer finished failed (no playable file exists).
     private static func sendWriterResultViaApi(
-        _ api: DuetMediaFlutterApi, url: URL?, error: Error?, cameraId: String
+        _ api: DuetMediaFlutterApi, url: URL?, hasAudio: Bool, error: Error?,
+        cameraId: String
     ) {
         let event: ApiCaptureEvent
         if let url = url {
             event = ApiCaptureEvent(
                 type: "videoFileReady",
                 filePath: url.path,
-                cameraId: cameraId
+                cameraId: cameraId,
+                hasAudio: hasAudio
             )
         } else {
             event = ApiCaptureEvent(
@@ -1957,11 +1957,10 @@ extension DualCameraSession: AVCaptureVideoDataOutputSampleBufferDelegate, AVCap
             }
             writer?.appendVideoBuffer(sampleBuffer)
         } else if output == audioDataOutput {
-            // Audio routes to the back (primary) writer.
-            let writer = withCaptureState {
-                _isRecording ? _backMediaWriter : nil
+            let writers = withCaptureState {
+                _isRecording ? [_backMediaWriter, _frontMediaWriter] : []
             }
-            writer?.appendAudioBuffer(sampleBuffer)
+            writers.forEach { $0?.appendAudioBuffer(sampleBuffer) }
         }
     }
 }

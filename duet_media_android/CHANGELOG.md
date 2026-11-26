@@ -1,5 +1,26 @@
 # 0.6.0
 
+- The MediaCodec engine and composited dual recordings record the
+  microphone. Before, both wrote video-only files and sent an info event
+  saying so. `MicrophoneEncoder` reads the microphone with `AudioRecord`
+  and encodes AAC (44.1 kHz, mono, 128000 bits per second, as
+  MediaRecorder does); `TrackMuxer` starts the file once both tracks
+  exist, and a microphone that fails mid-recording costs the file its
+  sound, never its picture.
+  Sound is placed by its capture time: the camera clock is detected from
+  the first frame, and `PauseWindows` drops sound captured during a pause
+  and shifts the rest by the paused time before it, so sound that arrives
+  late (seconds late on a loaded emulator) stays in place. JVM tests in
+  `PauseWindowsTest`.
+- `videoFileReady` reports `hasAudio`, read from the finished file with
+  `MediaExtractor`.
+- Dual camera recording with MediaRecorder already put the sound in both
+  files: two recorders of one app both receive the microphone. Now
+  checked on a Pixel 11 Pro XL and a Pixel 7 Pro (Android 17) by
+  `example/integration_test/recording_sound_test.dart`, which also checks
+  both engines with and without a pause, and a recording without sound.
+  On the Pixel 7 Pro the sound of each file differed from its picture
+  by no more than 50 ms in length.
 - **No crash when the engine detaches during teardown.** Releasing the
   preview `SurfaceProducer` after the Flutter engine had detached threw
   RuntimeException "FlutterJNI is not attached to native" and killed the
