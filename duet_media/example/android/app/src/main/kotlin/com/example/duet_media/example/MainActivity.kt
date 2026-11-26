@@ -1,5 +1,7 @@
 package com.example.duet_media.example
 
+import android.os.Handler
+import android.os.Looper
 import io.flutter.embedding.android.FlutterActivity
 import io.flutter.embedding.engine.FlutterEngine
 import io.flutter.plugin.common.MethodChannel
@@ -19,6 +21,41 @@ class MainActivity : FlutterActivity() {
             } else {
                 result.notImplemented()
             }
+        }
+        MethodChannel(
+            flutterEngine.dartExecutor.binaryMessenger,
+            "duet_media_example/recording_sound",
+        ).setMethodCallHandler { call, result ->
+            val main = Handler(Looper.getMainLooper())
+            Thread {
+                val reply = runCatching {
+                    when (call.method) {
+                        "inspect" -> RecordingSoundProbe.inspect(
+                            call.argument<String>("path")!!,
+                        )
+                        "concurrentMicrophone" ->
+                            RecordingSoundProbe.concurrentMicrophone(
+                                applicationContext,
+                                call.argument<Int>("durationMs")!!.toLong(),
+                            )
+                        else -> null
+                    }
+                }
+                main.post {
+                    reply.fold(
+                        onSuccess = { value ->
+                            if (value == null) {
+                                result.notImplemented()
+                            } else {
+                                result.success(value)
+                            }
+                        },
+                        onFailure = { error ->
+                            result.error("probe_failed", error.toString(), null)
+                        },
+                    )
+                }
+            }.start()
         }
     }
 }

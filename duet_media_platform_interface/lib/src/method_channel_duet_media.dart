@@ -122,6 +122,7 @@ extension on ApiCaptureEvent {
           filePath: filePath,
           cameraId: cameraId,
           thumbnailPath: thumbnailPath,
+          hasAudio: hasAudio ?? false,
         );
       case 'photoCaptured':
         final filePath = this.filePath;

@@ -1,3 +1,13 @@
+# 0.7.0
+
+- `VideoFileReady.hasAudio`: true when the finished file holds the
+  microphone sound (an audio track with samples), read by the platform
+  from the file itself. Defaults to false, also when an older native side
+  sends nothing. The Pigeon `ApiCaptureEvent` carries it as `hasAudio`.
+- Docs: every recording carries the sound, both files of a dual camera
+  recording and composited and MediaCodec engine recordings included,
+  unless `audioEnabled` is false or it is a timelapse.
+
 # 0.6.0
 
 - `CameraUnavailable`, a `CaptureError` subtype for a camera that was lost

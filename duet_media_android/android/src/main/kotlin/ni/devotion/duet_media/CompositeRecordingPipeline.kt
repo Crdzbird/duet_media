@@ -14,8 +14,8 @@ import android.view.Surface
  * recording capture sessions are configured, so nothing is written
  * early; the muxer starts on the first encoded frame either way).
  *
- * Composited recordings inherit the MediaCodec engine's spike limits:
- * video-only, and gapless pause via the same pts machinery.
+ * Composited recordings use the MediaCodec engine whole: the microphone
+ * on its own track, and gapless pause via the same pts machinery.
  *
  * All methods run on the dual session's primary thread.
  */
@@ -40,6 +40,8 @@ internal class CompositeRecordingPipeline(
      * driven by the MAIN camera's frames, so this is that camera's rate.
      */
     frameRate: Int = 30,
+    /** Records the microphone into the file; ignored for a timelapse. */
+    recordAudio: Boolean = false,
 ) {
 
     private val recorder = MediaCodecRecorder(
@@ -51,6 +53,7 @@ internal class CompositeRecordingPipeline(
         orientationHintDegrees = orientationHintDegrees,
         timelapseSpeed = timelapseSpeed,
         frameRate = frameRate,
+        recordAudio = recordAudio,
     )
 
     private val composer: GlComposer

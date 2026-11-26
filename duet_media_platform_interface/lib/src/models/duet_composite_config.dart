@@ -30,7 +30,8 @@ enum DuetPipPosition {
 ///
 /// Android-only for now (OpenGL compositor; the iOS Metal stage is gated
 /// on physical-device validation — iOS rejects with `unsupported`).
-/// Composited recordings run on the MediaCodec engine and are video-only.
+/// Composited recordings run on the MediaCodec engine and carry the
+/// microphone sound unless recording is started with `audioEnabled: false`.
 /// Only valid in dual mode.
 final class DuetCompositeConfig extends Equatable {
   /// Creates a composite recording configuration.

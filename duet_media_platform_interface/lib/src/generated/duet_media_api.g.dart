@@ -186,7 +186,7 @@ class ApiClassActionOverride {
 /// output file, composited natively into a single encoder surface.
 /// Android-only for now (GL compositor; the iOS Metal stage is gated on
 /// physical-device validation). Composited recordings use the MediaCodec
-/// engine and are video-only.
+/// engine and carry the microphone sound.
 class ApiCompositeConfig {
   ApiCompositeConfig({
     required this.layout,
@@ -1268,6 +1268,7 @@ class ApiCaptureEvent {
     this.message,
     this.code,
     this.reason,
+    this.hasAudio,
   });
 
   String type;
@@ -1292,6 +1293,10 @@ class ApiCaptureEvent {
   /// `disabled`). Null for every other event.
   String? reason;
 
+  /// For videoFileReady: true when the finished file holds the microphone
+  /// sound (an audio track with samples). Null reads as false.
+  bool? hasAudio;
+
   Object encode() {
     return <Object?>[
       type,
@@ -1302,6 +1307,7 @@ class ApiCaptureEvent {
       message,
       code,
       reason,
+      hasAudio,
     ];
   }
 
@@ -1316,6 +1322,7 @@ class ApiCaptureEvent {
       message: result[5] as String?,
       code: result[6] as String?,
       reason: result[7] as String?,
+      hasAudio: result[8] as bool?,
     );
   }
 }
@@ -1679,13 +1686,15 @@ class DuetMediaHostApi {
 
   /// [videoBitrate] is bits/second (null = platform default); recording
   /// stops automatically after [maxDurationMs] when set, emitting the usual
-  /// file-ready events. [audioEnabled] false records video-only (null=true).
+  /// file-ready events. [audioEnabled] false records video-only (null=true);
+  /// otherwise every file carries the microphone sound, both files in dual
+  /// mode, and the videoFileReady event says so in hasAudio.
   /// [videoCodec] is 'h264' (default) or 'hevc' (F3.3 — roughly half the
   /// file size at equal quality; Android falls back to H.264 below
   /// API 24).
   /// [engine] selects the Android recording backend (P3.4 spike):
   /// null/'mediaRecorder' is the production default; 'mediaCodec' opts
-  /// into the experimental video-only MediaCodec+MediaMuxer engine with
+  /// into the experimental MediaCodec+MediaMuxer engine (sound included) with
   /// gapless pause (single-camera only; dual falls back with an info
   /// event). iOS ignores it — AVAssetWriter already provides per-frame
   /// control.
