@@ -1,5 +1,23 @@
 # 0.6.0
 
+- `CameraUnavailable`, a `CaptureError` subtype for a camera that was lost
+  or refused, with a typed `reason` (`DuetCameraLossReason`):
+  `disconnected` (evicted by a higher-priority client such as face unlock,
+  or removed), `inUse`, `maxCamerasInUse`, `disabled` (refused by policy,
+  for example while the app is covered by the keyguard or a screen saver),
+  `notAvailableInBackground` and `systemPressure` (iOS), `deviceError`,
+  `serviceError`, `permissionDenied` and `unknown`. The error codes stay
+  the existing ones (`camera_disconnected`, `camera_error`,
+  `camera_interrupted`, `camera_runtime_error`), so code that matches on
+  `CaptureError` or its `code` keeps working.
+- `CameraAvailable`, a `CaptureInfo` subtype sent when a camera lost to
+  another client is free again, so an app can reopen it.
+- `DuetCameraLossReason.isContention` tells the reasons that end on their
+  own (another client holds the camera) from the ones that need the app
+  visible again or a restart.
+- Pigeon: `ApiCaptureEvent.reason` and the `cameraAvailable` event type.
+  The wire format changed, so the platform packages have to come from the
+  same release.
 - `DuetStreamConfig.live` takes a `DuetLiveFrameSettings`: the size,
   aspect ratio and JPEG quality of the live frame stream, separate from
   frame analysis.

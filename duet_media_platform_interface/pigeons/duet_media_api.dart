@@ -757,6 +757,7 @@ class ApiCaptureEvent {
     this.message,
     this.code,
     this.thumbnailPath,
+    this.reason,
   });
 
   final String type;
@@ -770,6 +771,11 @@ class ApiCaptureEvent {
   final String? stateName;
   final String? message;
   final String? code;
+
+  /// For error events of a lost or refused camera: the typed cause, one of
+  /// the `DuetCameraLossReason` names (for example `disconnected`, `inUse`,
+  /// `disabled`). Null for every other event.
+  final String? reason;
 }
 
 // ---------------------------------------------------------------------------

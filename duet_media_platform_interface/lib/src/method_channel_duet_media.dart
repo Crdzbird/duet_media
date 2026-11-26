@@ -136,7 +136,23 @@ extension on ApiCaptureEvent {
         final message = this.message;
         if (message == null) return malformed();
         return CaptureInfo(message: message, cameraId: cameraId);
+      case 'cameraAvailable':
+        final cameraId = this.cameraId;
+        if (cameraId == null) return malformed();
+        return CameraAvailable(
+          message: message ?? 'Camera $cameraId is available again',
+          cameraId: cameraId,
+        );
       case 'error':
+        final reason = this.reason;
+        if (reason != null) {
+          return CameraUnavailable(
+            message: message ?? 'Camera unavailable',
+            reason: DuetCameraLossReason.fromWire(reason),
+            code: code,
+            cameraId: cameraId,
+          );
+        }
         return CaptureError(
           message: message ?? 'Unknown error',
           code: code,

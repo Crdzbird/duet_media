@@ -68,6 +68,23 @@ class DuetMedia {
   Stream<CaptureInfo> get infoStream =>
       captureEventStream.where((e) => e is CaptureInfo).cast();
 
+  /// Cameras lost or refused, with a typed [CameraUnavailable.reason]:
+  /// evicted by another client (face unlock, another camera app),
+  /// refused by policy while the app is covered, interrupted, or failed.
+  /// Also on [errorStream], as a [CaptureError].
+  ///
+  /// ```dart
+  /// media.cameraUnavailableStream.listen((e) => showCameraOff(e.reason));
+  /// ```
+  Stream<CameraUnavailable> get cameraUnavailableStream =>
+      captureEventStream.where((e) => e is CameraUnavailable).cast();
+
+  /// Cameras lost to another client that are free again: the moment to
+  /// reopen with `startPreview`. Also on [infoStream], as a
+  /// [CaptureInfo].
+  Stream<CameraAvailable> get cameraAvailableStream =>
+      captureEventStream.where((e) => e is CameraAvailable).cast();
+
   /// Detections only: analysis results where the model actually matched
   /// something, so a UI does not have to filter empty frames itself.
   Stream<DuetAnalysisResult> get detectionStream =>

@@ -1,5 +1,40 @@
 # 0.6.0
 
+- **No crash when the engine detaches during teardown.** Releasing the
+  preview `SurfaceProducer` after the Flutter engine had detached threw
+  RuntimeException "FlutterJNI is not attached to native" and killed the
+  app: when the activity closed while capturing, and on Android 17 when
+  `PackageUpdateActivity` relaunched the app with CLEAR_TASK after a
+  reinstall. The release still runs (it closes the image readers first)
+  and the camera is still closed by the session teardown; only that
+  exception is dropped, and only once the engine has detached.
+- **Typed camera loss.** `onDisconnected` and `onError` now carry a
+  reason (`disconnected`, `inUse`, `maxCamerasInUse`, `disabled`,
+  `deviceError`, `serviceError`). A camera the service refuses at open
+  time, for example "disabled by policy" while the app is covered, used
+  to surface only as a generic `operation_error` (single camera) or a
+  `dual_camera_error` after the 5 s open timeout (dual); it is now a
+  `camera_error` with reason `disabled` (or the matching reason),
+  reported once, and the single-camera session returns to `initialized`.
+- **Camera available again.** After a loss to another client
+  (`disconnected`, `inUse`, `maxCamerasInUse`) the plugin watches the
+  cameras through `CameraManager.AvailabilityCallback` and sends
+  `cameraAvailable` for the lost camera once no camera is held by anyone,
+  for example when face unlock closes the front camera. Waiting for every
+  camera, not only the lost one, matters when the loss came from a
+  concurrency conflict: the evicted back camera looks free while face
+  unlock still holds the front one, and reopening it then would fail
+  again. The watch stops once a preview or recording runs again and when
+  the engine detaches.
+- The loss and detach paths were run on a Pixel 7 Pro (Android 17).
+  Another camera app taking the camera gives `camera_disconnected`
+  with reason `disconnected`, then `cameraAvailable` about a second
+  after that app closes, and the preview reopens and takes a photo.
+  Starting the preview with the app in the background gives
+  `camera_error` with reason `disabled`, and it starts again once the
+  app is in front. Closing the activity while recording logs the dropped
+  "FlutterJNI is not attached to native" release and the app does not
+  crash. Face unlock on wake and the reinstall relaunch were not run.
 - **Configurable live frame size.** With `DuetStreamConfig.live` set, the
   live stream is no longer limited to the 320x240 analysis frames. The
   camera's one YUV reader is sized for its bigger consumer, picked from
