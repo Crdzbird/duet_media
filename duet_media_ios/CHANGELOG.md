@@ -1,5 +1,13 @@
 # 0.6.0
 
+- Interruption and runtime error events carry a typed reason:
+  `inUse` (another client holds the camera or microphone),
+  `notAvailableInBackground` (background or several foreground apps),
+  `systemPressure`, `disconnected` (device not connected) or
+  `deviceError`. When an interruption ends the session sends
+  `cameraAvailable` for its cameras before restarting as before. The
+  mapping is checked on the host, built for Mac Catalyst, by
+  `tools/swift_tests/run_tests.sh`.
 - `DuetStreamConfig.live`: the streamer crops the capture buffer around
   the centre to the requested ratio and scales it down to the requested
   bound (never up), on its own encode queue. It never exceeds the

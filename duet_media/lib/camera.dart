@@ -16,11 +16,14 @@ library;
 
 export 'package:duet_media_platform_interface/duet_media_platform_interface.dart'
     show
+        CameraAvailable,
+        CameraUnavailable,
         CaptureError,
         CaptureInfo,
         DualCameraMode,
         DuetBackgroundRecording,
         DuetCameraDescription,
+        DuetCameraLossReason,
         DuetCameraMode,
         DuetCaptureEvent,
         DuetCompositeConfig,

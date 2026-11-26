@@ -1,5 +1,12 @@
 # 0.6.0
 
+- `DuetMedia.cameraUnavailableStream` and `cameraAvailableStream`, and
+  `CameraUnavailable`, `CameraAvailable` and `DuetCameraLossReason`
+  exported from `camera.dart`: an app can tell that the camera was taken
+  away (face unlock, another app, a policy refusal while covered), show
+  it, and reopen when the camera is free again. The same events still
+  arrive on `errorStream` and `infoStream`, and `DuetCameraRecovery`
+  treats them as before.
 - Configurable live frames: `DuetStreamConfig.live` with
   `DuetLiveFrameSettings`, `DuetLiveFrameSize` and `DuetLiveAspectRatio`
   (exported from `camera.dart`) sets the size, aspect ratio and JPEG

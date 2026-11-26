@@ -1,8 +1,11 @@
+import 'package:duet_media_platform_interface/src/models/duet_camera_loss_reason.dart';
 import 'package:equatable/equatable.dart';
 
-/// Events emitted by the native camera session.
-///
-/// Listen on `DuetMediaPlatform.captureEventStream` to receive these.
+part 'duet_camera_available.dart';
+part 'duet_camera_unavailable.dart';
+
+/// Events emitted by the native camera session, received on
+/// `DuetMediaPlatform.captureEventStream`.
 sealed class DuetCaptureEvent extends Equatable {
   const DuetCaptureEvent();
 
