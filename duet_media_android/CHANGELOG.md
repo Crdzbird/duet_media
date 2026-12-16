@@ -1,3 +1,19 @@
+# 0.8.0
+
+- A recording that a detection started and that failed to start no longer keeps
+  every later detection from recording.
+- A recording that a detection starts has no sound when the app may not use the
+  microphone. Before, it failed.
+- A failed dual recording no longer leaves a timer that stops the next one.
+- A capture session that cannot be configured during a recording ends it with the
+  footage filmed so far, instead of losing the file.
+- Switching the camera, stopping the preview or releasing the session answers a
+  photo in flight at once. Before, new photos were rejected for up to 5 seconds,
+  and on release the answer never came.
+- Analysis of both cameras no longer leaves a thread behind each time it stops.
+- Analysis and streaming default to the active camera of a single session.
+- An error while the first preview starts is reported instead of crashing the app.
+
 # 0.7.0
 
 - **Breaking:** minSdk 24 (was 21) and Flutter 3.44 or newer.

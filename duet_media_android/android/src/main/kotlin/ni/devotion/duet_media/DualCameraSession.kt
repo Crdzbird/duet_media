@@ -316,38 +316,17 @@ class DualCameraSession(
         emptyMap()
     private var detectionStreamConfig: ApiStreamConfig? = null
 
-    // True while a (dual) recording started BY DETECTION is in flight. Set
-    // before the async session rebuilds land so back-to-back events cannot
-    // double-start, and cleared by stopRecording. Manual recordings never set
-    // it and are therefore never auto-stopped. Primary-thread-confined.
-    private var isDetectionRecording = false
+    private val autoStopRunnable = Runnable { stopRecording() }
 
-    // Auto-stop timer slot shared by detection-triggered recordings (sliding
-    // window + hard cap) and manual recordings with maxDurationMs. Lives on
-    // primaryHandler (recording is session-wide); only one recording — manual
-    // OR detection — exists at a time, so the single slot is never contended.
-    // Detection events from either camera reschedule it (both hop to the
-    // primary thread first) and stopRecording cancels it.
-    private val recordingAutoStopRunnable = Runnable { stopRecording() }
-
-    // Start time (elapsedRealtime) of the current detection-triggered
-    // recording; anchors the maxRecordingDurationMs hard cap so window
-    // extensions can never push the auto-stop past start + cap. Shifted
-    // forward by the paused duration on resume so the cap measures recorded
-    // time, not wall time.
-    private var detectionRecordingStartMs = 0L
-
-    // Pause-aware auto-stop bookkeeping (all primary-thread-confined):
-    // pausing a recording must also freeze its auto-stop timer, or a paused
-    // recording is killed when the window elapses on the wall clock.
-    // [recordingAutoStopAtMs] is the deadline of the currently-armed timer
-    // (null when none); on pause the timer is cancelled and the remaining
-    // time held in [pausedAutoStopRemainingMs]; on resume it is re-armed
-    // with that remainder. [pausedAtMs] timestamps the pause so resume can
-    // shift the detection hard-cap anchor.
-    private var recordingAutoStopAtMs: Long? = null
-    private var pausedAutoStopRemainingMs: Long? = null
-    private var pausedAtMs = 0L
+    /**
+     * Stops a recording with a time limit. Confined to the primary thread, and
+     * cleared by [recordingEnded] on every path that ends a recording.
+     */
+    private val autoStop = RecordingAutoStop(
+        now = SystemClock::elapsedRealtime,
+        arm = { primaryHandler.postDelayed(autoStopRunnable, it) },
+        disarm = { primaryHandler.removeCallbacks(autoStopRunnable) },
+    )
 
     // Persistent per-camera JPEG capture targets on the live multicam session
     // (sized to the per-camera preview resolution to stay within the
@@ -554,9 +533,18 @@ class DualCameraSession(
             if (pendingOpens > 0 || timedOut) return
             openInFlight = false
             if (primaryDevice != null && secondaryDevice != null) {
-                setupPhotoReaders()
-                createPreviewSession(primaryDevice!!, true)
-                createPreviewSession(secondaryDevice!!, false)
+                try {
+                    setupPhotoReaders()
+                    createPreviewSession(primaryDevice!!, true)
+                    createPreviewSession(secondaryDevice!!, false)
+                } catch (e: Exception) {
+                    openGeneration++
+                    closePartiallyOpenedDevices()
+                    sessionManager.sendError(
+                        "dual_camera_error",
+                        "Failed to start the preview: ${e.message}",
+                    )
+                }
             } else {
                 openGeneration++
                 closePartiallyOpenedDevices()
@@ -729,12 +717,12 @@ class DualCameraSession(
         val speed = timelapseSpeed?.takeIf { it > 1.0 }
         val primaryDev = primaryDevice ?: run {
             sessionManager.sendError("no_camera", "Primary camera not opened", primaryCameraId)
-            sessionManager.onRecordingEnded()
+            recordingEnded()
             return
         }
         val secondaryDev = secondaryDevice ?: run {
             sessionManager.sendError("no_camera", "Secondary camera not opened", secondaryCameraId)
-            sessionManager.onRecordingEnded()
+            recordingEnded()
             return
         }
         if (isRecording || recordingStartPending) {
@@ -789,7 +777,7 @@ class DualCameraSession(
             // detection path uses (the detection path always passes null here
             // and arms it itself), so VideoFileReady fires through the normal
             // stopRecording path and a manual stop cancels it.
-            maxDurationMs?.let { scheduleRecordingAutoStop(it) }
+            maxDurationMs?.let { autoStop.schedule(it) }
         } catch (e: Exception) {
             // Release whichever recorder was already prepared so a
             // half-started dual recording never leaks an encoder, and clear
@@ -805,7 +793,7 @@ class DualCameraSession(
             primaryOutputPath = null
             secondaryOutputPath = null
             sessionManager.sendError("recording_error", "Failed to start dual recording: ${e.message}")
-            sessionManager.onRecordingEnded()
+            recordingEnded()
         }
     }
 
@@ -854,16 +842,8 @@ class DualCameraSession(
                 primaryRecorder?.pause()
                 secondaryRecorder?.pause()
                 compositePipeline?.pause()
-                // Freeze the auto-stop: capture the remaining time, then
-                // cancel the wall-clock timer so the paused recording is not
-                // killed when the window elapses. isPaused is set first so
-                // scheduleRecordingAutoStop holds (not arms) from here on.
-                pausedAtMs = SystemClock.elapsedRealtime()
-                pausedAutoStopRemainingMs = recordingAutoStopAtMs
-                    ?.let { (it - pausedAtMs).coerceAtLeast(0L) }
                 isPaused = true
-                primaryHandler.removeCallbacks(recordingAutoStopRunnable)
-                recordingAutoStopAtMs = null
+                autoStop.pause()
                 sessionManager.sendStateChanged("paused")
             }
         }
@@ -877,14 +857,7 @@ class DualCameraSession(
                 secondaryRecorder?.resume()
                 compositePipeline?.resume()
                 isPaused = false
-                // Shift the detection hard-cap anchor by the paused duration
-                // so the cap measures recorded time, then re-arm the auto-stop
-                // with the remainder captured at pause (manual maxDurationMs
-                // and detection windows alike).
-                val pausedDurationMs = SystemClock.elapsedRealtime() - pausedAtMs
-                if (isDetectionRecording) detectionRecordingStartMs += pausedDurationMs
-                pausedAutoStopRemainingMs?.let { scheduleRecordingAutoStop(it) }
-                pausedAutoStopRemainingMs = null
+                autoStop.resume()
                 sessionManager.sendStateChanged("recording")
             }
         }
@@ -901,8 +874,7 @@ class DualCameraSession(
         // Manual stop and detection auto-stop both land here: cancel any
         // pending (or pause-held) auto-stop and clear the detection marker
         // either way.
-        cancelRecordingAutoStop()
-        isDetectionRecording = false
+        autoStop.reset()
         if (!isRecording) {
             // A start may still be configuring its capture sessions; mark
             // it aborted so maybeStartRecorders tears it down instead of
@@ -921,7 +893,7 @@ class DualCameraSession(
             secondaryRecordingSessionReady = false
             isRecording = false
             isPaused = false
-            sessionManager.onRecordingEnded()
+            recordingEnded()
             if (stopped) {
                 compositeOutputPath?.let {
                     sessionManager.sendVideoFileReady(it, primaryCameraId)
@@ -944,7 +916,7 @@ class DualCameraSession(
         secondaryRecordingSessionReady = false
         isRecording = false
         isPaused = false
-        sessionManager.onRecordingEnded()
+        recordingEnded()
 
         if (primaryStopped) {
             primaryOutputPath?.let { sessionManager.sendVideoFileReady(it, primaryCameraId) }
@@ -977,6 +949,7 @@ class DualCameraSession(
                 primarySessionGeneration++
                 secondarySessionGeneration++
             }
+            failPendingPhoto("Preview stopped during the capture")
             primarySession?.close()
             primarySession = null
             secondarySession?.close()
@@ -1237,10 +1210,7 @@ class DualCameraSession(
         config: ApiFrameAnalysisConfig,
         flutterApi: DuetMediaFlutterApi,
     ): Result<Unit> {
-        stopAnalyzer(frameAnalyzer, primaryHandler)
-        frameAnalyzer = null
-        stopAnalyzer(secondaryFrameAnalyzer, secondaryHandler)
-        secondaryFrameAnalyzer = null
+        stopAnalyzers()
 
         // Primary is always the back camera and secondary the front (see
         // CameraSessionManager.initializeDualSession). Each selected stream
@@ -1403,10 +1373,7 @@ class DualCameraSession(
 
     override fun stopFrameAnalysis() {
         runOnPrimaryThread {
-            stopAnalyzer(frameAnalyzer, primaryHandler)
-            frameAnalyzer = null
-            stopAnalyzer(secondaryFrameAnalyzer, secondaryHandler)
-            secondaryFrameAnalyzer = null
+            stopAnalyzers()
 
             // With analysis gone there is no detection left to extend the auto-stop
             // window, so a timed detection-triggered recording stops now — through
@@ -1417,7 +1384,7 @@ class DualCameraSession(
             // is a hard limit independent of further detections. The timer is never
             // cancelled unconditionally here: a manual recording's maxDurationMs
             // auto-stop shares the slot and must survive analysis teardown.
-            if (isDetectionRecording && detectionActions?.recordingDurationMs != null) {
+            if (autoStop.isDetectionRecording && detectionActions?.recordingDurationMs != null) {
                 stopRecording()
             }
             detectionActions = null
@@ -1825,15 +1792,11 @@ class DualCameraSession(
         released = true
         invalidateInFlightOpen()
         stopAutoCapture()
-        cancelRecordingAutoStop()
-        isDetectionRecording = false
+        autoStop.reset()
         detectionActions = null
         detectionClassActions = emptyMap()
         detectionStreamConfig = null
-        stopAnalyzer(frameAnalyzer, primaryHandler)
-        frameAnalyzer = null
-        stopAnalyzer(secondaryFrameAnalyzer, secondaryHandler)
-        secondaryFrameAnalyzer = null
+        stopAnalyzers()
         frameStreamer?.stop()
         frameStreamer = null
         secondaryFrameStreamer?.stop()
@@ -1857,7 +1820,7 @@ class DualCameraSession(
             primaryRecordingSessionReady = false
             secondaryRecordingSessionReady = false
             isRecording = false
-            sessionManager.onRecordingEnded()
+            recordingEnded()
         }
         abandonPendingRecordingStart()
         primarySession?.close()
@@ -1870,12 +1833,7 @@ class DualCameraSession(
         secondaryPhotoReader?.close()
         primaryPhotoReader = null
         secondaryPhotoReader = null
-        cancelPhotoWatchdog()
-        pendingPhoto = null
-        pendingPhotoPath = null
-        pendingPhotoCameraId = null
-        pendingPhotoTimestamp = null
-        dropEarlyPhoto()
+        failPendingPhoto("Camera session released")
         primaryDevice?.close()
         secondaryDevice?.close()
         primaryDevice = null
@@ -1970,8 +1928,7 @@ class DualCameraSession(
         if (!recordingStartPending || isRecording) return
         recordingStartPending = false
         recordingStartAborted = false
-        isDetectionRecording = false
-        cancelRecordingAutoStop()
+        autoStop.reset()
         primaryRecordingSessionReady = false
         secondaryRecordingSessionReady = false
         stopRecorder(primaryRecorder)
@@ -1988,7 +1945,7 @@ class DualCameraSession(
         secondaryOutputPath?.let { File(it).delete() }
         primaryOutputPath = null
         secondaryOutputPath = null
-        sessionManager.onRecordingEnded()
+        recordingEnded()
     }
 
     /**
@@ -2051,10 +2008,7 @@ class DualCameraSession(
 
         // Stop analyzers/streamers via the normal teardown helpers (the
         // posted-close contract for analyzers is preserved).
-        stopAnalyzer(frameAnalyzer, primaryHandler)
-        frameAnalyzer = null
-        stopAnalyzer(secondaryFrameAnalyzer, secondaryHandler)
-        secondaryFrameAnalyzer = null
+        stopAnalyzers()
         frameStreamer?.stop()
         frameStreamer = null
         secondaryFrameStreamer?.stop()
@@ -2067,8 +2021,7 @@ class DualCameraSession(
         closeRetiredYuvPipelines(isPrimary = false)
 
         stopAutoCapture()
-        cancelRecordingAutoStop()
-        isDetectionRecording = false
+        autoStop.reset()
         detectionActions = null
         detectionClassActions = emptyMap()
         detectionStreamConfig = null
@@ -2077,17 +2030,7 @@ class DualCameraSession(
         primaryPhotoReader = null
         secondaryPhotoReader?.close()
         secondaryPhotoReader = null
-        cancelPhotoWatchdog()
-        // Resolve (not drop) any in-flight takePicture so its Dart future
-        // never hangs.
-        pendingPhoto?.let { callback ->
-            pendingPhoto = null
-            pendingPhotoPath = null
-            pendingPhotoCameraId = null
-            pendingPhotoTimestamp = null
-            dropEarlyPhoto()
-            callback(Result.failure(IllegalStateException("Camera lost: $errorMessage")))
-        }
+        failPendingPhoto("Camera lost: $errorMessage")
 
         lostCamera.close()
         survivor?.close()
@@ -2160,17 +2103,13 @@ class DualCameraSession(
         }
 
         if (actions.startRecording == true) {
-            if (isDetectionRecording) {
-                // Recording we started: each new detection extends the window
-                // (clamped to the hard cap).
-                scheduleDetectionRecordingAutoStop(actions)
-            } else if (!isRecording) {
-                isDetectionRecording = true
-                detectionRecordingStartMs = SystemClock.elapsedRealtime()
-                // audioEnabled = null keeps audio on for detection-triggered
-                // recordings (the action config carries no audio toggle).
-                startRecording(actions.videoOutputDirectory, actions.videoBitrate, null, null)
-                scheduleDetectionRecordingAutoStop(actions)
+            if (autoStop.isDetectionRecording) {
+                autoStop.extendDetectionRecording(
+                    windowMs = actions.recordingDurationMs,
+                    capMs = actions.maxRecordingDurationMs,
+                )
+            } else if (!isRecording && !recordingStartPending) {
+                startDetectionRecording(actions)
             }
             // A recording started manually is left alone — never auto-stopped.
         }
@@ -2199,47 +2138,46 @@ class DualCameraSession(
     }
 
     /**
-     * (Re)arms the shared recording auto-stop slot on [primaryHandler] to
-     * fire in [delayMs]. Used directly by manual recordings (maxDurationMs)
-     * and via [scheduleDetectionRecordingAutoStop] by detection recordings.
-     * A null delay arms nothing (any stale timer is still cancelled).
-     * While the recording is paused the delay is held as the resume
-     * remainder instead of arming a wall-clock timer — a detection event
-     * landing mid-pause must not schedule a stop that kills the paused
-     * recording.
+     * Starts a recording for a detection and arms its limits, unless the start
+     * failed at once. It has sound only when the app may use the microphone: a
+     * detection cannot ask for the permission, and a recording without sound is
+     * better than none.
      */
-    private fun scheduleRecordingAutoStop(delayMs: Long?) {
-        primaryHandler.removeCallbacks(recordingAutoStopRunnable)
-        if (isPaused) {
-            recordingAutoStopAtMs = null
-            pausedAutoStopRemainingMs = delayMs
-            return
-        }
-        recordingAutoStopAtMs = delayMs?.let { SystemClock.elapsedRealtime() + it }
-        delayMs?.let { primaryHandler.postDelayed(recordingAutoStopRunnable, it) }
-    }
-
-    /** Cancels any armed or pause-held recording auto-stop. */
-    private fun cancelRecordingAutoStop() {
-        primaryHandler.removeCallbacks(recordingAutoStopRunnable)
-        recordingAutoStopAtMs = null
-        pausedAutoStopRemainingMs = null
+    private fun startDetectionRecording(actions: ApiDetectionActionConfig) {
+        autoStop.beginDetectionRecording()
+        startRecording(
+            actions.videoOutputDirectory,
+            actions.videoBitrate,
+            null,
+            if (context.canRecordSound()) null else false,
+        )
+        if (!autoStop.isDetectionRecording) return
+        autoStop.extendDetectionRecording(
+            windowMs = actions.recordingDurationMs,
+            capMs = actions.maxRecordingDurationMs,
+        )
     }
 
     /**
-     * (Re)arms the auto-stop for a detection-triggered recording. Each call
-     * extends the sliding [ApiDetectionActionConfig.recordingDurationMs]
-     * window, clamped so the stop can never land later than
-     * `start + maxRecordingDurationMs` (the hard cap). With only the cap set
-     * the cap itself is armed; with neither, no timer (record until
-     * stopRecording()).
+     * Fails the photo in flight, if any. Call it whenever its capture session
+     * goes away: the image will never arrive, and until the slot is free every
+     * new photo is rejected.
      */
-    private fun scheduleDetectionRecordingAutoStop(actions: ApiDetectionActionConfig) {
-        val now = SystemClock.elapsedRealtime()
-        val windowEnd = actions.recordingDurationMs?.let { now + it }
-        val capEnd = actions.maxRecordingDurationMs?.let { detectionRecordingStartMs + it }
-        val stopAt = listOfNotNull(windowEnd, capEnd).minOrNull()
-        scheduleRecordingAutoStop(stopAt?.let { (it - now).coerceAtLeast(0L) })
+    private fun failPendingPhoto(message: String) {
+        cancelPhotoWatchdog()
+        val callback = pendingPhoto ?: return
+        pendingPhoto = null
+        pendingPhotoPath = null
+        pendingPhotoCameraId = null
+        pendingPhotoTimestamp = null
+        dropEarlyPhoto()
+        callback(Result.failure(IllegalStateException(message)))
+    }
+
+    /** Runs when a recording is over, or when one that was starting never will. */
+    private fun recordingEnded() {
+        autoStop.reset()
+        sessionManager.onRecordingEnded()
     }
 
     /**
@@ -2428,11 +2366,6 @@ class DualCameraSession(
         if (analyzer == null) return
         analyzer.stop()
         handler.post { analyzer.close() }
-        // Retire the shared worker once neither analyzer needs it. Posted
-        // to the same worker so it lands after both closes.
-        if (frameAnalyzer == null && secondaryFrameAnalyzer == null) {
-            releaseSharedAnalysisWorker()
-        }
     }
 
     // Single worker shared by both analyzers when analysing BOTH cameras
@@ -2449,11 +2382,29 @@ class DualCameraSession(
         return Handler(thread.looper)
     }
 
-    /** Quits the shared worker after the analyzers' closes have run. */
-    private fun releaseSharedAnalysisWorker() {
-        val thread = sharedAnalysisThread ?: return
+    /** Stops both analyzers and the worker they share. */
+    private fun stopAnalyzers() {
+        stopAnalyzer(frameAnalyzer, primaryHandler)
+        frameAnalyzer = null
+        stopAnalyzer(secondaryFrameAnalyzer, secondaryHandler)
+        secondaryFrameAnalyzer = null
+        retireSharedAnalysisWorker()
+    }
+
+    /**
+     * Quits the shared worker, if one runs. Each analyzer closes its detector
+     * on the worker from its own camera thread, so the quit travels through
+     * both threads first and lands after both closes.
+     */
+    private fun retireSharedAnalysisWorker() {
+        val worker = sharedAnalysisThread ?: return
         sharedAnalysisThread = null
-        Handler(thread.looper).post { thread.quitSafely() }
+        primaryHandler.post {
+            val queued = secondaryHandler.post {
+                Handler(worker.looper).post { worker.quitSafely() }
+            }
+            if (!queued) worker.quitSafely()
+        }
     }
 
     /** Cancels any armed photo-capture watchdog (always on [primaryHandler]). */
@@ -3056,7 +3007,7 @@ class DualCameraSession(
             createRecordingSession(
                 secondaryDev, compositeSecondarySurface!!, false,
             )
-            maxDurationMs?.let { scheduleRecordingAutoStop(it) }
+            maxDurationMs?.let { autoStop.schedule(it) }
         } catch (e: Exception) {
             recordingStartPending = false
             recordingStartAborted = false
@@ -3070,7 +3021,7 @@ class DualCameraSession(
                 "recording_error",
                 "Failed to start composite recording: ${e.message}",
             )
-            sessionManager.onRecordingEnded()
+            recordingEnded()
         }
     }
 
@@ -3117,7 +3068,6 @@ class DualCameraSession(
      * stop, so this is the requested outcome, not a failure.
      */
     private fun cancelRecordingStart() {
-        cancelRecordingAutoStop()
         primaryRecordingSessionReady = false
         secondaryRecordingSessionReady = false
         stopRecorder(primaryRecorder)
@@ -3134,39 +3084,56 @@ class DualCameraSession(
         secondaryOutputPath?.let { File(it).delete() }
         primaryOutputPath = null
         secondaryOutputPath = null
-        sessionManager.onRecordingEnded()
+        recordingEnded()
         primaryDevice?.let { createPreviewSession(it, true) }
         secondaryDevice?.let { createPreviewSession(it, false) }
     }
 
     /**
-     * Failure cleanup for a recording start that cannot complete: releases
-     * both recorders (stopRecorder tolerates a never-started one), clears
-     * the gating flags and output paths so stopRecording cannot report
-     * phantom files, sends the error event, and rebuilds both previews so
-     * the app is not left with a dead preview.
+     * Cleanup for a recording that cannot start or go on: releases every
+     * recorder, announces what was already filmed, sends the error, and
+     * rebuilds both previews so the app is not left without one.
      */
     private fun abortRecordingStart(code: String, message: String, cameraId: String? = null) {
-        sessionManager.sendError(code, message, cameraId)
+        val finished = finishFailedRecording()
         recordingStartPending = false
         recordingStartAborted = false
         primaryRecordingSessionReady = false
         secondaryRecordingSessionReady = false
-        stopRecorder(primaryRecorder)
-        stopRecorder(secondaryRecorder)
-        primaryRecorder = null
-        secondaryRecorder = null
-        compositePipeline?.abandonAndRelease()
+        isRecording = false
+        isPaused = false
+        finished.forEach { (path, id) -> sessionManager.sendVideoFileReady(path, id) }
+        sessionManager.sendError(code, message, cameraId)
+        recordingEnded()
+        primaryDevice?.let { createPreviewSession(it, true) }
+        secondaryDevice?.let { createPreviewSession(it, false) }
+    }
+
+    /**
+     * Releases every recorder of a recording that cannot go on. Returns the
+     * playable files with their camera, and deletes the others.
+     */
+    private fun finishFailedRecording(): List<Pair<String, String>> {
+        val pipeline = compositePipeline
+        val compositePlayable = isRecording && pipeline?.stopAndRelease() == true
+        if (!isRecording) pipeline?.abandonAndRelease()
+        val outcomes = listOf(
+            Triple(compositeOutputPath, primaryCameraId, compositePlayable),
+            Triple(primaryOutputPath, primaryCameraId, stopRecorder(primaryRecorder)),
+            Triple(secondaryOutputPath, secondaryCameraId, stopRecorder(secondaryRecorder)),
+        )
         compositePipeline = null
         compositePrimarySurface = null
         compositeSecondarySurface = null
         compositeOutputPath = null
-        isRecording = false
+        primaryRecorder = null
+        secondaryRecorder = null
         primaryOutputPath = null
         secondaryOutputPath = null
-        sessionManager.onRecordingEnded()
-        primaryDevice?.let { createPreviewSession(it, true) }
-        secondaryDevice?.let { createPreviewSession(it, false) }
+        return outcomes.mapNotNull { (path, id, playable) ->
+            if (path != null && !playable) File(path).delete()
+            path?.takeIf { playable }?.let { it to id }
+        }
     }
 
     /**
