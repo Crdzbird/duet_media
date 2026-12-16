@@ -1,3 +1,11 @@
+# 0.11.0
+
+- Swift Package Manager: LiteRT 2.4.1 for iOS and for macOS 12 or newer.
+- CocoaPods keeps TensorFlowLiteC 2.17, the newest pod that Google publishes. There
+  is none for macOS, where the app builds without object detection.
+- The iOS simulator on an Intel Mac has no runtime with Swift Package Manager,
+  because Google's framework has none.
+
 # 0.10.0
 
 - No changes. The version follows the other packages.

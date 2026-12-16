@@ -3,7 +3,7 @@
 # emulator, granting the camera and microphone permissions while they run.
 #
 # Usage: tools/device_tests.sh [-d serial] [-x "extra flutter args"] test...
-#   tools/device_tests.sh -d emulator-5580 hardware_smoke_test session_races_test
+#   tools/device_tests.sh -d emulator-5580 hardware_smoke session_races
 #
 # `flutter test` uninstalls the app before it installs it, which drops every
 # grant, so the grant has to be repeated until the test opens the camera.
@@ -55,6 +55,7 @@ trap cleanup EXIT
 
 status=0
 for name in "$@"; do
+  name="${name%_test}_test"
   echo "== $name on $DEVICE"
   # shellcheck disable=SC2086
   if ! flutter test "integration_test/$name.dart" -d "$DEVICE" $EXTRA; then

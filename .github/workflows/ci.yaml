@@ -125,19 +125,27 @@ jobs:
           flutter-version: ${{ env.FLUTTER_VERSION }}
           cache: true
       - run: flutter pub get
-      - name: Swift host tests and source copies
+      - name: Swift tests
         run: ./tools/swift_tests/run_tests.sh
         working-directory: .
+      - name: Detection on a photo, with and without the runtime
+        if: ${{ !cancelled() }}
+        run: ./tools/swift_tests/run_detection.sh
+        working-directory: .
+      # The examples use Swift Package Manager.
       - name: iOS build
         if: ${{ !cancelled() }}
         run: flutter build ios --debug --no-codesign
-      # macOS has its own copies of some Swift sources and of the C header,
-      # and nothing else compiles them.
+      - name: iOS simulator build
+        if: ${{ !cancelled() }}
+        run: flutter build ios --debug --simulator
       - name: macOS build
         if: ${{ !cancelled() }}
         run: flutter build macos --debug
-      # Asserts absent symbols in the binary: TensorFlowLiteC is a static
-      # framework, so the iOS opt-in is decided at compile time.
+      - name: New app with CocoaPods
+        if: ${{ !cancelled() }}
+        run: ./tools/cocoapods_build.sh
+        working-directory: .
       - name: iOS build without the detection runtime
         if: ${{ !cancelled() }}
         run: ./tools/detection_free_ios.sh

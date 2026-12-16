@@ -19,7 +19,7 @@ run() {
 }
 
 PACKAGES="duet_media_platform_interface duet_media duet_media_android
-  duet_media_ios duet_media_macos duet_media_detection"
+  duet_media_darwin duet_media_detection"
 for p in $PACKAGES examples/camera_only examples/detection; do
   pushd "$p" >/dev/null
   run "$p pub get" flutter pub get
@@ -30,7 +30,10 @@ for p in $PACKAGES examples/camera_only examples/detection; do
 done
 run "native copies" ./tools/check_native_sync.sh
 run "native tests" ./tools/native_tests/run_tests.sh
-[ "$(uname)" = Darwin ] && run "swift tests" ./tools/swift_tests/run_tests.sh
+if [ "$(uname)" = Darwin ]; then
+  run "swift tests" ./tools/swift_tests/run_tests.sh
+  run "swift detection" ./tools/swift_tests/run_detection.sh
+fi
 if command -v bunx >/dev/null; then
   run "spelling" bunx --bun cspell@9 --no-progress \
     --config .github/cspell.json "**/*.md"

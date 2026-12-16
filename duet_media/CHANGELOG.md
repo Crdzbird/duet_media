@@ -1,3 +1,19 @@
+# 0.11.0
+
+- **Breaking for apps that name the platform packages:** `duet_media_darwin`
+  replaces `duet_media_ios` and `duet_media_macos`. An app that depends on
+  `duet_media` from git or a path has to list `duet_media_darwin` instead of the
+  two. The Dart API is the same as in 0.10.0.
+- Object detection on macOS 12 and newer, with Swift Package Manager.
+- Swift Package Manager is fully supported. Before, detection on iOS needed
+  CocoaPods, and apps had to turn Swift Package Manager off. The
+  `enable-swift-package-manager: false` setting can be removed.
+- CocoaPods still works. `DUET_MEDIA_DETECTION` no longer does anything: the
+  runtime is found when the app starts, not chosen during `pod install`.
+- The example app closed on iOS when it asked for the camera, because its
+  `Info.plist` had no usage descriptions. Fixed. The examples now use Swift
+  Package Manager.
+
 # 0.10.0
 
 - `analysisThreads` works on Android. It had no effect before: XNNPACK always

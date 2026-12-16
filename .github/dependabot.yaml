@@ -22,6 +22,6 @@ updates:
     schedule:
       interval: "daily"
   - package-ecosystem: "pub"
-    directory: "/duet_media_ios"
+    directory: "/duet_media_darwin"
     schedule:
       interval: "daily"
