@@ -15,10 +15,12 @@ target_include_directories(duet_media_native PRIVATE src/main/cpp)
 target_include_directories(duet_media_native SYSTEM PRIVATE
     src/main/cpp/third_party/litert
 )
-target_compile_options(duet_media_native PRIVATE -O2 -ffast-math -std=c++17)
+target_compile_options(duet_media_native PRIVATE -O2 -std=c++17)
 set_target_properties(duet_media_native PROPERTIES
     CXX_STANDARD 17
     CXX_STANDARD_REQUIRED ON
+    CXX_VISIBILITY_PRESET hidden
+    VISIBILITY_INLINES_HIDDEN ON
 )
 
 # The LiteRT library is not linked: that would force every app to ship it.

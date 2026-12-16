@@ -392,7 +392,7 @@ void main() {
       expect(api.powerProfile, 'eco');
       expect(api.modelOnMotionOnly, isTrue);
       expect(api.analysisLoadTarget, 0.2);
-      expect(api.analysisThreads, 2);
+      expect(api.analysisThreads, 1);
     });
 
     test('the performance profile caps nothing', () async {

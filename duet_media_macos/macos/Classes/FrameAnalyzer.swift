@@ -223,30 +223,14 @@ final class FrameAnalyzer {
         let luminance = Double(motionOut[2])
 
         // Human detection (heuristic; depends on the motion diff buffer that
-        // detect_motion_bgra just filled). detect_human consumes a
-        // caller-extracted full-resolution grayscale frame, so that walk is
-        // kept — but ONLY behind this gate: when human detection is disabled
-        // (the common path) no grayscale is ever extracted.
+        // detect_motion_bgra just filled).
         var humanDetected = false
         var humanConfidence: Double = 0.0
 
         if enableHumanDetection && motionDetected {
-            let grayscale = extractGrayscale(
-                from: bgra, width: width, height: height,
-                bytesPerRow: bytesPerRow
+            let humanResult = detect_human_bgra(
+                detectorContext, bgra, Int32(width), Int32(height), Int32(bytesPerRow)
             )
-            let humanResult = grayscale.withUnsafeBufferPointer { ptr -> HumanResult in
-                guard let grayBase = ptr.baseAddress else {
-                    return HumanResult(human_detected: 0, detection_count: 0, confidence: 0)
-                }
-                return detect_human(
-                    detectorContext,
-                    grayBase,
-                    Int32(width),
-                    Int32(height),
-                    Int32(width)
-                )
-            }
             humanDetected = humanResult.human_detected != 0
             humanConfidence = Double(humanResult.confidence)
         }
@@ -274,35 +258,4 @@ final class FrameAnalyzer {
     }
 
     // MARK: - Private
-
-    /// Extracts tightly packed grayscale bytes from a locked BGRA base
-    /// address using a fast luminance approximation: (R + G + G + B) >> 2.
-    ///
-    /// This full-frame walk exists ONLY for the heuristic human detector,
-    /// whose native entry point (detect_human) consumes a caller-provided
-    /// full-resolution grayscale frame. It runs solely when
-    /// enableHumanDetection is true AND motion was detected; the common path
-    /// gets motion + luminance from detect_motion_bgra without ever
-    /// extracting grayscale. The caller must hold the pixel-buffer lock.
-    private func extractGrayscale(
-        from ptr: UnsafePointer<UInt8>,
-        width: Int,
-        height: Int,
-        bytesPerRow: Int
-    ) -> [UInt8] {
-        var grayscale = [UInt8](repeating: 0, count: width * height)
-
-        for y in 0..<height {
-            for x in 0..<width {
-                let offset = y * bytesPerRow + x * 4
-                // BGRA: B=0, G=1, R=2, A=3
-                let b = Int(ptr[offset])
-                let g = Int(ptr[offset + 1])
-                let r = Int(ptr[offset + 2])
-                grayscale[y * width + x] = UInt8((r + g + g + b) >> 2)
-            }
-        }
-
-        return grayscale
-    }
 }

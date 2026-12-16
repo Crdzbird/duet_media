@@ -66,7 +66,7 @@ Pod::UI.puts "duet_media_ios: object detection " \
 Pod::Spec.new do |s|
   s.name             = 'duet_media_ios'
   # Keep in sync with ../pubspec.yaml `version`.
-  s.version          = '0.9.0'
+  s.version          = '0.10.0'
   s.summary          = 'An iOS implementation of the duet_media plugin.'
   s.description      = <<-DESC
   iOS (AVFoundation) implementation of the duet_media plugin:
@@ -131,7 +131,7 @@ Pod::Spec.new do |s|
     # byte-identical to their origin (guard_nest_native).
     'GCC_PREPROCESSOR_DEFINITIONS' => duet_media_detection ?
       '$(inherited) GUARD_NEST_TFLITE=1' : '$(inherited)',
-    'OTHER_CPLUSPLUSFLAGS' => '-std=c++17 -O2 -ffast-math',
+    'OTHER_CPLUSPLUSFLAGS' => '-std=c++17 -O2',
     # bridge.h lives in the duet_media_native include tree, not under the
     # framework's Headers/Public — allow the umbrella to reach it, and let
     # the .cpp files resolve `#include "bridge.h"`.

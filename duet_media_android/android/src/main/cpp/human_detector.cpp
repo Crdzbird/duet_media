@@ -27,21 +27,21 @@ static inline int32_t horiz_edge(const uint8_t* buf, int32_t x, int32_t y) {
     );
 }
 
-/// Downsample the (possibly row-padded) grayscale input to kDownW x kDownH.
-/// `row_stride` is the byte stride between source rows (>= w).
-static void downsample(
-    const uint8_t* src, int32_t w, int32_t h, int32_t row_stride, uint8_t* dst
-) {
+/// Fills `dst` with kDownW x kDownH gray values, `sample(x, y)` each, picked
+/// evenly from a source of `w` x `h` pixels.
+template <typename Sample>
+static void downsample(int32_t w, int32_t h, uint8_t* dst, Sample sample) {
     const float sx = static_cast<float>(w) / kDownW;
     const float sy = static_cast<float>(h) / kDownH;
     for (int32_t y = 0; y < kDownH; ++y) {
         const int32_t ry = static_cast<int32_t>(y * sy);
         for (int32_t x = 0; x < kDownW; ++x) {
-            const int32_t rx = static_cast<int32_t>(x * sx);
-            dst[y * kDownW + x] = src[ry * row_stride + rx];
+            dst[y * kDownW + x] = sample(static_cast<int32_t>(x * sx), ry);
         }
     }
 }
+
+static HumanResult find_humans(const DetectorContext* ctx);
 
 HumanResult human_detect(
     DetectorContext* ctx,
@@ -50,28 +50,41 @@ HumanResult human_detect(
     int32_t height,
     int32_t row_stride
 ) {
+    if (ctx == nullptr || grayscale == nullptr || width <= 0 || height <= 0 ||
+        !ctx->has_previous) {
+        return HumanResult{};
+    }
+    const int32_t stride = row_stride < width ? width : row_stride;
+    downsample(width, height, ctx->gray_down, [=](int32_t x, int32_t y) {
+        return grayscale[y * stride + x];
+    });
+    return find_humans(ctx);
+}
+
+HumanResult human_detect_bgra(
+    DetectorContext* ctx,
+    const uint8_t* bgra,
+    int32_t width,
+    int32_t height,
+    int32_t bytes_per_row
+) {
+    if (ctx == nullptr || bgra == nullptr || width <= 0 || height <= 0 ||
+        !ctx->has_previous) {
+        return HumanResult{};
+    }
+    const int32_t stride = bytes_per_row < width * 4 ? width * 4 : bytes_per_row;
+    downsample(width, height, ctx->gray_down, [=](int32_t x, int32_t y) {
+        const uint8_t* p = bgra + y * stride + x * 4;
+        return static_cast<uint8_t>((p[0] + 2 * p[1] + p[2]) >> 2);
+    });
+    return find_humans(ctx);
+}
+
+/// Scores the shapes in the motion diff and the gray samples of `ctx`.
+static HumanResult find_humans(const DetectorContext* ctx) {
     HumanResult result{};
-    result.human_detected = 0;
-    result.detection_count = 0;
-    result.confidence = 0.0f;
-
-    if (ctx == nullptr || grayscale == nullptr || width <= 0 || height <= 0) {
-        return result;
-    }
-    if (row_stride < width) {
-        row_stride = width;
-    }
-
-    // We need motion diff data; if no previous frame exists, skip.
-    if (!ctx->has_previous) {
-        return result;
-    }
-
     const uint8_t* diff = ctx->diff_buffer;
-
-    // Downsample the grayscale frame into this context's scratch buffer.
-    uint8_t* gray_down = ctx->gray_down;
-    downsample(grayscale, width, height, row_stride, gray_down);
+    const uint8_t* gray_down = ctx->gray_down;
 
     const int32_t cell_w = kDownW / kGridCols;
     const int32_t cell_h = kDownH / kGridRows;

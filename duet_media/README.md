@@ -116,8 +116,8 @@ below). Add one dependency to get detection back:
 
 ```yaml
 dependencies:
-  duet_media: ^0.9.0
-  duet_media_detection: ^0.9.0   # adds the TFLite runtime
+  duet_media: ^0.10.0
+  duet_media_detection: ^0.10.0   # adds the TFLite runtime
 ```
 
 Nothing else changes: same imports, same API. Without it, motion, human
@@ -701,17 +701,16 @@ simply passes, so there is nothing to lose. While the scene is still the
 last detections are replayed (nothing moved, so they still hold) and
 detection actions only fire on frames that actually ran inference.
 
-**2. Cap the inference threads.** Measured as a *small* effect —
-0.59 → 0.54 cores from 4 threads down to 1, within run-to-run noise — so
-reach for it after the levers above. It does make each inference ~19%
-faster on this device, which helps latency more than heat.
+**2. Keep inference on one thread.** That is the default on Android. More
+threads make an inference shorter but use more CPU time, so raise
+`analysisThreads` only when latency matters more than heat:
 
 ```dart
 await media.startFrameAnalysis(
   DuetFrameAnalysisConfig(
     modelPath: model,
-    analysisThreads: 2,        // null = auto (4 on most phones)
-    analysisLoadTarget: 0.3,   // let cadence adapt to slower inference
+    analysisThreads: 4,        // null = 1 on Android, up to 4 on iOS
+    analysisLoadTarget: 0.3,   // let cadence adapt to the inference time
   ),
 );
 ```

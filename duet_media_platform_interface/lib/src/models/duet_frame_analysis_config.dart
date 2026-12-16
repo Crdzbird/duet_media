@@ -116,9 +116,9 @@ final class DuetFrameAnalysisConfig extends Equatable {
       bool defaultGate,
       int? defaultThreads,
     ) = switch (profile) {
-      DuetPowerProfile.eco => (2, 0.2, true, 2),
+      DuetPowerProfile.eco => (2, 0.2, true, 1),
       DuetPowerProfile.balanced => (2, 0.5, false, null),
-      DuetPowerProfile.performance => (1, null, false, null),
+      DuetPowerProfile.performance => (1, null, false, 4),
     };
     return DuetFrameAnalysisConfig(
       modelPath: modelPath,
@@ -253,16 +253,13 @@ final class DuetFrameAnalysisConfig extends Equatable {
   /// crowded scenes, lower it to trim per-frame result payloads.
   final int maxDetections;
 
-  /// Caps the inference thread pool (1-8); null uses the platform's auto
-  /// policy — `min(4, cores/2)`, floor 2 (so 4 on most modern phones).
+  /// Threads for one inference, 1 to 8. Null uses 1 on Android and up to 4 on
+  /// iOS.
   ///
-  /// **This is the strongest single lever against device heat.**
-  /// Inference dominates the analysis budget, and on big.LITTLE phones
-  /// every extra thread parks another big core at high clock. Dual mode
-  /// runs two pools at once, so a 4-thread default becomes 8 threads.
-  /// Lowering it trades inference latency for sustained thermal
-  /// headroom; pair it with [analysisLoadTarget] so the cadence adapts to
-  /// the slower inference instead of dropping frames.
+  /// More threads make an inference shorter and use more CPU time, so raise it
+  /// when latency matters more than heat and battery. Analysis of both cameras
+  /// in dual mode takes turns and does not double the number. Applied when a
+  /// model loads.
   final int? analysisThreads;
 
   /// Runs the object-detection model only on frames where motion was

@@ -4,7 +4,7 @@
 Pod::Spec.new do |s|
   s.name             = 'duet_media_macos'
   # Keep in sync with ../pubspec.yaml `version`.
-  s.version          = '0.9.0'
+  s.version          = '0.10.0'
   s.summary          = 'A macOS implementation of the duet_media plugin.'
   s.description      = <<-DESC
   macOS (AVFoundation) implementation of the duet_media plugin:
@@ -38,7 +38,7 @@ Pod::Spec.new do |s|
   s.pod_target_xcconfig = {
     'DEFINES_MODULE' => 'YES',
     # NOTE: no GUARD_NEST_TFLITE here — TFLite object detection is iOS-only.
-    'OTHER_CPLUSPLUSFLAGS' => '-std=c++17 -O2 -ffast-math',
+    'OTHER_CPLUSPLUSFLAGS' => '-std=c++17 -O2',
     # bridge.h lives in the duet_media_native include tree, not under the
     # framework's Headers/Public — allow the umbrella to reach it, and let
     # the .cpp files resolve `#include "bridge.h"`.

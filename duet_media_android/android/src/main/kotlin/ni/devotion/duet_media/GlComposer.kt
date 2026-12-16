@@ -267,6 +267,10 @@ internal class GlComposer(
         EGL14.eglSwapBuffers(eglDisplay, eglSurface)
     }
 
+    /** Reused for every quad, so drawing a frame allocates no direct memory. */
+    private val positions = quadBuffer()
+    private val texCoords = quadBuffer()
+
     /**
      * Draws one external-texture quad into the NDC rect
      * [left, right] x [bottom, top], with texture coordinates rotated by
@@ -281,19 +285,14 @@ internal class GlComposer(
         top: Float,
         texRotationDegrees: Int,
     ) {
-        val positions = floatBuffer(
-            floatArrayOf(
-                left, bottom, right, bottom, left, top, right, top,
-            ),
-        )
+        positions.refill(left, bottom, right, bottom, left, top, right, top)
         // Base texcoords rotated in 90° steps (bl, br, tl, tr order).
-        val t = when ((texRotationDegrees % 360 + 360) % 360) {
-            90 -> floatArrayOf(1f, 0f, 1f, 1f, 0f, 0f, 0f, 1f)
-            180 -> floatArrayOf(1f, 1f, 0f, 1f, 1f, 0f, 0f, 0f)
-            270 -> floatArrayOf(0f, 1f, 0f, 0f, 1f, 1f, 1f, 0f)
-            else -> floatArrayOf(0f, 0f, 1f, 0f, 0f, 1f, 1f, 1f)
+        when ((texRotationDegrees % 360 + 360) % 360) {
+            90 -> texCoords.refill(1f, 0f, 1f, 1f, 0f, 0f, 0f, 1f)
+            180 -> texCoords.refill(1f, 1f, 0f, 1f, 1f, 0f, 0f, 0f)
+            270 -> texCoords.refill(0f, 1f, 0f, 0f, 1f, 1f, 1f, 0f)
+            else -> texCoords.refill(0f, 0f, 1f, 0f, 0f, 1f, 1f, 1f)
         }
-        val texCoords = floatBuffer(t)
 
         GLES20.glActiveTexture(GLES20.GL_TEXTURE0)
         GLES20.glBindTexture(GLES11Ext.GL_TEXTURE_EXTERNAL_OES, texId)
@@ -359,14 +358,16 @@ internal class GlComposer(
         return shader
     }
 
-    private fun floatBuffer(values: FloatArray): FloatBuffer =
-        ByteBuffer.allocateDirect(values.size * 4)
+    private fun quadBuffer(): FloatBuffer =
+        ByteBuffer.allocateDirect(QUAD_FLOATS * Float.SIZE_BYTES)
             .order(ByteOrder.nativeOrder())
             .asFloatBuffer()
-            .apply {
-                put(values)
-                position(0)
-            }
+
+    private fun FloatBuffer.refill(vararg values: Float) {
+        clear()
+        put(values)
+        flip()
+    }
 
     /**
      * Stops rendering and tears the GL state down. Safe from any thread;
@@ -409,5 +410,8 @@ internal class GlComposer(
     companion object {
         /** EGL_RECORDABLE_ANDROID (not in the EGL14 constant set). */
         private const val EGL_RECORDABLE_ANDROID = 0x3142
+
+        /** Four corners with two coordinates each. */
+        private const val QUAD_FLOATS = 8
     }
 }

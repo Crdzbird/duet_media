@@ -202,6 +202,11 @@ constrained high-speed session.
 
 ## Power / thermal + inference threads (2026-08-09, roadmap P3.6)
 
+> Correction, 2026-12-16: until 0.10.0 the thread count did not reach XNNPACK
+> on Android, which always ran one thread. The differences between thread counts
+> below are noise and heat, not an effect of the setting. See
+> `detection-0.10.md`.
+
 Run started on an ALREADY-HOT device: 68 °C on the big cores before the
 first scenario, 89 °C peak during it, `Thermal Status: 3` (severe).
 `cpu_cores` is process CPU-seconds per wall second from
@@ -286,6 +291,11 @@ This is the single largest power result measured on this device, and it
 costs nothing on a scene that IS moving — the gate simply passes.
 
 ### Thread count, cool: still second-order (P3.6 confirmed)
+
+> Correction, 2026-12-16: until 0.10.0 the thread count did not reach XNNPACK
+> on Android, which always ran one thread. The differences between thread counts
+> below are noise and heat, not an effect of the setting. See
+> `detection-0.10.md`.
 
 ```
 model_threads_auto cpu_cores=0.86  analyze=63145us  skip=2  drop=14.8%
