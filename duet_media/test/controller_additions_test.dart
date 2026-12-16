@@ -1,4 +1,6 @@
 import 'package:duet_media/duet_media.dart';
+import 'package:duet_media_platform_interface/duet_media_platform_interface.dart'
+    show MethodChannelDuetMedia;
 import 'package:flutter_test/flutter_test.dart';
 
 import 'support/native_events.dart';
@@ -29,6 +31,16 @@ void main() {
     await controller.flipCamera();
     expect(controller.value.activeCameraId, '0');
     expect(host.calls, ['switchCamera 1', 'switchCamera 0']);
+  });
+
+  test('flipCamera fails through its future', () async {
+    final closed = DuetCameraController(
+      media: DuetMedia(platform: MethodChannelDuetMedia(hostApi: host)),
+    );
+    addTearDown(closed.dispose);
+    Object? caught;
+    await closed.flipCamera().catchError((Object error) => caught = error);
+    expect(caught, isA<StateError>());
   });
 
   test('a camera without a reported range gets a fixed zoom', () async {

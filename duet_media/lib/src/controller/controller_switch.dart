@@ -21,9 +21,9 @@ abstract class ControllerSwitch extends ControllerStart {
   /// Switches to the first camera facing the other way: back to front, or
   /// front to back.
   ///
-  /// Throws [StateError] before `initialize`, and when the device has no
+  /// Fails with a [StateError] before `initialize`, and when the device has no
   /// camera facing the other way.
-  Future<void> flipCamera() {
+  Future<void> flipCamera() async {
     final current = value.activeCamera;
     final capabilities = value.capabilities;
     if (current == null || capabilities == null) {
@@ -36,7 +36,7 @@ abstract class ControllerSwitch extends ControllerStart {
     if (target == null) {
       throw StateError('This device has no ${other.name}-facing camera');
     }
-    return switchCamera(target.id);
+    await switchCamera(target.id);
   }
 
   Future<void> _switchCameraNow(String cameraId) async {

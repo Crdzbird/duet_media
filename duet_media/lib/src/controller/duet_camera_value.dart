@@ -59,10 +59,11 @@ class DuetCameraValue with CameraValueChecks, CameraValueCopy {
   @override
   final DuetRecordingState state;
 
-  /// Whether the frame analysis was started and not stopped again.
+  /// Whether the frame analysis was started and not stopped again. Stays true
+  /// after `stopPreview`, because the analysis goes on with the next preview.
   final bool isAnalyzing;
 
-  /// Whether manual frame streaming is running (command-tracked).
+  /// The same as [isAnalyzing], for the frame streaming.
   final bool isStreaming;
 
   /// The last zoom level sent (the target while a ramp is in flight).

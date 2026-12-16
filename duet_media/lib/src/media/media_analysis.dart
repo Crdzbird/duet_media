@@ -59,6 +59,9 @@ abstract class MediaAnalysis extends MediaFinishedFiles {
 
   /// Detections only: analysis results where the model actually matched
   /// something, so a UI does not have to filter empty frames itself.
+  ///
+  /// Stays empty without a model. Motion, people and low light are on
+  /// [analysisStream].
   Stream<DuetAnalysisResult> get detectionStream =>
       analysisStream.where((r) => r.objectDetected);
 

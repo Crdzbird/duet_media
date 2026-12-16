@@ -11,9 +11,14 @@
   or controller.
 - `DuetAnimatedDetectionOverlay` respects a later change of `iouThreshold` and
   `maxMisses`.
+- `flipCamera()` reports every error through its future. Two of them were thrown
+  at the call, where `catchError` does not see them.
 - The guides are split by topic in `doc/`, and `doc/architecture.md` in the
   repository explains the code.
-- The example apps are split by feature and use the controller.
+- The example apps are split by feature and use the controller. The
+  `camera_only` example shows motion now. It listened to `detectionStream`, which
+  stays empty without a model. The main example can change from one camera to two
+  without a restart.
 
 # 0.11.0
 
