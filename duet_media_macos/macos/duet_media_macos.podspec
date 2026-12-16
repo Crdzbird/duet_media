@@ -4,7 +4,7 @@
 Pod::Spec.new do |s|
   s.name             = 'duet_media_macos'
   # Keep in sync with ../pubspec.yaml `version`.
-  s.version          = '0.7.0'
+  s.version          = '0.8.0'
   s.summary          = 'A macOS implementation of the duet_media plugin.'
   s.description      = <<-DESC
   macOS (AVFoundation) implementation of the duet_media plugin:

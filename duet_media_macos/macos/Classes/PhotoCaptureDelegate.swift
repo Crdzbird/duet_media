@@ -25,6 +25,7 @@ final class PhotoCaptureDelegate: NSObject, AVCapturePhotoCaptureDelegate {
     /// Delivers the capture result exactly once, from the photo output's
     /// delegate queue.
     private let completion: (Result<String, Error>) -> Void
+    private var isDelivered = false
     /// Removes this delegate from the owner's in-flight map once the capture
     /// has fully finished.
     private let onFinished: (Int64) -> Void
@@ -49,11 +50,11 @@ final class PhotoCaptureDelegate: NSObject, AVCapturePhotoCaptureDelegate {
         error: Error?
     ) {
         if let error = error {
-            completion(.failure(error))
+            deliver(.failure(error))
             return
         }
         guard let data = photo.fileDataRepresentation() else {
-            completion(.failure(NSError(
+            deliver(.failure(NSError(
                 domain: "DuetMedia", code: -1,
                 userInfo: [NSLocalizedDescriptionKey: "No photo data"]
             )))
@@ -67,9 +68,9 @@ final class PhotoCaptureDelegate: NSObject, AVCapturePhotoCaptureDelegate {
         let filePath = (dir as NSString).appendingPathComponent(fileName)
         do {
             try data.write(to: URL(fileURLWithPath: filePath))
-            completion(.success(filePath))
+            deliver(.success(filePath))
         } catch {
-            completion(.failure(error))
+            deliver(.failure(error))
         }
     }
 
@@ -78,6 +79,19 @@ final class PhotoCaptureDelegate: NSObject, AVCapturePhotoCaptureDelegate {
         didFinishCaptureFor resolvedSettings: AVCaptureResolvedPhotoSettings,
         error: Error?
     ) {
+        deliver(.failure(error ?? NSError(
+            domain: "DuetMedia", code: -1,
+            userInfo: [NSLocalizedDescriptionKey: "The capture ended without a photo"]
+        )))
         onFinished(uniqueID)
+    }
+
+    /// Reports the first result. A capture that fails before its photo is
+    /// processed only reaches `didFinishCaptureFor`, which then delivers the
+    /// failure; after a photo the same call is a no-op.
+    private func deliver(_ result: Result<String, Error>) {
+        guard !isDelivered else { return }
+        isDelivered = true
+        completion(result)
     }
 }

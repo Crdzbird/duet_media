@@ -149,22 +149,11 @@ final class DualCameraSession: NSObject, CameraSessionProtocol {
     private var lastAutoPhotoNs: UInt64 = 0
     private var autoPhotoIntervalMs: Int64 = 3000
 
-    // Detection-triggered recording, all state confined to sessionQueue.
-    // Recording spans both cameras, so — unlike streaming — the auto-stop is
-    // session-level: a detection on either camera extends the same window.
-    /// Pending auto-stop for the active recording. A single slot is enough
-    /// because only one recording runs at a time: it holds either a manual
-    /// recording's max-duration stop or a detection recording's sliding
-    /// auto-stop (each detection event cancels + reschedules it). Manual
-    /// stopRecording cancels whichever is pending.
-    private var recordingAutoStopWorkItem: DispatchWorkItem?
-    /// Whether the active recording was started by a detection event. Only
-    /// such recordings are auto-stopped; manual ones are never touched.
-    private var isDetectionTriggeredRecording = false
-    /// Hard cap deadline for a detection-started recording, derived from the
-    /// action config's maxRecordingDurationMs at recording start. Sliding
-    /// extensions are clamped so they never schedule past it. Nil = uncapped.
-    private var detectionRecordingCapDeadline: DispatchTime?
+    /// Stops a recording with a time limit. Confined to `sessionQueue`.
+    /// Recording spans both cameras, so a detection on either one extends it.
+    private lazy var autoStop = RecordingAutoStop(queue: sessionQueue) {
+        [weak self] in self?.stopRecordingOnSessionQueue()
+    }
 
     // Frame streaming — one streamer per camera stream so detection-triggered
     // streaming follows the camera that detected. Manual startStreaming keeps
@@ -327,9 +316,7 @@ final class DualCameraSession: NSObject, CameraSessionProtocol {
             // through the normal stopRecording path so videoFileReady fires
             // for both cameras.
             if let maxMs = maxDurationMs {
-                scheduleRecordingAutoStopOnSessionQueue(
-                    at: .now() + .milliseconds(Int(maxMs))
-                )
+                autoStop.schedule(afterMs: maxMs)
             }
         } catch {
             frontMediaWriter?.cancelWriting()
@@ -348,6 +335,7 @@ final class DualCameraSession: NSObject, CameraSessionProtocol {
             guard let self = self, self.isRecording else { return }
             self.frontMediaWriter?.pause()
             self.backMediaWriter?.pause()
+            self.autoStop.pause()
             self.sendStateChanged("paused")
         }
     }
@@ -357,6 +345,7 @@ final class DualCameraSession: NSObject, CameraSessionProtocol {
             guard let self = self, self.isRecording else { return }
             self.frontMediaWriter?.resume()
             self.backMediaWriter?.resume()
+            self.autoStop.resume()
             self.sendStateChanged("recording")
         }
     }
@@ -367,14 +356,27 @@ final class DualCameraSession: NSObject, CameraSessionProtocol {
         }
     }
 
+    func finishRecording(completion: @escaping (Bool) -> Void) {
+        sessionQueue.async { [weak self] in
+            guard let self, self.isRecording else {
+                completion(false)
+                return
+            }
+            self.stopRecordingOnSessionQueue { completion(true) }
+        }
+    }
+
     /// Must run on `sessionQueue` — serialized with startRecording and the
     /// detection auto-stop so the isRecording guard cannot race them.
-    private func stopRecordingOnSessionQueue() {
-        guard isRecording else { return }
+    private func stopRecordingOnSessionQueue(completion: (() -> Void)? = nil) {
+        guard isRecording else {
+            completion?()
+            return
+        }
         isRecording = false
         // The recording is ending (manually or via the detection auto-stop
         // itself), so any pending auto-stop no longer applies.
-        cancelRecordingAutoStopOnSessionQueue()
+        autoStop.reset()
 
         let api = flutterApi
         let fCamId = frontCameraId
@@ -405,6 +407,7 @@ final class DualCameraSession: NSObject, CameraSessionProtocol {
                 stateName: "previewing"
             )
             api.onCaptureEvent(event: stateEvent) { _ in }
+            completion?()
         }
 
         frontMediaWriter = nil
@@ -710,8 +713,10 @@ final class DualCameraSession: NSObject, CameraSessionProtocol {
     }
 
     func setAnalysisSuspended(_ suspended: Bool) {
-        backFrameAnalyzer?.suspended = suspended
-        frontFrameAnalyzer?.suspended = suspended
+        sessionQueue.async { [weak self] in
+            self?.backFrameAnalyzer?.suspended = suspended
+            self?.frontFrameAnalyzer?.suspended = suspended
+        }
     }
 
     func stopFrameAnalysis() {
@@ -720,18 +725,15 @@ final class DualCameraSession: NSObject, CameraSessionProtocol {
         }
     }
 
-    /// Must run on `sessionQueue`. Stops frame analysis. Detection-triggered
-    /// streams and a detection-started recording must not outlive the
-    /// analyzers that drive (and extend) them: streams stop, the pending
-    /// recording auto-stop is cancelled, and a detection-started recording is
-    /// stopped through the normal stopRecording path — videoFileReady events
-    /// still fire. A manually-started recording is left running.
+    /// Must run on `sessionQueue`. Stops frame analysis and a recording that a
+    /// detection started, because nothing would extend it any more. A manual
+    /// recording goes on, and so does every stream: a manual one belongs to
+    /// the app, and one started by a detection ends with its own window.
     private func stopFrameAnalysisOnSessionQueue() {
         backFrameAnalyzer?.stop()
         backFrameAnalyzer = nil
         frontFrameAnalyzer?.stop()
         frontFrameAnalyzer = nil
-        stopAllStreamersOnSessionQueue()
         finishDetectionRecordingOnSessionQueue()
     }
 
@@ -776,7 +778,7 @@ final class DualCameraSession: NSObject, CameraSessionProtocol {
         sessionQueue.sync {
             previewIntended = false
             stopAutoCaptureOnSessionQueue()
-            cancelRecordingAutoStopOnSessionQueue()
+            autoStop.reset()
             if isRecording {
                 isRecording = false
                 frontMediaWriter?.cancelWriting()
@@ -1190,72 +1192,18 @@ final class DualCameraSession: NSObject, CameraSessionProtocol {
                 audioEnabled: nil
             )
             // startRecording reports failures itself; only flag success.
-            isDetectionTriggeredRecording = isRecording
-            if isDetectionTriggeredRecording {
-                detectionRecordingCapDeadline = maxDurationMs.map {
-                    .now() + .milliseconds(Int($0))
-                }
-            }
+            guard isRecording else { return }
+            autoStop.beginDetectionRecording(capMs: maxDurationMs)
         }
-        guard isDetectionTriggeredRecording else { return }
-        scheduleRecordingAutoStopOnSessionQueue(afterMs: durationMs)
-    }
-
-    /// Must run on `sessionQueue`. Cancels any pending recording auto-stop
-    /// and reschedules it at min(now + [afterMs], hard cap). The auto-stop
-    /// goes through the normal stopRecording path so videoFileReady fires
-    /// for both cameras. A nil [afterMs] with no cap records until
-    /// stopRecording(); a nil [afterMs] with a cap set schedules the cap
-    /// directly.
-    private func scheduleRecordingAutoStopOnSessionQueue(afterMs: Int64?) {
-        recordingAutoStopWorkItem?.cancel()
-        recordingAutoStopWorkItem = nil
-        let sliding = afterMs.map { DispatchTime.now() + .milliseconds(Int($0)) }
-        let deadline: DispatchTime?
-        switch (sliding, detectionRecordingCapDeadline) {
-        case let (slide?, cap?): deadline = min(slide, cap)
-        case let (slide?, nil): deadline = slide
-        case let (nil, cap?): deadline = cap
-        case (nil, nil): deadline = nil
-        }
-        guard let deadline = deadline else { return }
-        scheduleRecordingAutoStopOnSessionQueue(at: deadline)
-    }
-
-    /// Must run on `sessionQueue`. Replaces the pending auto-stop with one
-    /// firing at [deadline]. Shared by the manual max-duration stop and the
-    /// detection sliding window — a single slot suffices because only one
-    /// recording runs at a time.
-    private func scheduleRecordingAutoStopOnSessionQueue(at deadline: DispatchTime) {
-        recordingAutoStopWorkItem?.cancel()
-        let item = DispatchWorkItem { [weak self] in
-            guard let self = self else { return }
-            self.recordingAutoStopWorkItem = nil
-            self.isDetectionTriggeredRecording = false
-            self.detectionRecordingCapDeadline = nil
-            self.stopRecordingOnSessionQueue()
-        }
-        recordingAutoStopWorkItem = item
-        sessionQueue.asyncAfter(deadline: deadline, execute: item)
-    }
-
-    /// Must run on `sessionQueue`.
-    private func cancelRecordingAutoStopOnSessionQueue() {
-        recordingAutoStopWorkItem?.cancel()
-        recordingAutoStopWorkItem = nil
-        isDetectionTriggeredRecording = false
-        detectionRecordingCapDeadline = nil
+        guard autoStop.isDetectionRecording else { return }
+        autoStop.extendDetectionRecording(windowMs: durationMs)
     }
 
     /// Must run on `sessionQueue`. Cancels the pending auto-stop and stops a
     /// detection-started recording through the normal stopRecording path.
     /// Manually-started recordings are untouched.
     private func finishDetectionRecordingOnSessionQueue() {
-        recordingAutoStopWorkItem?.cancel()
-        recordingAutoStopWorkItem = nil
-        guard isDetectionTriggeredRecording else { return }
-        isDetectionTriggeredRecording = false
-        detectionRecordingCapDeadline = nil
+        guard autoStop.isDetectionRecording else { return }
         stopRecordingOnSessionQueue()
     }
 
