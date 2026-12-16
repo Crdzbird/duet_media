@@ -481,7 +481,7 @@ class DualCameraSession(
         val cameraManager = context.getSystemService(Context.CAMERA_SERVICE) as CameraManager
 
         // Verify concurrent camera support
-        val concurrentSets = cameraManager.concurrentCameraIds
+        val concurrentSets = concurrentCameras(context)
         val supportedPair = concurrentSets.any { set ->
             set.contains(primaryCameraId) && set.contains(secondaryCameraId)
         }
