@@ -2,28 +2,9 @@
 #include "detector_context.h"
 #include "resample.h"
 
-#if defined(__APPLE__)
-// iOS links against the TensorFlowLiteC pod, whose umbrella header re-exports
-// the C API *and* xnnpack_delegate.h (verified on pod 2.17.0, which also
-// exports the TfLiteXNNPackDelegate* symbols), so the typed delegate API is
-// available directly.
-#include <TensorFlowLiteC/TensorFlowLiteC.h>
-#else
-// LiteRT (the maintained TFLite distribution) lays its headers out under
-// tflite/; the older TensorFlow Lite releases used tensorflow/lite/. Probe
-// for both so this file compiles against either without a build-system
-// shim.
-#if defined(__has_include) && __has_include("tflite/core/c/c_api.h")
 #include "tflite/core/c/c_api.h"
-#else
-#include "tensorflow/lite/core/c/c_api.h"
-#endif
-#endif
-
-// Runtime-bound TFLite on Android (roadmap D4): redirects the C API
-// names above to dlsym-resolved wrappers, so this library carries no
-// link-time dependency on the LiteRT library. A no-op elsewhere —
-// Apple links TensorFlowLiteC statically.
+// Last: it redirects the names of the C API above to the runtime found when the
+// first model loads.
 #include "tflite_runtime.h"
 
 #include <algorithm>
@@ -59,9 +40,7 @@ struct TfState {
     int32_t classes_idx = 0;
     int32_t scores_idx = 0;
     int32_t count_idx = 0;
-    // XNNPACK delegate (nullptr when unavailable). The deleter is stored as a
-    // pointer because on platforms without the delegate header it is resolved
-    // via dlsym at load time. The delegate must outlive the interpreter.
+    // XNNPACK delegate, nullptr when unavailable. Must outlive the interpreter.
     TfLiteDelegate* xnnpack = nullptr;
     void (*xnnpack_delete)(TfLiteDelegate*) = nullptr;
     // Which ladder rung the interpreter actually runs on.
@@ -223,18 +202,13 @@ int32_t run_and_parse(
 bool object_detector_load(DetectorContext* ctx, const char* model_path,
                           int32_t delegate_preference,
                           int32_t requested_threads) {
-#if defined(__ANDROID__)
-    // The runtime is resolved at load time, not linked (roadmap D4), so
-    // its absence is a normal state: an app that did not opt into
-    // detection reports the same "not linked" error macOS has always
-    // returned, instead of failing to load this library at all.
+    if (ctx == nullptr || model_path == nullptr) return false;
     if (!duet_tfl::available()) {
         std::snprintf(ctx->last_error, sizeof(ctx->last_error),
-                      "TFLite is not linked on this platform");
+                      "TFLite is not linked: there is no runtime in this app. "
+                      "Android and iOS get it from duet_media_detection");
         return false;
     }
-#endif
-    if (ctx == nullptr || model_path == nullptr) return false;
     ctx->last_error[0] = '\0';
 
     // Probe readability first so callers can tell a missing/unreadable file
@@ -297,17 +271,8 @@ bool object_detector_load(DetectorContext* ctx, const char* model_path,
         const char* name;
     };
     auto make_xnnpack = [&]() -> Rung {
-#if defined(__ANDROID__)
         return {duet_tfl::XnnpackDelegateCreate(num_threads),
                 &duet_tfl::XnnpackDelegateDelete, "xnnpack"};
-#else
-        TfLiteXNNPackDelegateOptions xo = TfLiteXNNPackDelegateOptionsDefault();
-        xo.num_threads = num_threads;
-        xo.flags |= TFLITE_XNNPACK_DELEGATE_FLAG_QS8 |
-                    TFLITE_XNNPACK_DELEGATE_FLAG_QU8;
-        return {TfLiteXNNPackDelegateCreate(&xo),
-                &TfLiteXNNPackDelegateDelete, "xnnpack"};
-#endif
     };
 
     const int32_t pref = delegate_preference;
@@ -457,18 +422,7 @@ bool object_detector_load(DetectorContext* ctx, const char* model_path,
     return true;
 }
 
-bool object_detector_available() {
-#if defined(__ANDROID__)
-    // dlopen + dlsym, memoized behind a local static: the same resolution
-    // a model load would do, just asked earlier. Costs one dlopen of an
-    // already-mapped-or-absent library.
-    return duet_tfl::available();
-#else
-    // TensorFlowLiteC is a static framework; its symbols are inside this
-    // binary. Nothing to resolve, nothing that can be missing at runtime.
-    return true;
-#endif
-}
+bool object_detector_available() { return duet_tfl::available(); }
 
 const char* object_detector_delegate_name(const DetectorContext* ctx) {
     if (ctx == nullptr || ctx->object_detector == nullptr) return "none";

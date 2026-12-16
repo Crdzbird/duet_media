@@ -3,11 +3,9 @@
 #include "motion_detector.h"
 #include "human_detector.h"
 
-#ifdef GUARD_NEST_TFLITE
 #include "object_detector.h"
-#endif
+#include "tflite_runtime.h"
 
-#include <cstdio>
 #include <new>
 
 extern "C" {
@@ -18,9 +16,7 @@ FFI_PLUGIN_EXPORT DetectorContext* detector_create(void) {
 }
 
 FFI_PLUGIN_EXPORT void detector_destroy(DetectorContext* ctx) {
-#ifdef GUARD_NEST_TFLITE
     object_detector_free(ctx);
-#endif
     delete ctx;
 }
 
@@ -29,14 +25,14 @@ FFI_PLUGIN_EXPORT const char* detector_last_error(const DetectorContext* ctx) {
     return ctx->last_error;
 }
 
+FFI_PLUGIN_EXPORT void detector_set_runtime_resolver(
+    DetectorRuntimeResolver resolver
+) {
+    duet_tfl::set_resolver(resolver);
+}
+
 FFI_PLUGIN_EXPORT int32_t detector_object_detection_available(void) {
-#ifdef GUARD_NEST_TFLITE
     return object_detector_available() ? 1 : 0;
-#else
-    // The configuration macOS ships: the object detector is not compiled in,
-    // so the answer is a compile-time no.
-    return 0;
-#endif
 }
 
 FFI_PLUGIN_EXPORT int32_t detector_load_model(
@@ -46,26 +42,15 @@ FFI_PLUGIN_EXPORT int32_t detector_load_model(
     int32_t num_threads
 ) {
     if (ctx == nullptr) return 0;
-#ifdef GUARD_NEST_TFLITE
     return object_detector_load(
         ctx, model_path, delegate_preference, num_threads) ? 1 : 0;
-#else
-    (void)model_path; (void)delegate_preference; (void)num_threads;
-    std::snprintf(ctx->last_error, sizeof(ctx->last_error),
-                  "TFLite is not linked on this platform");
-    return 0;
-#endif
 }
 
 FFI_PLUGIN_EXPORT const char* detector_delegate_name(
     const DetectorContext* ctx
 ) {
     if (ctx == nullptr) return "none";
-#ifdef GUARD_NEST_TFLITE
     return object_detector_delegate_name(ctx);
-#else
-    return "none";
-#endif
 }
 
 FFI_PLUGIN_EXPORT int32_t detect_objects(
@@ -79,14 +64,8 @@ FFI_PLUGIN_EXPORT int32_t detect_objects(
     int32_t max_out
 ) {
     if (ctx == nullptr) return 0;
-#ifdef GUARD_NEST_TFLITE
     return object_detector_run(
         ctx, y_plane, width, height, row_stride, threshold, out, max_out);
-#else
-    (void)y_plane; (void)width; (void)height; (void)row_stride;
-    (void)threshold; (void)out; (void)max_out;
-    return 0;
-#endif
 }
 
 FFI_PLUGIN_EXPORT int32_t detect_objects_yuv(
@@ -104,18 +83,10 @@ FFI_PLUGIN_EXPORT int32_t detect_objects_yuv(
     int32_t max_out
 ) {
     if (ctx == nullptr) return 0;
-#ifdef GUARD_NEST_TFLITE
     return object_detector_run_yuv(
         ctx, y_plane, u_plane, v_plane, width, height,
         y_row_stride, uv_row_stride, uv_pixel_stride,
         threshold, out, max_out);
-#else
-    (void)y_plane; (void)u_plane; (void)v_plane;
-    (void)width; (void)height;
-    (void)y_row_stride; (void)uv_row_stride; (void)uv_pixel_stride;
-    (void)threshold; (void)out; (void)max_out;
-    return 0;
-#endif
 }
 
 FFI_PLUGIN_EXPORT int32_t detect_objects_bgra(
@@ -129,14 +100,8 @@ FFI_PLUGIN_EXPORT int32_t detect_objects_bgra(
     int32_t max_out
 ) {
     if (ctx == nullptr) return 0;
-#ifdef GUARD_NEST_TFLITE
     return object_detector_run_bgra(
         ctx, bgra, width, height, row_stride_bytes, threshold, out, max_out);
-#else
-    (void)bgra; (void)width; (void)height; (void)row_stride_bytes;
-    (void)threshold; (void)out; (void)max_out;
-    return 0;
-#endif
 }
 
 FFI_PLUGIN_EXPORT void detector_reset(DetectorContext* ctx) {

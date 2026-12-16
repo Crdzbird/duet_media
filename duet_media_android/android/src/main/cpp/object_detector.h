@@ -3,20 +3,12 @@
 #include "bridge.h"
 
 // TensorFlow Lite object detector (EfficientDet-Lite style SSD post-process).
-// Compiled only where GUARD_NEST_TFLITE is defined (Android NDK build today);
-// the public ABI in bridge.h falls back to "unavailable" elsewhere.
 //
 // All state lives behind the DetectorContext's opaque `object_detector` slot,
 // so each camera stream owns its own interpreter (interpreters are not
 // thread-safe).
 
-/// Whether the TFLite runtime this file was compiled against can actually
-/// be reached. On Android the symbols are resolved with dlopen at first use
-/// (see tflite_runtime.h), so this loads the runtime to find out — the
-/// answer is "is libtensorflowlite_jni.so packaged in this app", i.e. did
-/// the app depend on duet_media_detection. On Apple TensorFlowLiteC is a
-/// static framework linked into the pod binary, so reaching this file at
-/// all means the runtime is present.
+/// Whether this app has a TensorFlow Lite runtime, see tflite_runtime.h.
 bool object_detector_available();
 
 /// Loads `model_path` into `ctx`. Returns true on success.

@@ -22,9 +22,6 @@ Shows:
 The first run downloads EfficientDet-Lite0 (~4.4 MB, Apache-2.0, © The
 TensorFlow Authors) into the app-support directory.
 
-> On iOS the opt-in is resolved during `pod install`, so adding or
-> removing `duet_media_detection` needs one. `flutter run` does it.
-
 ```bash
 flutter run
 ```

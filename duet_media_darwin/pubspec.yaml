@@ -1,0 +1,34 @@
+name: duet_media_darwin
+description: >-
+  iOS and macOS (AVFoundation) implementation of duet_media: capture, recording, frame analysis and frame streaming.
+version: 0.11.0
+homepage: https://github.com/Crdzbird/duet_media
+repository: https://github.com/Crdzbird/duet_media
+
+environment:
+  sdk: ^3.12.0
+  flutter: '>=3.44.0'
+
+flutter:
+  plugin:
+    implements: duet_media
+    platforms:
+      ios:
+        pluginClass: DuetMediaPlugin
+        dartPluginClass: DuetMediaDarwin
+        sharedDarwinSource: true
+      macos:
+        pluginClass: DuetMediaPlugin
+        dartPluginClass: DuetMediaDarwin
+        sharedDarwinSource: true
+
+dependencies:
+  duet_media_platform_interface: ^0.11.0
+  flutter:
+    sdk: flutter
+
+dev_dependencies:
+  flutter_test:
+    sdk: flutter
+  plugin_platform_interface: ^2.1.8
+  very_good_analysis: ^11.1.0

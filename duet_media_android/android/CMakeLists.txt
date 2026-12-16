@@ -25,9 +25,6 @@ set_target_properties(duet_media_native PROPERTIES
 
 # The LiteRT library is not linked: that would force every app to ship it.
 # tflite_runtime.cpp resolves it with dlopen when a model loads.
-# GUARD_NEST_TFLITE gates the TFLite code paths. It keeps its original name so
-# the C++ sources stay identical on every platform.
-target_compile_definitions(duet_media_native PRIVATE GUARD_NEST_TFLITE=1)
 
 # Link against the Android log library (required for JNI)
 find_library(log-lib log)

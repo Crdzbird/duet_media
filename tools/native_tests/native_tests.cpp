@@ -1,10 +1,9 @@
 // Host-compiled unit tests for the duet_media native detection core.
 //
-// Compiles the C++ sources from duet_media_android/android/src/main/cpp
-// WITHOUT GUARD_NEST_TFLITE, so the motion/human detectors, the context
-// lifecycle, and the bridge's TFLite-unavailable fallbacks are exercised on
-// the host toolchain. The TFLite object-detector path needs a device build
-// and is covered by the plugin's integration tests instead.
+// Compiles the C++ sources from duet_media_android/android/src/main/cpp. There
+// is no TFLite runtime on the host, so this covers the motion and human
+// detectors, the context lifecycle and what the bridge does without a runtime.
+// tools/native_bench runs the object detector on a device or simulator.
 //
 // Build & run: tools/native_tests/run_tests.sh
 //
@@ -403,8 +402,15 @@ void test_human_bgra_matches_gray() {
 }
 
 void test_tflite_fallbacks_without_model() {
-    // This binary is built WITHOUT GUARD_NEST_TFLITE, so the bridge must
-    // fail model loads with a message and return zero detections.
+    // There is no runtime here, so the bridge must fail model loads with a
+    // message and return zero detections.
+    static int lookups = 0;
+    detector_set_runtime_resolver([](const char*) -> const void* {
+        ++lookups;
+        return nullptr;
+    });
+    CHECK(detector_object_detection_available() == 0);
+    CHECK_MSG(lookups > 0, "the resolver must be asked for the functions");
     DetectorContext* ctx = detector_create();
     CHECK(detector_load_model(ctx, "/nonexistent/model.tflite", 0, 0) == 0);
     CHECK(std::string(detector_delegate_name(ctx)) == "none");

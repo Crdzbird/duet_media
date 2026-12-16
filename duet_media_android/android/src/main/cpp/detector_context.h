@@ -29,8 +29,7 @@ struct DetectorContext {
     // Whether prev_frame holds a valid frame to diff against.
     bool has_previous;
     // Opaque TFLite object-detector state (owned by object_detector.cpp).
-    // void* so this header stays free of TFLite headers and compiles on
-    // platforms where TFLite is not linked. nullptr when no model is loaded.
+    // void* so this header stays free of TFLite headers. nullptr when no model is loaded.
     void* object_detector = nullptr;
     // Human-readable message for the most recent failure on this context
     // (empty string when the last operation succeeded). Exposed via

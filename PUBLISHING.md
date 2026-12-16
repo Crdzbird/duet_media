@@ -1,11 +1,11 @@
 # Publishing
 
-The six packages must reach pub.dev in dependency order — each hosted
+The five packages must reach pub.dev in dependency order: each hosted
 constraint has to resolve before its dependents can publish:
 
 1. `duet_media_detection` (or any time — see below)
 2. `duet_media_platform_interface`
-3. `duet_media_android`, `duet_media_ios`, `duet_media_macos`
+3. `duet_media_android`, `duet_media_darwin`
    (any order; each depends only on the interface)
 4. `duet_media`
 
@@ -55,9 +55,10 @@ Current local score (`pana duet_media_platform_interface`): 150/160.
 - [ ] `tools/check_native_sync.sh` and `tools/native_tests/run_tests.sh`.
 - [ ] Both packaging configurations still hold:
       `tools/detection_free_build.sh` (Android APK, 0 LiteRT
-      entries) and `tools/detection_free_ios.sh` (iOS binary, 0 TFLite
-      symbols). CI runs both, but a release should not be the first
+      entries) and `tools/detection_free_ios.sh` (iOS app, no runtime). CI runs both, but a release should not be the first
       place a regression is noticed.
+- [ ] `tools/cocoapods_build.sh` with a simulator id: a new app builds and finds the
+      runtime with CocoaPods. The examples use Swift Package Manager.
 - [ ] `tools/detection_capability_check.sh` on a device —
       `supportsObjectDetection` must disagree between the two builds.
 - [ ] Example app profile build + the flask benchmark on a device;

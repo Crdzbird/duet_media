@@ -7,7 +7,7 @@ import 'package:pigeon/pigeon.dart';
         '../duet_media_android/android/src/main/kotlin/ni/devotion/duet_media/DuetMediaApi.g.kt',
     kotlinOptions: KotlinOptions(package: 'ni.devotion.duet_media'),
     swiftOut:
-        '../duet_media_ios/ios/duet_media_ios/Sources/duet_media_ios/DuetMediaApi.g.swift',
+        '../duet_media_darwin/darwin/duet_media_darwin/Sources/duet_media_darwin/DuetMediaApi.g.swift',
   ),
 )
 // ---------------------------------------------------------------------------

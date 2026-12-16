@@ -171,7 +171,7 @@ class _CameraPageState extends State<CameraPage> with WidgetsBindingObserver {
   ///
   /// This is the part people assume needs the detection package. It does
   /// not: frame differencing and the human heuristic are plain C++ in
-  /// duet_media_android / duet_media_ios, so they run in a build with no
+  /// duet_media_android / duet_media_darwin, so they run in a build with no
   /// TFLite runtime at all. Give this config a `modelPath` and it would
   /// fail with `model_load_failed` — which is why the app reads
   /// `supportsObjectDetection` instead of trying.

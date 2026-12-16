@@ -20,7 +20,7 @@ A Flutter federated plugin for single and dual-camera video capture with photo c
 - **On-device detection**: native motion analysis plus optional TFLite object
   detection (person/class allowlist, consecutive-hit filter, per-camera target).
   The TFLite runtime lives in a separate package, so a camera-only app
-  leaves it out and ships 5.87 MB (Android) / 4.49 MB (iOS) lighter
+  leaves it out and ships about 6 MB (Android) / 8 MB (iOS) lighter
 - **Detection auto-actions**: composable take-photo / record-video /
   stream-frames, each following the camera that detected
 - **JPEG frame streaming** (manual or detection-triggered), frames tagged with
@@ -46,7 +46,7 @@ A Flutter federated plugin for single and dual-camera video capture with photo c
 | Default dual resolution | 720p @ 30fps | 1080p @ 30fps | — |
 | Photo during recording | Yes | Yes | Yes |
 | Motion / human / low-light analysis | Yes | Yes | Yes |
-| Object detection | Opt-in (LiteRT) | Opt-in (TensorFlowLiteC) | — |
+| Object detection | Opt-in (LiteRT) | Opt-in (LiteRT) | Opt-in (LiteRT), macOS 12+ |
 | JPEG frame streaming | Yes | Yes | Yes |
 | Torch / zoom / focus point | Yes | Yes | — |
 
@@ -56,9 +56,8 @@ A Flutter federated plugin for single and dual-camera video capture with photo c
 dependencies:
   duet_media:
     path: packages/duet_media/duet_media
-  # Optional: adds the TFLite runtime for object detection. Leave it out
-  # and the app ships 5.87 MB (Android) / 4.49 MB (iOS) lighter, with
-  # motion, human and low-light analysis still working.
+  # Optional: object detection. Without it the app is about 6 MB (Android) or
+  # 8 MB (iOS) smaller, and motion, human and low-light analysis still work.
   duet_media_detection:
     path: packages/duet_media/duet_media_detection
 ```
@@ -66,8 +65,7 @@ dependencies:
 Read `queryDeviceCapabilities().supportsObjectDetection` to tell the two
 builds apart at runtime. [`examples/`](examples) has both configurations
 as runnable apps — `camera_only` and `detection`, identical but for that
-one dependency. On iOS the choice is made during `pod install`,
-so adding or removing the package needs one (`flutter run` does it).
+one dependency. iOS and macOS work with Swift Package Manager and CocoaPods.
 
 ### Android
 
@@ -306,7 +304,7 @@ Any           -> Uninitialized   (dispose)
 
 ## Architecture
 
-Federated plugin with 6 packages. An app depends on `duet_media`, plus
+Federated plugin with 5 packages. An app depends on `duet_media`, plus
 `duet_media_detection` if it wants object detection; the rest resolve
 automatically.
 
@@ -314,8 +312,7 @@ automatically.
 duet_media/                         # Public facade (DuetMedia class)
 duet_media_platform_interface/      # Abstract contract + Pigeon schema
 duet_media_android/                 # Kotlin/Camera2 + the C++ core
-duet_media_ios/                     # Swift/AVFoundation + the same C++ core
-duet_media_macos/                   # AVFoundation, TFLite-free subset
+duet_media_darwin/                  # iOS and macOS: Swift/AVFoundation + the same C++ core
 duet_media_detection/               # OPTIONAL — the TFLite runtime, nothing else
 ```
 
@@ -324,10 +321,9 @@ duet_media_detection/               # OPTIONAL — the TFLite runtime, nothing e
 detection runtime, which is what lets an app choose whether to ship it —
 two packages claiming the same platform could not coexist under
 Flutter's one-implementation-per-platform rule, but a package that
-implements nothing can sit alongside them. Omitting it saves **5.87 MB
-per ABI on Android and 4.49 MB on iOS** (measured). iOS decides at
-compile time and drops the detector source too. Android keeps it compiled and
-finds no runtime to open.
+implements nothing can sit alongside them. On every platform the C++ core looks up
+the runtime's functions when a model loads and reports a clear error when there is
+none.
 
 The **model** is separate again, and has never been bundled: it is
 loaded from a file path the app supplies, so its size is the app's
@@ -370,46 +366,25 @@ Always check `queryDeviceCapabilities().supportsDualCamera` before using `DualCa
 
 The frame-analysis C++ (motion, human heuristic, TFLite object detection)
 is embedded in the platform packages and compiled automatically by the
-plugin's own build — CMake/NDK on Android, the CocoaPods target on Apple.
+plugin's own build: CMake and the NDK on Android, Swift Package Manager or CocoaPods
+on iOS and macOS.
 Adding `duet_media` as a dependency is the entire setup; there is nothing
 native to install or configure. The sources are vendored byte-identically
 into each platform package and `tools/check_native_sync.sh` fails the
 build if the copies drift.
 
-The TensorFlow Lite runtime it drives is **not** part of that, and not
-vendored here. It comes from each platform's package manager via
-`duet_media_detection`: the `com.google.ai.edge.litert:litert` AAR on
-Android and the `TensorFlowLiteC` pod on iOS. Same C API and XNNPACK
-delegate on both — only the packaging differs, since Google publishes no
-LiteRT CocoaPod.
+The TensorFlow Lite runtime is not part of that. `duet_media_detection` brings it
+from Google's own releases: the LiteRT AAR on Android, the LiteRT framework with
+Swift Package Manager, and the older TensorFlowLiteC pod with CocoaPods.
 
-Because the runtime is the expensive half (5.87 MB on Android against
-the C++ core's 430 KB), it is the part an app opts into:
+Without it, `startFrameAnalysis(modelPath: ...)` reports `model_load_failed` with
+"TFLite is not linked", everything else keeps working, and
+`queryDeviceCapabilities().supportsObjectDetection` is false.
 
-- **Android** binds the ~18 TFLite C API functions with
-  `dlopen`/`dlsym` at model-load time, so `libduet_media_native.so`
-  carries no link-time dependency on it. Whether the runtime is in the
-  APK is purely a packaging question, decided by the pubspec.
-- **iOS** cannot do that — `TensorFlowLiteC` is a static framework, so
-  its symbols are linked in at build time. The podspec resolves the same
-  pubspec question during `pod install` instead
-  (`DUET_MEDIA_DETECTION=0|1` overrides it), and prints which
-  configuration it chose.
-- **macOS** has never compiled the object detector; it is the
-  detection-free configuration the other two now borrow.
-
-Without the runtime, `startFrameAnalysis(modelPath: ...)` reports
-`model_load_failed` carrying "TFLite is not linked" and everything else
-keeps working. `queryDeviceCapabilities().supportsObjectDetection`
-reports the state directly, so it never has to be inferred from that
-failure — on Android it reflects whether the `dlopen` actually
-succeeded, not merely how the code was compiled.
-
-Both configurations are held by CI: `tools/detection_free_build.sh`
-asserts zero LiteRT entries in an Android APK built without
-the package, and `tools/detection_free_ios.sh` asserts zero TFLite
-symbols in the iOS binary — each with a positive control, so a broken
-artifact cannot pass by containing nothing.
+CI builds both versions of the example. `tools/detection_free_build.sh` and
+`tools/detection_free_ios.sh` fail if an app without the package still contains the
+runtime, and `tools/swift_tests/run_detection.sh` runs a photo through the Apple
+code with and without it.
 
 See [duet_media/README.md](duet_media/README.md#detection-runtime-litert--tensorflow-lite)
 for version pinning, per-ABI size, and what to do when an app already
