@@ -252,13 +252,18 @@ Future<void> runBenchmark({
     await media.dispose();
     if (capabilities.supportsDualCamera && front != null && model != null) {
       final m = model;
-      b.writeln(
-        'init_dual_ms=${await timed(() => media.initialize(
+      final initDualMs = await timed(
+        () => media.initialize(
           mode: DualCameraMode(frontCameraId: front.id, backCameraId: back.id),
-          primaryResolution: const DuetResolutionConfig(preset: DuetResolutionPreset.hd720),
-          secondaryResolution: const DuetResolutionConfig(preset: DuetResolutionPreset.hd720),
-        ))}',
+          primaryResolution: const DuetResolutionConfig(
+            preset: DuetResolutionPreset.hd720,
+          ),
+          secondaryResolution: const DuetResolutionConfig(
+            preset: DuetResolutionPreset.hd720,
+          ),
+        ),
       );
+      b.writeln('init_dual_ms=$initDualMs');
       await media.startPreview();
       await media.startFrameAnalysis(
         DuetFrameAnalysisConfig(
