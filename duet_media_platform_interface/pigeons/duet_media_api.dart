@@ -595,13 +595,9 @@ class ApiFrameAnalysisConfig {
   /// stale a replayed detection set can get.
   final int? modelKeepAliveMs;
 
-  /// Caps the inference thread pool (1-8); null uses the platform's auto
-  /// policy — min(4, cores/2), floor 2.
-  ///
-  /// Inference dominates this pipeline's power draw, and on big.LITTLE
-  /// phones each extra thread parks another big core at high clock, so
-  /// this is the strongest single lever against sustained heat. Dual mode
-  /// runs two pools at once. Applied at model load.
+  /// Threads for one inference, 1 to 8. Null uses 1 on Android and up to 4 on
+  /// iOS. More threads make an inference shorter and use more CPU time. Applied
+  /// when a model loads.
   final int? analysisThreads;
 }
 

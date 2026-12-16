@@ -59,6 +59,8 @@ class _TrackAnim {
   double opacityFrom;
   double opacityTo;
   bool exiting = false;
+
+  bool get isMoving => from != to || opacityFrom != opacityTo;
 }
 
 /// Animated live bounding-box overlay (roadmap F2.6).
@@ -177,12 +179,10 @@ class DuetAnimatedDetectionOverlayState
     );
     _controller =
         AnimationController(vsync: this, duration: widget.animationDuration)
-          ..addListener(() => setState(() {}))
           ..addStatusListener((status) {
-            if (status == AnimationStatus.completed) {
-              // Exited tracks have fully faded: drop them.
-              setState(() => _anims.removeWhere((_, a) => a.exiting));
-            }
+            if (status != AnimationStatus.completed) return;
+            // Exited tracks have fully faded: drop them.
+            _anims.removeWhere((_, a) => a.exiting);
           });
     _subscription = widget.results.listen(_onResult);
   }
@@ -215,6 +215,7 @@ class DuetAnimatedDetectionOverlayState
 
   void _applyFrame(DuetTrackedFrame frame) {
     if (!mounted) return;
+    if (frame.tracked.isEmpty && _anims.isEmpty) return;
     final t = _controller.value;
     // Freeze every animation at its current visual state; that becomes
     // the new tween origin so mid-flight updates never jump.
@@ -266,7 +267,12 @@ class DuetAnimatedDetectionOverlayState
     _controller.duration = onlyExits
         ? widget.exitFadeDuration
         : widget.animationDuration;
-    _controller.forward(from: 0);
+    if (_anims.values.any((a) => a.isMoving)) {
+      _controller.forward(from: 0);
+    } else {
+      // Nothing to animate: paint once, for a new score or class.
+      _controller.value = 1;
+    }
     // Coasting tracks (not seen, not exited) simply hold their state.
     assert(
       seen.length <= _anims.length,
@@ -318,15 +324,18 @@ class DuetAnimatedDetectionOverlayState
   Widget build(BuildContext context) {
     final orientation = DuetPreviewOrientation.maybeOf(context);
     return IgnorePointer(
-      child: CustomPaint(
-        size: Size.infinite,
-        painter: _AnimatedBoxPainter(
-          boxes: paintedBoxes(),
-          showLabels: widget.showLabels,
-          labelBuilder: widget.labelBuilder,
-          showTrackIds: widget.showTrackIds,
-          quarterTurns: orientation?.quarterTurns ?? 0,
-          mirrored: orientation?.mirrored ?? false,
+      child: RepaintBoundary(
+        child: CustomPaint(
+          size: Size.infinite,
+          painter: _AnimatedBoxPainter(
+            animation: _controller,
+            boxes: paintedBoxes,
+            showLabels: widget.showLabels,
+            labelBuilder: widget.labelBuilder,
+            showTrackIds: widget.showTrackIds,
+            quarterTurns: orientation?.quarterTurns ?? 0,
+            mirrored: orientation?.mirrored ?? false,
+          ),
         ),
       ),
     );
@@ -335,15 +344,17 @@ class DuetAnimatedDetectionOverlayState
 
 class _AnimatedBoxPainter extends CustomPainter {
   _AnimatedBoxPainter({
+    required Listenable animation,
     required this.boxes,
     required this.showLabels,
     required this.labelBuilder,
     required this.showTrackIds,
     required this.quarterTurns,
     required this.mirrored,
-  });
+  }) : super(repaint: animation);
 
-  final List<DuetPaintedBox> boxes;
+  /// Read on every paint, so a frame of the animation costs no widget build.
+  final List<DuetPaintedBox> Function() boxes;
   final bool showLabels;
   final DuetDetectionLabelBuilder labelBuilder;
   final bool showTrackIds;
@@ -357,7 +368,7 @@ class _AnimatedBoxPainter extends CustomPainter {
       quarterTurns: quarterTurns,
       mirrored: mirrored,
     );
-    for (final b in boxes) {
+    for (final b in boxes()) {
       final rect = Rect.fromLTRB(
         b.rect.left * size.width,
         b.rect.top * size.height,

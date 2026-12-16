@@ -64,6 +64,12 @@ int32_t TensorDim(const TfLiteTensor* tensor, int32_t dim_index);
 int32_t TensorNumDims(const TfLiteTensor* tensor);
 TfLiteType TensorType(const TfLiteTensor* tensor);
 
+/// Creates an XNNPACK delegate that uses `num_threads` threads, or returns null
+/// when the runtime has none. Its options carry the thread count: the one set on
+/// the interpreter does not reach the operations XNNPACK takes over.
+TfLiteDelegate* XnnpackDelegateCreate(int32_t num_threads);
+void XnnpackDelegateDelete(TfLiteDelegate* delegate);
+
 }  // namespace duet_tfl
 
 // Redirect the C API names at the call sites. Defined after the real

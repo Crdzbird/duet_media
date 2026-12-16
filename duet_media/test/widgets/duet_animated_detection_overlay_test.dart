@@ -52,6 +52,26 @@ void main() {
   setUp(() => source = StreamController<DuetAnalysisResult>.broadcast());
   tearDown(() => source.close());
 
+  testWidgets('frames without boxes schedule no work', (tester) async {
+    await tester.pumpWidget(host());
+    source.add(result([]));
+    await tester.pump();
+    expect(tester.binding.hasScheduledFrame, isFalse);
+  });
+
+  testWidgets('a box that stands still does not keep animating', (
+    tester,
+  ) async {
+    await tester.pumpWidget(host());
+    source.add(result([box(0.1, 0.1)]));
+    await tester.pumpAndSettle();
+    source.add(result([box(0.1, 0.1, score: 0.5)]));
+    await tester.pump();
+    await tester.pump();
+    expect(tester.binding.hasScheduledFrame, isFalse);
+    expect(state(tester).paintedBoxes().single.score, 0.5);
+  });
+
   testWidgets('a new box fades in at its rect', (tester) async {
     await tester.pumpWidget(host());
     source.add(result([box(0.1, 0.1)]));

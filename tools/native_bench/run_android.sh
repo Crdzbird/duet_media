@@ -3,20 +3,22 @@
 # two runtimes or two versions of the native code can be compared exactly.
 #
 # Usage: tools/native_bench/run_android.sh [-d serial] [-l litert_version]
-#                                          [-c cpp_dir] [-n runs]
+#                                          [-c cpp_dir] [-n runs] [-p pace_ms]
 #   -l  LiteRT release to run against, default 2.4.2
 #   -c  native sources to build, default this checkout
+#   -p  start a frame every pace_ms, default 0: one right after the other
 set -euo pipefail
 
 ROOT="$(cd "$(dirname "$0")/../.." && pwd)"
-DEVICE="" LITERT=2.4.2 RUNS=200
+DEVICE="" LITERT=2.4.2 RUNS=200 PACE=0
 CPP="$ROOT/duet_media_android/android/src/main/cpp"
-while getopts "d:l:c:n:" opt; do
+while getopts "d:l:c:n:p:" opt; do
   case "$opt" in
     d) DEVICE="$OPTARG" ;;
     l) LITERT="$OPTARG" ;;
     c) CPP="$OPTARG" ;;
     n) RUNS="$OPTARG" ;;
+    p) PACE="$OPTARG" ;;
     *) exit 2 ;;
   esac
 done
@@ -37,7 +39,7 @@ rm -rf "$CACHE/lib-$LITERT"
 unzip -q -o "$CACHE/litert-$LITERT.aar" 'jni/arm64-v8a/*' -d "$CACHE/lib-$LITERT"
 
 INCLUDES=(-I"$CPP" -I"$ROOT/duet_media_android/android/src/main/cpp/third_party/litert")
-"$CXX" -std=c++17 -O2 -ffast-math -DGUARD_NEST_TFLITE=1 "${INCLUDES[@]}" \
+"$CXX" -std=c++17 -O2 -DGUARD_NEST_TFLITE=1 "${INCLUDES[@]}" \
   "$ROOT/tools/native_bench/detector_bench.cpp" \
   "$CPP"/{bridge,motion_detector,human_detector,object_detector,tflite_runtime}.cpp \
   -static-libstdc++ -llog -o "$CACHE/detector_bench"
@@ -47,9 +49,9 @@ adb -s "$DEVICE" shell "rm -rf $REMOTE && mkdir -p $REMOTE"
 adb -s "$DEVICE" push "$CACHE/detector_bench" "$CACHE/model.tflite" \
   "$CACHE/photo.bgra" "$CACHE/lib-$LITERT"/jni/arm64-v8a/*.so "$REMOTE" >/dev/null
 echo "LiteRT $LITERT on $(adb -s "$DEVICE" shell getprop ro.product.model)"
-for config in "0 1" "0 2" "0 4" "3 1" "3 4"; do
+for config in "0 1" "0 2" "0 3" "0 4" "3 1" "3 4"; do
   # shellcheck disable=SC2086
   set -- $config
   adb -s "$DEVICE" shell "cd $REMOTE && LD_LIBRARY_PATH=. ./detector_bench \
-    model.tflite photo.bgra 640 640 $1 $2 $RUNS"
+    model.tflite photo.bgra 640 640 $1 $2 $RUNS $PACE"
 done

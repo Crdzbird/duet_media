@@ -147,6 +147,7 @@ final class FrameAnalyzer {
         flutterApi: DuetMediaFlutterApi,
         lensDirection: ApiLensDirection,
         cameraId: String,
+        sharedQueue: DispatchQueue? = nil,
         onDetectionEvent: @escaping (Int64) -> Void = { _ in }
     ) {
         self.flutterApi = flutterApi
@@ -154,7 +155,7 @@ final class FrameAnalyzer {
         self.cameraId = cameraId
         self.onDetectionEvent = onDetectionEvent
         self.detectorContext = detector_create()
-        self.analysisQueue = DispatchQueue(
+        self.analysisQueue = sharedQueue ?? DispatchQueue(
             label: "ni.devotion.duet_media.analysis.\(cameraId)",
             qos: .userInitiated
         )
@@ -167,6 +168,10 @@ final class FrameAnalyzer {
     /// Inference thread cap from the last `configure`; replayed on model
     /// hot-swap so a swap never reverts to the auto policy.
     private var analysisThreads: Int32 = 0
+
+    /// Delegate from the last `configure`, as `detector_load_model` takes it:
+    /// 3 is the plain CPU, 0 lets the runtime choose.
+    private var delegatePreference: Int32 = 0
 
     // Motion-gated inference (roadmap P5.1). The model runs only on
     // frames that saw motion, plus a forced run every
@@ -229,6 +234,7 @@ final class FrameAnalyzer {
         // Inference thread cap (roadmap P3.6): 0 = the native auto
         // policy. Stored so a model hot-swap keeps the same cap.
         analysisThreads = Int32(config.analysisThreads ?? 0)
+        delegatePreference = config.preferredDelegate == "cpu" ? 3 : 0
         dutyOnSeconds = max(0, Double(config.analysisDutyOnMs ?? 0) / 1000.0)
         dutyOffSeconds = max(0, Double(config.analysisDutyOffMs ?? 0) / 1000.0)
         // A configure starts the cycle analysing, so the first burst is
@@ -244,6 +250,7 @@ final class FrameAnalyzer {
         cachedObjectClassId = nil
         cachedObjectScore = 0
         let threads = analysisThreads
+        let delegate = delegatePreference
         let modelPath = config.modelPath
         analysisQueue.async { [weak self] in
             guard let self = self else { return }
@@ -257,7 +264,7 @@ final class FrameAnalyzer {
 
             if let path = modelPath {
                 self.modelLoaded =
-                    detector_load_model(self.detectorContext, path, 0, threads) != 0
+                    detector_load_model(self.detectorContext, path, delegate, threads) != 0
                 if !self.modelLoaded {
                     // Per-context message from the C library, read on this
                     // thread immediately after the failing call (the bridge
@@ -301,7 +308,8 @@ final class FrameAnalyzer {
             self.runClassId = -1
             self.runLength = 0
             let loaded = detector_load_model(
-                self.detectorContext, path, 0, self.analysisThreads) != 0
+                self.detectorContext, path, self.delegatePreference,
+                self.analysisThreads) != 0
             if loaded {
                 self.modelLoaded = true
                 onDone(true, "")
@@ -462,30 +470,14 @@ final class FrameAnalyzer {
         let luminance = Double(motionOut[2])
 
         // Human detection (heuristic; depends on the motion diff buffer that
-        // detect_motion_bgra just filled). detect_human still consumes a
-        // caller-extracted full-resolution grayscale frame, so that walk is
-        // kept — but ONLY behind this gate: when human detection is disabled
-        // (the common path) no grayscale is ever extracted.
+        // detect_motion_bgra just filled).
         var humanDetected = false
         var humanConfidence: Double = 0.0
 
         if enableHumanDetection && motionDetected {
-            let grayscale = extractGrayscale(
-                from: bgra, width: width, height: height,
-                bytesPerRow: bytesPerRow
+            let humanResult = detect_human_bgra(
+                detectorContext, bgra, Int32(width), Int32(height), Int32(bytesPerRow)
             )
-            let humanResult = grayscale.withUnsafeBufferPointer { ptr -> HumanResult in
-                guard let grayBase = ptr.baseAddress else {
-                    return HumanResult(human_detected: 0, detection_count: 0, confidence: 0)
-                }
-                return detect_human(
-                    detectorContext,
-                    grayBase,
-                    Int32(width),
-                    Int32(height),
-                    Int32(width)
-                )
-            }
             humanDetected = humanResult.human_detected != 0
             humanConfidence = Double(humanResult.confidence)
         }
@@ -637,36 +629,5 @@ final class FrameAnalyzer {
         (actions?.takePhoto ?? false)
             || (actions?.startRecording ?? false)
             || (actions?.startStreaming ?? false)
-    }
-
-    /// Extracts tightly packed grayscale bytes from a locked BGRA base
-    /// address using a fast luminance approximation: (R + G + G + B) >> 2.
-    ///
-    /// This full-frame walk exists ONLY for the heuristic human detector,
-    /// whose native entry point (detect_human) consumes a caller-provided
-    /// full-resolution grayscale frame. It runs solely when
-    /// enableHumanDetection is true AND motion was detected; the common path
-    /// gets motion + luminance from detect_motion_bgra without ever
-    /// extracting grayscale. The caller must hold the pixel-buffer lock.
-    private func extractGrayscale(
-        from ptr: UnsafePointer<UInt8>,
-        width: Int,
-        height: Int,
-        bytesPerRow: Int
-    ) -> [UInt8] {
-        var grayscale = [UInt8](repeating: 0, count: width * height)
-
-        for y in 0..<height {
-            for x in 0..<width {
-                let offset = y * bytesPerRow + x * 4
-                // BGRA: B=0, G=1, R=2, A=3
-                let b = Int(ptr[offset])
-                let g = Int(ptr[offset + 1])
-                let r = Int(ptr[offset + 2])
-                grayscale[y * width + x] = UInt8((r + g + g + b) >> 2)
-            }
-        }
-
-        return grayscale
     }
 }

@@ -8,7 +8,6 @@
 // exports the TfLiteXNNPackDelegate* symbols), so the typed delegate API is
 // available directly.
 #include <TensorFlowLiteC/TensorFlowLiteC.h>
-#define GN_XNNPACK_HEADER 1
 #else
 // LiteRT (the maintained TFLite distribution) lays its headers out under
 // tflite/; the older TensorFlow Lite releases used tensorflow/lite/. Probe
@@ -18,22 +17,6 @@
 #include "tflite/core/c/c_api.h"
 #else
 #include "tensorflow/lite/core/c/c_api.h"
-#endif
-#if defined(__has_include) && \
-    __has_include("tflite/delegates/xnnpack/xnnpack_delegate.h")
-#include "tflite/delegates/xnnpack/xnnpack_delegate.h"
-#define GN_XNNPACK_HEADER 1
-#elif defined(__has_include) && \
-    __has_include("tensorflow/lite/delegates/xnnpack/xnnpack_delegate.h")
-#include "tensorflow/lite/delegates/xnnpack/xnnpack_delegate.h"
-#define GN_XNNPACK_HEADER 1
-#else
-// Neither header layout ships xnnpack_delegate.h (the LiteRT artifact does not),
-// but the LiteRT library exports the symbols. Resolve them at runtime
-// via dlsym so the build never depends on the header and still works
-// against a .so built without XNNPACK.
-#include <dlfcn.h>
-#define GN_XNNPACK_HEADER 0
 #endif
 #endif
 
@@ -281,13 +264,18 @@ bool object_detector_load(DetectorContext* ctx, const char* model_path,
     // phones each extra thread parks another big core at high clock, so
     // trading a little latency for fewer threads is the main lever an app
     // has against sustained heat. Two concurrent analyzers in dual mode
-    // double whatever is chosen here. Auto (<= 0) keeps the historical
-    // policy: min(4, hardware_concurrency / 2), floor 2.
+    // double whatever is chosen here. Auto (<= 0) is 1 on Android, where
+    // more threads cost more CPU time at camera pace, see
+    // baselines/detection-0.10.md, and min(4, cores / 2), floor 2, elsewhere.
     int32_t num_threads = requested_threads;
     if (num_threads <= 0) {
+#if defined(__ANDROID__)
+        num_threads = 1;
+#else
         const unsigned hc = std::thread::hardware_concurrency();
         num_threads = static_cast<int32_t>(
             std::min(4u, std::max(2u, hc / 2u)));
+#endif
     } else if (num_threads > 8) {
         num_threads = 8;
     }
@@ -309,24 +297,16 @@ bool object_detector_load(DetectorContext* ctx, const char* model_path,
         const char* name;
     };
     auto make_xnnpack = [&]() -> Rung {
-#if GN_XNNPACK_HEADER
+#if defined(__ANDROID__)
+        return {duet_tfl::XnnpackDelegateCreate(num_threads),
+                &duet_tfl::XnnpackDelegateDelete, "xnnpack"};
+#else
         TfLiteXNNPackDelegateOptions xo = TfLiteXNNPackDelegateOptionsDefault();
         xo.num_threads = num_threads;
         xo.flags |= TFLITE_XNNPACK_DELEGATE_FLAG_QS8 |
                     TFLITE_XNNPACK_DELEGATE_FLAG_QU8;
         return {TfLiteXNNPackDelegateCreate(&xo),
                 &TfLiteXNNPackDelegateDelete, "xnnpack"};
-#else
-        using XnnCreateFn = TfLiteDelegate* (*)(const void*);
-        using XnnDeleteFn = void (*)(TfLiteDelegate*);
-        auto create_fn = reinterpret_cast<XnnCreateFn>(
-            dlsym(RTLD_DEFAULT, "TfLiteXNNPackDelegateCreate"));
-        auto delete_fn = reinterpret_cast<XnnDeleteFn>(
-            dlsym(RTLD_DEFAULT, "TfLiteXNNPackDelegateDelete"));
-        if (create_fn == nullptr || delete_fn == nullptr) {
-            return {nullptr, nullptr, "xnnpack"};
-        }
-        return {create_fn(nullptr), delete_fn, "xnnpack"};
 #endif
     };
 

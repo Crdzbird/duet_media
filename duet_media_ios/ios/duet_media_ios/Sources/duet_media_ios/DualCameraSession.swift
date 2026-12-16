@@ -23,6 +23,12 @@ final class DualCameraSession: NSObject, CameraSessionProtocol {
     private let backVideoQueue = DispatchQueue(label: "com.duetMedia.dualCamera.backVideo")
     private let audioQueue = DispatchQueue(label: "com.duetMedia.dualCamera.audio")
 
+    /// Both analyzers work here, one after the other. Two inferences at the
+    /// same time compete for the same cores and both take longer.
+    private let analysisQueue = DispatchQueue(
+        label: "com.duetMedia.dualCamera.analysis", qos: .userInitiated
+    )
+
     private let frontTexture: FlutterCameraTexture
     private let backTexture: FlutterCameraTexture
     private let frontTextureId: Int64
@@ -1066,7 +1072,8 @@ final class DualCameraSession: NSObject, CameraSessionProtocol {
         let analyzer = FrameAnalyzer(
             flutterApi: flutterApi,
             lensDirection: lensDirection,
-            cameraId: cameraId
+            cameraId: cameraId,
+            sharedQueue: analysisQueue
         ) { [weak self] classId in
             guard let self = self,
                 let actions = classActions[classId] ?? actions

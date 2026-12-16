@@ -427,6 +427,9 @@ class SingleCameraSession(
     // refreshRepeatingRequest() checks captureSession first.
     private var repeatingBuilder: CaptureRequest.Builder? = null
 
+    /** The analysis surface inside [repeatingBuilder]. Camera-thread confined. */
+    private var analysisTarget: AnalysisTarget? = null
+
     // -------------------------------------------------------------------------
     // CameraSession interface
     // -------------------------------------------------------------------------
@@ -1135,7 +1138,19 @@ class SingleCameraSession(
     }
 
     override fun setAnalysisSuspended(suspended: Boolean) {
-        frameAnalyzer?.suspended = suspended
+        runOnCameraThread {
+            frameAnalyzer?.suspended = suspended
+            refreshAnalysisTarget()
+        }
+    }
+
+    /** Whether the analyzer or the streamer reads frames now. */
+    private fun analysisFramesWanted(): Boolean =
+        frameStreamer != null || frameAnalyzer?.suspended == false
+
+    /** Stops the camera producing analysis frames nobody reads, and back. */
+    private fun refreshAnalysisTarget() {
+        if (analysisTarget?.update(analysisFramesWanted()) == true) refreshRepeatingRequest()
     }
 
     override fun stopFrameAnalysis() {
@@ -1833,6 +1848,7 @@ class SingleCameraSession(
      * [rebuild] false leaves the session rebuild to the caller.
      */
     private fun ensureYuvPipeline(allowShrink: Boolean = true, rebuild: Boolean = true) {
+        refreshAnalysisTarget()
         val wanted = YuvFramePipeline.sourceSizeFor(
             characteristics(),
             frameStreamer?.liveRequest,
@@ -2076,7 +2092,10 @@ class SingleCameraSession(
                     closeRetiredYuvPipelines()
                     try {
                         val builder = device.createCaptureRequest(CameraDevice.TEMPLATE_PREVIEW)
-                        repeatingTargets.forEach(builder::addTarget)
+                        previewSurface?.let(builder::addTarget)
+                        analysisTarget = AnalysisTarget(
+                            builder, analysisSurface, required = previewSurface == null,
+                        ).also { it.update(analysisFramesWanted()) }
                         // Central control-state application: torch/zoom/
                         // regions (and the AF mode) survive every rebuild.
                         controlState.applyTo(builder)
@@ -2261,7 +2280,8 @@ class SingleCameraSession(
                         val builder = device.createCaptureRequest(CameraDevice.TEMPLATE_RECORD)
                         previewSurface?.let { builder.addTarget(it) }
                         builder.addTarget(recorderSurface)
-                        analysisSurface?.let { builder.addTarget(it) }
+                        analysisTarget = AnalysisTarget(builder, analysisSurface)
+                            .also { it.update(analysisFramesWanted()) }
                         // Central control-state application: torch/zoom/
                         // regions (and the AF mode) survive every rebuild.
                         controlState.applyTo(builder)
