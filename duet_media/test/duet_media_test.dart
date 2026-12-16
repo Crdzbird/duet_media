@@ -122,9 +122,7 @@ void main() {
 
       await media.startRecording(audioEnabled: false);
 
-      verify(
-        () => mockPlatform.startRecording(audioEnabled: false),
-      ).called(1);
+      verify(() => mockPlatform.startRecording(audioEnabled: false)).called(1);
     });
 
     test('startFrameAnalysis forwards the config', () async {
@@ -201,10 +199,8 @@ void main() {
 
     test('setFocusPoint delegates the offset', () async {
       when(
-        () => mockPlatform.setFocusPoint(
-          any(),
-          cameraId: any(named: 'cameraId'),
-        ),
+        () =>
+            mockPlatform.setFocusPoint(any(), cameraId: any(named: 'cameraId')),
       ).thenAnswer((_) async {});
 
       await media.setFocusPoint(const Offset(0.4, 0.6));

@@ -10,14 +10,12 @@ import 'package:duet_media/src/tracking/duet_detection_zones.dart';
 /// ```
 extension DuetTrackedStream on Stream<DuetTrackedFrame> {
   /// One event per object that entered the frame.
-  Stream<DuetObjectEntered> get entered => expand(
-    (frame) => frame.events.whereType<DuetObjectEntered>(),
-  );
+  Stream<DuetObjectEntered> get entered =>
+      expand((frame) => frame.events.whereType<DuetObjectEntered>());
 
   /// One event per object that left the frame.
-  Stream<DuetObjectExited> get exited => expand(
-    (frame) => frame.events.whereType<DuetObjectExited>(),
-  );
+  Stream<DuetObjectExited> get exited =>
+      expand((frame) => frame.events.whereType<DuetObjectExited>());
 
   /// Zone occupancy and crossing events; see [DuetZoneMonitor.bind].
   Stream<DuetZoneFrame> inZones(

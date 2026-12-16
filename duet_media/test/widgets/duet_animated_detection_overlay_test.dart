@@ -88,10 +88,7 @@ void main() {
     expect(mid.rect.left, lessThan(0.19));
 
     await tester.pumpAndSettle();
-    expect(
-      state(tester).paintedBoxes().single.rect.left,
-      closeTo(0.2, 1e-9),
-    );
+    expect(state(tester).paintedBoxes().single.rect.left, closeTo(0.2, 1e-9));
   });
 
   testWidgets('an exited track fades out and is removed', (tester) async {
@@ -142,9 +139,7 @@ void main() {
   testWidgets('per-class colors are stable and overridable', (tester) async {
     // Defaults: distinct classes get distinct hues.
     expect(
-      DuetAnimatedDetectionOverlay.defaultColorFor(
-        DuetDetectedObject.person,
-      ),
+      DuetAnimatedDetectionOverlay.defaultColorFor(DuetDetectedObject.person),
       isNot(
         DuetAnimatedDetectionOverlay.defaultColorFor(DuetDetectedObject.dog),
       ),
@@ -154,10 +149,7 @@ void main() {
     source.add(result([box(0.1, 0.1)]));
     await tester.pump();
     await tester.pump(const Duration(milliseconds: 50));
-    expect(
-      state(tester).paintedBoxes().single.color,
-      const Color(0xFF123456),
-    );
+    expect(state(tester).paintedBoxes().single.color, const Color(0xFF123456));
     await tester.pumpAndSettle();
   });
 

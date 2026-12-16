@@ -16,9 +16,7 @@ void main() {
 
   setUp(() async {
     host = FakeHostApi();
-    controller = DuetCameraController(
-      media: realMedia(host),
-    );
+    controller = DuetCameraController(media: realMedia(host));
     await controller.initialize(mode: const SingleCameraMode(cameraId: '0'));
   });
 

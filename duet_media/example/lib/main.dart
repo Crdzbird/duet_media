@@ -303,10 +303,7 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
       final back = caps.cameras.firstWhere(
         (c) => c.lensDirection == DuetLensDirection.back,
       );
-      return DualCameraMode(
-        frontCameraId: front.id,
-        backCameraId: back.id,
-      );
+      return DualCameraMode(frontCameraId: front.id, backCameraId: back.id);
     }
     final camera = caps.cameras.firstWhere(
       (c) => c.lensDirection == DuetLensDirection.back,
@@ -637,9 +634,7 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
           ),
           IconButton(
             tooltip: 'Manual stream',
-            icon: Icon(
-              value.isStreaming ? Icons.cast_connected : Icons.cast,
-            ),
+            icon: Icon(value.isStreaming ? Icons.cast_connected : Icons.cast),
             onPressed: value.isPreviewing ? _toggleManualStream : null,
           ),
           PopupMenuButton<String>(
@@ -678,13 +673,11 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
             initialValue: _detectionCamera,
             enabled: !value.isAnalyzing,
             tooltip: 'Detection camera',
-            icon: Icon(
-              switch (_detectionCamera) {
-                DuetDetectionCamera.back => Icons.camera_rear,
-                DuetDetectionCamera.front => Icons.camera_front,
-                DuetDetectionCamera.both => Icons.cameraswitch,
-              },
-            ),
+            icon: Icon(switch (_detectionCamera) {
+              DuetDetectionCamera.back => Icons.camera_rear,
+              DuetDetectionCamera.front => Icons.camera_front,
+              DuetDetectionCamera.both => Icons.cameraswitch,
+            }),
             onSelected: (v) => setState(() => _detectionCamera = v),
             // Same gating as the streaming target, and for the same
             // reason: a single-camera session analyses only its own
@@ -776,23 +769,20 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
                         _perfStats.isEmpty
                             ? 'perf: no analysis running'
                             : _perfStats
-                                  .map(
-                                    (s) {
-                                      final fps = s.analyzedFps.toStringAsFixed(
-                                        1,
-                                      );
-                                      final drop = (s.droppedRatio * 100)
-                                          .toStringAsFixed(0);
-                                      final copy = (s.stagingCopyUs / 1000)
-                                          .toStringAsFixed(1);
-                                      final analyze =
-                                          (s.nativeAnalysisUs / 1000)
-                                              .toStringAsFixed(1);
-                                      return 'cam ${s.cameraId}: ${fps}fps '
-                                          'drop $drop% copy ${copy}ms '
-                                          'analyze ${analyze}ms';
-                                    },
-                                  )
+                                  .map((s) {
+                                    final fps = s.analyzedFps.toStringAsFixed(
+                                      1,
+                                    );
+                                    final drop = (s.droppedRatio * 100)
+                                        .toStringAsFixed(0);
+                                    final copy = (s.stagingCopyUs / 1000)
+                                        .toStringAsFixed(1);
+                                    final analyze = (s.nativeAnalysisUs / 1000)
+                                        .toStringAsFixed(1);
+                                    return 'cam ${s.cameraId}: ${fps}fps '
+                                        'drop $drop% copy ${copy}ms '
+                                        'analyze ${analyze}ms';
+                                  })
                                   .join('\n'),
                         style: const TextStyle(
                           fontSize: 11,

@@ -6,9 +6,7 @@ import 'two_camera_host_api.dart';
 
 /// A controller over the real platform implementation talking to [host],
 /// initialized on the back camera and previewing.
-Future<DuetCameraController> previewingController(
-  TwoCameraHostApi host,
-) async {
+Future<DuetCameraController> previewingController(TwoCameraHostApi host) async {
   final controller = DuetCameraController(
     media: DuetMedia(platform: MethodChannelDuetMedia(hostApi: host)),
   );

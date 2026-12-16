@@ -23,21 +23,17 @@ enum DuetZoneAnchor {
 /// up with detections for free).
 class DuetDetectionZone {
   /// Creates a zone from a polygon (3+ vertices, implicitly closed).
-  DuetDetectionZone({
-    required this.name,
-    required this.polygon,
-  }) : assert(polygon.length >= 3, 'a zone needs at least 3 vertices');
+  DuetDetectionZone({required this.name, required this.polygon})
+    : assert(polygon.length >= 3, 'a zone needs at least 3 vertices');
 
   /// Convenience axis-aligned rectangular zone.
-  DuetDetectionZone.rect({
-    required this.name,
-    required Rect rect,
-  }) : polygon = [
-         rect.topLeft,
-         rect.topRight,
-         rect.bottomRight,
-         rect.bottomLeft,
-       ];
+  DuetDetectionZone.rect({required this.name, required Rect rect})
+    : polygon = [
+        rect.topLeft,
+        rect.topRight,
+        rect.bottomRight,
+        rect.bottomLeft,
+      ];
 
   /// Identifies the zone in events (unique per monitor).
   final String name;
@@ -111,10 +107,8 @@ final class DuetZoneEntered extends DuetZoneEvent {
 /// frame entirely.
 final class DuetZoneExited extends DuetZoneEvent {
   /// Creates a zone-exited event.
-  const DuetZoneExited({
-    required DuetDetectionZone zone,
-    required int trackId,
-  }) : super._(zone, trackId);
+  const DuetZoneExited({required DuetDetectionZone zone, required int trackId})
+    : super._(zone, trackId);
 }
 
 /// Per-frame zone snapshot: which tracked detections are in each zone,

@@ -85,9 +85,5 @@ final class FakeHostApi extends DuetMediaHostApi {
   }
 
   @override
-  Future<void> setExposurePoint(
-    double? x,
-    double? y,
-    String? cameraId,
-  ) async {}
+  Future<void> setExposurePoint(double? x, double? y, String? cameraId) async {}
 }
