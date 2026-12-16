@@ -1,8 +1,8 @@
 #!/usr/bin/env bash
 # Builds the example WITHOUT duet_media_detection and asserts the TFLite
-# runtime really is absent from the APK (roadmap D7).
+# runtime really is absent from the APK.
 #
-# This is the configuration that pays for Part 3 — 4.41 MB per ABI — and
+# This is the configuration that pays for Part 3 - 4.41 MB per ABI - and
 # it is exactly the kind of second configuration that rots silently: the
 # default build keeps working, so nothing fails until an app that omits
 # the package tries to ship. A build that merely succeeds is not enough
@@ -10,7 +10,7 @@
 #
 # The example declares duet_media_detection as a path dependency, so the
 # opt-out is modelled by removing that dependency and building the same
-# app — which is what an app author does.
+# app - which is what an app author does.
 set -euo pipefail
 
 ROOT="$(cd "$(dirname "$0")/.." && pwd)"
@@ -18,7 +18,7 @@ EXAMPLE="$ROOT/duet_media/example"
 PUBSPEC="$EXAMPLE/pubspec.yaml"
 BACKUP="$(mktemp)"
 
-# Restore the pubspec whatever happens — this script is meant to be
+# Restore the pubspec whatever happens - this script is meant to be
 # runnable on a working tree, not just a disposable CI checkout.
 cleanup() {
     cp "$BACKUP" "$PUBSPEC"
@@ -67,7 +67,7 @@ if [ "$tflite" -ne 0 ]; then
     status=1
 fi
 if [ "$ours" -lt 1 ]; then
-    echo "FAIL: libduet_media_native.so is missing — this APK proves nothing" >&2
+    echo "FAIL: libduet_media_native.so is missing - this APK proves nothing" >&2
     status=1
 fi
 

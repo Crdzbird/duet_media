@@ -413,6 +413,7 @@ internal class DualCameraSession(
     }
 
     private fun endRecording() {
+        if (recorder.isRunning) units.forEach { it.stopFrames() }
         if (!recorder.stop()) return
         manager.sendStateChanged("previewing")
         restorePreviews()

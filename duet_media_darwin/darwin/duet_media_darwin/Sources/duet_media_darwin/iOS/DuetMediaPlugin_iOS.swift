@@ -138,7 +138,7 @@ public class DuetMediaPlugin: NSObject, FlutterPlugin, DuetMediaHostApi {
         ) { _ in }
     }
 
-    // MARK: - DuetMediaHostApi (synchronous — lightweight, safe on main)
+    // MARK: - DuetMediaHostApi (synchronous - lightweight, safe on main)
 
     func getPlatformName() throws -> String {
         return "iOS"
@@ -159,7 +159,7 @@ public class DuetMediaPlugin: NSObject, FlutterPlugin, DuetMediaHostApi {
     }
 
     // These mutate session state (timers, analyzer, config). Confine that
-    // mutation to cameraQueue — the same queue as initialize/start/stop — so
+    // mutation to cameraQueue - the same queue as initialize/start/stop - so
     // it does not race those operations from the main thread. The nil-check
     // stays synchronous so the `throws` contract is preserved.
     func startAutoCapture(config: ApiAutoCaptureConfig) throws {
@@ -177,12 +177,12 @@ public class DuetMediaPlugin: NSObject, FlutterPlugin, DuetMediaHostApi {
     }
 
     // Analysis/streaming lifecycle. The state mutation stays confined to
-    // cameraQueue — the same queue as initialize/start/stop — and the
+    // cameraQueue - the same queue as initialize/start/stop - and the
     // completion fires on the main thread once that mutation has run (the
     // same delivery as every other async host method below, via
     // runInBackground). The completion only acknowledges the dispatch:
-    // failures that surface later inside the analyzer — e.g. a TFLite model
-    // that fails to load — are reported through the event channel as
+    // failures that surface later inside the analyzer - e.g. a TFLite model
+    // that fails to load - are reported through the event channel as
     // `model_load_failed` error events, not through this completion.
     func startFrameAnalysis(
         config: ApiFrameAnalysisConfig,
@@ -222,7 +222,7 @@ public class DuetMediaPlugin: NSObject, FlutterPlugin, DuetMediaHostApi {
                         atFileURL: url)
                     : PHAssetChangeRequest.creationRequestForAssetFromImage(
                         atFileURL: url)
-                // PhotoKit-level location covers photos AND videos —
+                // PhotoKit-level location covers photos AND videos -
                 // richer than EXIF-only enrichment.
                 if let lat = latitude, let lng = longitude {
                     request?.location = CLLocation(
@@ -230,7 +230,7 @@ public class DuetMediaPlugin: NSObject, FlutterPlugin, DuetMediaHostApi {
                 }
                 placeholder = request?.placeholderForCreatedAsset
                 // Album grouping: create-or-reuse needs a fetch +
-                // conditional create; kept minimal — the album parameter
+                // conditional create; kept minimal - the album parameter
                 // shapes Android's folder layout, and iOS assets land in
                 // the library root (Recents).
                 _ = album
@@ -293,13 +293,13 @@ public class DuetMediaPlugin: NSObject, FlutterPlugin, DuetMediaHostApi {
         }
     }
 
-    // MARK: - DuetMediaHostApi (async — dispatched to background queue)
+    // MARK: - DuetMediaHostApi (async - dispatched to background queue)
 
     func initialize(
         mode: ApiCameraMode,
         primaryResolution: ApiResolutionConfig?,
         secondaryResolution: ApiResolutionConfig?,
-        // previewEnabled is an Android knob (roadmap P5.6): this
+        // previewEnabled is an Android knob: this
         // platform feeds preview and analysis from ONE video output, so
         // there is no separate preview stream to switch off.
         previewEnabled: Bool?,
@@ -371,7 +371,7 @@ public class DuetMediaPlugin: NSObject, FlutterPlugin, DuetMediaHostApi {
         background: ApiBackgroundRecordingConfig?,
         completion: @escaping (Result<Void, Error>) -> Void
     ) {
-        // engine is Android's P3.4 knob; AVAssetWriter already provides
+        // The engine only matters on Android. AVAssetWriter already provides
         // per-frame control, so both values behave identically here.
         // Composite recording is Android-only until the Metal compositor
         // lands (gated on physical-device validation with the iOS batch).
@@ -497,7 +497,7 @@ public class DuetMediaPlugin: NSObject, FlutterPlugin, DuetMediaHostApi {
 
     // Control calls hop to cameraQueue (serialized with every other host
     // call), then into the session's own queue where the device mutation
-    // happens; the session's completion is posted back to the main thread —
+    // happens; the session's completion is posted back to the main thread -
     // the same delivery pattern as takePicture.
 
     func setTorch(

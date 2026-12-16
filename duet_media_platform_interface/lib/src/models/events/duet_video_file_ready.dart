@@ -1,4 +1,4 @@
-part of 'duet_capture_event.dart';
+part of '../duet_capture_event.dart';
 
 /// A video recording has been finalized and the file is ready.
 final class VideoFileReady extends DuetCaptureEvent {

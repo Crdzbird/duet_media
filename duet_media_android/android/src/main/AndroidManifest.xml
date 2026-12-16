@@ -13,7 +13,7 @@
              consuming app would inherit them and owe Google Play a
              foreground-service declaration, including apps that never
              record in the background. Apps that use the feature add them
-             themselves — see the plugin README. -->
+             themselves - see the plugin README. -->
         <service
             android:name="ni.devotion.duet_media.RecordingForegroundService"
             android:exported="false"

@@ -1,0 +1,37 @@
+import 'package:duet_media/src/widgets/duet_camera_preview.dart';
+import 'package:duet_media/src/widgets/preview_camera_target.dart';
+
+/// What a [DuetCameraPreview] shows and where its gestures go, worked out
+/// from its parameters.
+extension PreviewSource on DuetCameraPreview {
+  bool get _isPrimary => camera == DuetPreviewCamera.primary;
+
+  /// The texture to render, or null when the secondary camera is asked for
+  /// in a single-camera session.
+  int? get textureId => _isPrimary ? textureIds.primary : textureIds.secondary;
+
+  /// Width over height of the displayed image.
+  double get aspectRatio => _isPrimary
+      ? textureIds.primaryAspectRatio
+      : textureIds.secondaryAspectRatio;
+
+  /// Clockwise quarter turns to apply to the texture.
+  int get quarterTurns => ((rotationDegrees ?? _orientation) ~/ 90) % 4;
+
+  int get _orientation => _isPrimary
+      ? textureIds.primaryOrientation
+      : textureIds.secondaryOrientation;
+
+  /// The camera the gestures drive.
+  PreviewCameraTarget get target => PreviewCameraTarget(
+    media: controller?.media ?? media,
+    controller: controller,
+    cameraId: cameraId,
+  );
+
+  /// Whether the gestures of [other] go to the same camera.
+  bool drivesSameCameraAs(DuetCameraPreview other) =>
+      cameraId == other.cameraId &&
+      controller == other.controller &&
+      media == other.media;
+}

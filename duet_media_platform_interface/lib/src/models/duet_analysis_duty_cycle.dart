@@ -5,7 +5,7 @@ import 'package:equatable/equatable.dart';
 /// Power scales with the duty ratio: analysing 2 s in every 10 does
 /// roughly a fifth of the work. Unlike a cadence target, which spreads
 /// the same coverage more thinly, this trades whole spans of blindness
-/// for idle time — the honest shape for battery-first monitoring, where
+/// for idle time - the honest shape for battery-first monitoring, where
 /// a check every few seconds is enough and continuous attention is not.
 ///
 /// The camera keeps running; only analysis pauses, so nothing has to be

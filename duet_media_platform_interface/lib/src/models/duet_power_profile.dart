@@ -9,7 +9,7 @@
 /// single camera, static scene.
 enum DuetPowerProfile {
   /// Lowest power. Analysis CPU measured at ~0.24 cores versus ~0.76
-  /// ungated — the same cost as running no model at all — by inferring
+  /// ungated - the same cost as running no model at all - by inferring
   /// only on motion, holding analysis to ~20% of the frame budget, and
   /// shedding cadence one thermal rung earlier than the other profiles.
   ///
@@ -20,7 +20,7 @@ enum DuetPowerProfile {
   ///
   /// Best suited to scenes that MOVE. On a mostly-still scene,
   /// `modelOnMotionOnly` on its own measured the same power at four
-  /// times the analysed cadence — gating removes the inference, after
+  /// times the analysed cadence - gating removes the inference, after
   /// which eco's extra cadence reduction only costs responsiveness.
   eco,
 
@@ -31,7 +31,7 @@ enum DuetPowerProfile {
 
   /// Maximum responsiveness: analyse every frame with no load cap. The
   /// right choice for short interactive sessions, and the wrong one for
-  /// anything sustained — this is roughly the configuration that gets
+  /// anything sustained - this is roughly the configuration that gets
   /// devices hot.
   performance,
 }

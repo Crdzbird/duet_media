@@ -15,7 +15,7 @@ dependencies:
     # the parent directory to use the current plugin's version.
     path: ../
   # Brings the detection runtime in. Remove it and the app still
-  # builds — motion/human analysis keeps working, object detection
+  # builds - motion/human analysis keeps working, object detection
   # reports itself unavailable, and the APK loses about 5.9 MB per ABI.
   duet_media_detection:
     path: ../../duet_media_detection

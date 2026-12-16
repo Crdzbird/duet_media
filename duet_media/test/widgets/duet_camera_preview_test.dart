@@ -67,8 +67,6 @@ void main() {
           DuetCameraPreview(
             media: media,
             textureIds: dualIds,
-            // Double-tap holds single taps for its detection window, which
-            // test timers never advance past — same as the tap tests.
             doubleTapResetsZoom: false,
             onLockChanged: (l) => locked = l,
           ),
@@ -76,7 +74,6 @@ void main() {
       );
       final center = tester.getCenter(find.byType(DuetCameraPreview));
       final gesture = await tester.startGesture(center);
-      // Hold past the long-press timeout without moving.
       await tester.pump(const Duration(milliseconds: 600));
       await gesture.up();
       await tester.pumpAndSettle();
@@ -98,7 +95,6 @@ void main() {
         ),
       ).called(1);
       expect(locked, isTrue);
-      // The tap-up ending the press must NOT immediately release the lock.
       verifyNever(
         () => mockPlatform.setFocusMode(
           DuetFocusMode.auto,
@@ -114,8 +110,6 @@ void main() {
           DuetCameraPreview(
             media: media,
             textureIds: dualIds,
-            // Double-tap holds single taps for its detection window, which
-            // test timers never advance past — same as the tap tests.
             doubleTapResetsZoom: false,
             onLockChanged: (l) => locked = l,
           ),
@@ -144,7 +138,6 @@ void main() {
         ),
       ).called(1);
       expect(locked, isFalse);
-      // Focus point sent twice: once by the long-press, once by the tap.
       verify(
         () =>
             mockPlatform.setFocusPoint(any(), cameraId: any(named: 'cameraId')),
@@ -329,7 +322,6 @@ void main() {
       );
       await tester.pump(const Duration(milliseconds: 100));
       expect(ringFinder, findsOneWidget);
-      // After the fade-out window the ring is gone.
       await tester.pump(const Duration(seconds: 1));
       await tester.pumpAndSettle();
       expect(ringFinder, findsNothing);
@@ -374,7 +366,6 @@ void main() {
       final center = tester.getCenter(find.byType(DuetCameraPreview));
       await pinch(tester, center: center, spread: 60);
 
-      // 20px -> 60px spread is a 3x scale.
       expect(lastZoom, isNotNull);
       expect(lastZoom, closeTo(3.0, 0.2));
       final sent = verify(
@@ -429,9 +420,6 @@ void main() {
       final center = tester.getCenter(find.byType(DuetCameraPreview));
       await pinch(tester, center: center, spread: 60);
 
-      // The first call is blocked, so all interim values must have been
-      // coalesced: strictly fewer channel calls than gesture updates, and
-      // completing the backlog drains to exactly the final value.
       expect(completers.length, 1);
       completers.single.complete();
       await tester.pumpAndSettle();

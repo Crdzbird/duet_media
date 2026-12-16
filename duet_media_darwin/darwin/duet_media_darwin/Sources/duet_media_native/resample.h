@@ -3,17 +3,17 @@
 // Separable letterboxed bilinear resampler for the detection preprocessor.
 //
 // Header-only and free of any TFLite dependency, so the host test harness
-// (tools/native_tests) can differential-test it — including the NEON path,
-// which host arm64 exercises natively — without linking the interpreter.
+// (tools/native_tests) can differential-test it - including the NEON path,
+// which host arm64 exercises natively - without linking the interpreter.
 //
 // Math contract: bit-exact with the original 2D bilerp-per-pixel loops.
-// Both decompose the same way — a Q8 horizontal blend producing
+// Both decompose the same way - a Q8 horizontal blend producing
 // (256-fx)*p0 + fx*p1 (<= 65280, fits u16), then a Q8 vertical blend
-// ((256-fy)*top + fy*bot + 2^15) >> 16 — the separable form just computes
+// ((256-fy)*top + fy*bot + 2^15) >> 16 - the separable form just computes
 // each horizontal row once (cached across the 1-2 destination rows that
 // consume it) instead of twice per output pixel, and the vertical blend
 // runs over contiguous u16 rows, which NEON eats 8 lanes at a time
-// (vmull/vmlal + vrshrn — the rounding shift matches the scalar +2^15>>16
+// (vmull/vmlal + vrshrn - the rounding shift matches the scalar +2^15>>16
 // exactly).
 //
 // Consumed by object_detector.cpp; keep the Android and iOS copies of this
@@ -44,7 +44,7 @@ struct AxisTap {
     int32_t f;
 };
 
-/// Cached tap table. Rebuilt only when (src, dst, pixel_stride) change —
+/// Cached tap table. Rebuilt only when (src, dst, pixel_stride) change -
 /// camera dimensions are fixed for a session, so this runs once, not per
 /// frame. The pixel stride is baked into the tap indices, which is why it
 /// is part of the cache key (a stale table would double-multiply it).
@@ -187,7 +187,7 @@ struct RowCache {
 
     /// Returns horizontal-pass rows for source rows `a` and `b` (b may equal
     /// a at the borders), computing misses via `compute(src_row_index, out)`.
-    /// Both pointers stay valid until the next get2 — the second fill can
+    /// Both pointers stay valid until the next get2 - the second fill can
     /// never evict the first's slot.
     template <typename ComputeFn>
     void get2(int32_t a, int32_t b, ComputeFn&& compute,
@@ -242,7 +242,7 @@ inline uint8_t clamp_u8(int32_t v) {
 }
 
 // ---------------------------------------------------------------------------
-// Entry points — resample the frame into the letterbox content region of an
+// Entry points - resample the frame into the letterbox content region of an
 // in_w x in_h x3 RGB buffer (margins are the caller's, via
 // fill_letterbox_margins).
 // ---------------------------------------------------------------------------

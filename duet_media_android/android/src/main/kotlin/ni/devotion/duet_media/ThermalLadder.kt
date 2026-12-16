@@ -1,7 +1,7 @@
 package ni.devotion.duet_media
 
 /**
- * Thermal degradation ladder (roadmap P3.2), shared by both sessions.
+ * Thermal degradation ladder, shared by both sessions.
  * Policy: shave analysis cadence first (cheapest quality loss), stream fps
  * second, and only at emergency finalize recordings and stop analysis -
  * the OS is about to kill the camera at that point anyway.
@@ -19,7 +19,7 @@ object ThermalLadder {
     /**
      * Analysis-skip multiplier for [status] (1 = full cadence).
      *
-     * [ecoBias] (the `eco` power profile, roadmap P5.2) shifts the
+     * [ecoBias] (the `eco` power profile) shifts the
      * ladder one rung earlier, so cadence is shed while the device is
      * merely warm instead of waiting for it to be hot. Reacting at
      * MODERATE means the heat has already been produced; eco trades a

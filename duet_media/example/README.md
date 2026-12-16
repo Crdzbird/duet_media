@@ -14,8 +14,8 @@ on-device detection with auto-actions, and JPEG frame streaming.
 | `lib/detection_model.dart` | Downloads and caches the TFLite model |
 | `lib/widgets.dart` | Presentation widgets (status bar, stream thumbnail, ...) |
 | `integration_test/hardware_smoke_test.dart` | Lifecycle smoke test for real hardware |
-| `integration_test/camera_topology_test.dart` | Dumps the device's camera topology (roadmap N1) |
-| `integration_test/camera_enumeration_test.dart` | Concurrency limit + reaching every camera (N4/N10) |
+| `integration_test/camera_topology_test.dart` | Dumps the device's camera topology |
+| `integration_test/camera_enumeration_test.dart` | Concurrency limit + reaching every camera |
 | `integration_test/every_camera_test.dart` | Opens every reported camera in turn |
 
 ## Options sheet

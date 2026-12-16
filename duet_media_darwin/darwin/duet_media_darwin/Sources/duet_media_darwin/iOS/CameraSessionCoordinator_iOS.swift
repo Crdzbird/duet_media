@@ -111,7 +111,7 @@ final class CameraSessionCoordinator {
     /// Finalizes a recording because the app is backgrounding (iOS only).
     ///
     /// AVFoundation suspends capture when an app leaves the foreground and
-    /// offers no exemption for camera capture — Android's foreground
+    /// offers no exemption for camera capture - Android's foreground
     /// service has no counterpart here. A writer left open across the
     /// suspension yields a file with no moov atom, i.e. an unplayable
     /// clip, so the recording is closed while it is still valid. The usual
@@ -140,7 +140,7 @@ final class CameraSessionCoordinator {
         }
     }
 
-    /// Suspends/resumes analysis without unloading the model (P5.5).
+    /// Suspends/resumes analysis without unloading the model.
     func setAnalysisSuspended(_ suspended: Bool) {
         activeSession?.setAnalysisSuspended(suspended)
     }
@@ -311,8 +311,8 @@ final class CameraSessionCoordinator {
         activeSession?.stopFrameAnalysis()
     }
 
-    /// Hot-swaps the detection model on the active session's analyzers
-    /// (F2.5). A swap with no session is an error the caller wants to
+    /// Hot-swaps the detection model on the active session's analyzers.
+    /// A swap with no session is an error the caller wants to
     /// know about, not a silent no-op.
     func setDetectionModel(
         modelPath: String,

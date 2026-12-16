@@ -27,7 +27,6 @@ void main() {
       expect(f1.tracked.single.trackId, 1);
       expect(f1.events.single, isA<DuetObjectEntered>());
 
-      // Slide the box a little each frame — IoU stays high.
       final f2 = tracker.update([box(0.13, 0.1)]);
       final f3 = tracker.update([box(0.16, 0.11)]);
       expect(f2.tracked.single.trackId, 1);
@@ -51,10 +50,8 @@ void main() {
       final tracker = DuetDetectionTracker(maxMisses: 2);
       tracker.update([box(0.1, 0.1)]);
 
-      // Two empty frames: coasting, no exit yet.
       expect(tracker.update([]).events, isEmpty);
       expect(tracker.update([]).events, isEmpty);
-      // Third miss exceeds maxMisses -> exit.
       final f = tracker.update([]);
       final exited = f.events.whereType<DuetObjectExited>().single;
       expect(exited.trackId, 1);
@@ -65,7 +62,7 @@ void main() {
     test('a one-frame flicker does not lose the id', () {
       final tracker = DuetDetectionTracker();
       tracker.update([box(0.1, 0.1)]);
-      tracker.update([]); // model missed one frame
+      tracker.update([]);
       final f = tracker.update([box(0.12, 0.1)]);
       expect(f.tracked.single.trackId, 1);
       expect(f.events, isEmpty);
@@ -75,7 +72,6 @@ void main() {
       final tracker = DuetDetectionTracker();
       tracker.update([box(0.1, 0.1)]);
       final f = tracker.update([box(0.1, 0.1, object: DuetDetectedObject.dog)]);
-      // The dog gets a NEW id; the person track coasts.
       expect(f.tracked.single.trackId, 2);
       expect(f.events.whereType<DuetObjectEntered>(), hasLength(1));
     });
@@ -83,7 +79,6 @@ void main() {
     test('greedy matching pairs each track with its best overlap', () {
       final tracker = DuetDetectionTracker();
       tracker.update([box(0.1, 0.1), box(0.5, 0.5)]);
-      // Both moved slightly; each must keep its own id.
       final f = tracker.update([box(0.52, 0.5), box(0.12, 0.1)]);
       final byId = {for (final t in f.tracked) t.trackId: t.box};
       expect(byId[1]!.xmin, closeTo(0.12, 1e-9));
@@ -95,7 +90,6 @@ void main() {
       tracker.update([box(0.1, 0.1)]);
       tracker.reset();
       expect(tracker.activeTrackCount, 0);
-      // Next sighting is a fresh id (ids are never reused).
       final f = tracker.update([box(0.1, 0.1)]);
       expect(f.tracked.single.trackId, 2);
       expect(f.events.single, isA<DuetObjectEntered>());
@@ -104,7 +98,6 @@ void main() {
     test('bind skips detector-inactive results and tracks the rest', () async {
       final tracker = DuetDetectionTracker();
       final source = Stream<DuetAnalysisResult>.fromIterable([
-        // Detector inactive: no detections field -> skipped entirely.
         const DuetAnalysisResult(
           motionDetected: false,
           changePercentage: 0,
@@ -136,7 +129,6 @@ void main() {
     test('iou math sanity', () {
       expect(DuetDetectionTracker.iou(box(0, 0), box(0, 0)), closeTo(1, 1e-9));
       expect(DuetDetectionTracker.iou(box(0, 0), box(0.5, 0.5)), 0);
-      // Half-overlap along one axis: inter 0.1*0.2, union 2*0.04-0.02.
       expect(
         DuetDetectionTracker.iou(box(0, 0), box(0.1, 0)),
         closeTo(0.02 / 0.06, 1e-9),

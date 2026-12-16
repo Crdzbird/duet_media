@@ -13,7 +13,7 @@ constexpr int32_t kDownSize = kDownW * kDownH;
 ///
 /// Each concurrent camera stream (e.g. the front and back cameras of a
 /// dual-camera session) MUST own a distinct context. Frame-differencing
-/// state lives here — sharing one context across two interleaved streams
+/// state lives here - sharing one context across two interleaved streams
 /// would diff the front frame against the back camera's previous frame.
 ///
 /// Created with `detector_create()` and released with `detector_destroy()`.
@@ -34,6 +34,6 @@ struct DetectorContext {
     // Human-readable message for the most recent failure on this context
     // (empty string when the last operation succeeded). Exposed via
     // detector_last_error(); read it from the same thread that made the
-    // failing call — the buffer is not synchronized.
+    // failing call - the buffer is not synchronized.
     char last_error[256];
 };

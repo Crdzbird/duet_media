@@ -9,22 +9,20 @@ import org.json.JSONArray
 import org.json.JSONObject
 
 /**
- * Roadmap N1: reports what the device's camera hardware actually allows,
+ * Reports what the device's camera hardware actually allows,
  * so Part 4 (beyond two cameras) is planned against measurements rather
  * than assumptions.
  *
- * This lives in the example rather than the plugin on purpose. N1 is the
- * gate that decides whether the N-camera API in N3/N4 is worth
- * designing, and adding capability fields to the public API before that
- * question is answered would be the design-ahead-of-evidence mistake the
- * roadmap keeps rejecting.
+ * This lives in the example rather than the plugin on purpose. It shows
+ * what devices report, which comes before any decision to add more than two
+ * cameras to the public API.
  *
  * Three things dumpsys cannot answer, all of them in-process APIs:
  *
- *  - [CameraManager.getConcurrentCameraIds] — the FULL set list, not
+ *  - [CameraManager.getConcurrentCameraIds] - the FULL set list, not
  *    just "is there a front+back pair". The size of the largest set is
  *    the number that decides Part 4.
- *  - [CameraCharacteristics.getPhysicalCameraIds] — which app-visible
+ *  - [CameraCharacteristics.getPhysicalCameraIds] - which app-visible
  *    cameras are logical multi-cameras hiding several sensors.
  *  - What resolutions those concurrent sets are actually guaranteed at
  *    (the CDD promises 720p, devices may allow more).

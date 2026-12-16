@@ -1,3 +1,7 @@
+# 0.12.0
+
+- No change in behavior.
+
 # 0.11.0
 
 - First version of this package. It replaces `duet_media_ios` and

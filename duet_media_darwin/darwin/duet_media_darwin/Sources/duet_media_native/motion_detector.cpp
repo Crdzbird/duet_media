@@ -30,7 +30,7 @@ static void downsample(
 
 /// Downsample a (possibly row-padded) 32-bit BGRA frame to kDownW x kDownH
 /// luma by nearest-neighbor sampling, converting each sampled pixel with the
-/// integer BT.601 weights (299 R + 587 G + 114 B) / 1000 — the same channel
+/// integer BT.601 weights (299 R + 587 G + 114 B) / 1000 - the same channel
 /// order detect_objects_bgra's swizzle reads (B=0, G=1, R=2, A=3).
 /// `bytes_per_row` is the byte distance between source rows (>= src_w * 4).
 /// Returns the sum of the sampled luma values so callers can derive the
@@ -90,7 +90,7 @@ static MotionResult diff_against_previous(
     MotionResult result{};
 
     if (!ctx->has_previous) {
-        // First frame — store and return no motion.
+        // First frame - store and return no motion.
         std::memcpy(ctx->prev_frame, ctx->curr_frame, kDownSize);
         std::memset(ctx->diff_buffer, 0, kDownSize);
         ctx->has_previous = true;

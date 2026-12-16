@@ -6,7 +6,7 @@ import 'package:equatable/equatable.dart';
 /// One detected object with its bounding box.
 ///
 /// Coordinates are normalized to `[0,1]` relative to the analyzed frame in
-/// sensor orientation — the same space the preview texture is rendered
+/// sensor orientation - the same space the preview texture is rendered
 /// from. An overlay painted in texture space (inside the preview's
 /// rotation/mirror transform, e.g. `DuetCameraPreview.overlay`) can use
 /// [toRect] directly.
@@ -25,7 +25,7 @@ final class DuetDetectionBox extends Equatable {
   /// class ids outside the COCO taxonomy).
   final DuetDetectedObject object;
 
-  /// Detection confidence (0.0–1.0).
+  /// Detection confidence (0.0-1.0).
   final double score;
 
   /// Top edge, normalized (0 = frame top).

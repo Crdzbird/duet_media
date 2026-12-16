@@ -58,7 +58,7 @@ enum DeviceCapabilityInspector {
             }
 
             // Desktop cameras are upright (sensorOrientation 0), and macOS
-            // AVCaptureDevice exposes no zoom factor — nil min/max zoom.
+            // AVCaptureDevice exposes no zoom factor - nil min/max zoom.
             cameras.append(ApiCameraDescription(
                 id: id,
                 lensDirection: direction,
@@ -77,7 +77,7 @@ enum DeviceCapabilityInspector {
             cameras: cameras,
             supportsObjectDetection: detector_object_detection_available() != 0,
             // macOS runs one capture session at a time here, and has no
-            // AVCaptureMultiCamSession at all — that class is iOS-only.
+            // AVCaptureMultiCamSession at all - that class is iOS-only.
             maxConcurrentCameras: 1,
             concurrentCameraSets: []
         )

@@ -28,7 +28,7 @@ class CameraSessionManager(
     private var primarySurfaceProducer: TextureRegistry.SurfaceProducer? = null
     private var secondarySurfaceProducer: TextureRegistry.SurfaceProducer? = null
 
-    // Thermal governor (P3.2): one process-wide PowerManager listener
+    // Thermal governor: one process-wide PowerManager listener
     // drives the active session's degradation ladder and mirrors rung
     // transitions to Dart as info events. API 29+; older devices (and OEM
     // builds whose thermal service throws) simply run without degradation.
@@ -142,7 +142,7 @@ class CameraSessionManager(
     /**
      * Creates texture entries on the current thread (must be main thread).
      *
-     * Tears any previous session down asynchronously (P3.1 - the old
+     * Tears any previous session down asynchronously (the old
      * synchronous path joined the session thread for up to ~2.3 s on the
      * caller), then creates fresh producers on the main thread and fires
      * [onReady] there. Dispatch [initializeSession] to a background
@@ -392,8 +392,8 @@ class CameraSessionManager(
     }
 
     /**
-     * Hot-swaps the detection model on the active session's analyzers
-     * (F2.5). Unlike [startFrameAnalysis]'s historical no-session no-op,
+     * Hot-swaps the detection model on the active session's analyzers.
+     * Unlike [startFrameAnalysis]'s historical no-session no-op,
      * a swap with nothing to swap is an error the caller wants to know
      * about.
      */
@@ -461,7 +461,7 @@ class CameraSessionManager(
 
     /**
      * Tears the active session down asynchronously and releases the
-     * surface producers once it has finished (P3.1). [onDone] fires on
+     * surface producers once it has finished. [onDone] fires on
      * the MAIN thread after both - session resources freed, producers
      * released - so callers can chain re-initialization without ever
      * blocking.

@@ -8,7 +8,7 @@ import java.util.concurrent.atomic.AtomicLong
 
 /**
  * Rolling analysis-path measurements for one camera stream. All values are
- * exponential moving averages except the counters. Snapshot type — safe to
+ * exponential moving averages except the counters. Snapshot type - safe to
  * hand across threads.
  */
 data class AnalyzerPerfStats(
@@ -23,7 +23,7 @@ data class AnalyzerPerfStats(
     val activeDelegate: String,
     /**
      * The analysis skip currently in effect: the configured skipFrames when
-     * fixed, or the auto-tuned value when analysisLoadTarget is set (P2.4).
+     * fixed, or the auto-tuned value when analysisLoadTarget is set.
      */
     val effectiveSkipFrames: Long,
 )
@@ -39,18 +39,18 @@ data class AnalyzerPerfStats(
  * [onDetectionEvent] with the winning class id, debounced so it fires once
  * per event rather than every frame. The analyzer is action-agnostic beyond
  * that gate: the owning session holds the [ApiDetectionActionConfig]s
- * (default + per-class overrides, F2.4) and decides what each event
+ * (default + per-class overrides) and decides what each event
  * triggers.
  *
  * Threading: analysis runs on the analyzer's OWN worker thread, never the
- * camera callback thread — model inference takes tens of milliseconds, and
+ * camera callback thread - model inference takes tens of milliseconds, and
  * on the camera handler it would delay session callbacks, photo resolution,
  * and auto-stop timers (visible preview jank). [analyzeYuvFrame] (camera
  * thread) copies the planes into analyzer-owned staging buffers and posts
  * the work; when the worker is still busy with the previous frame the new
  * frame is dropped (latest-wins), so a slow model self-paces instead of
  * queueing. Consequently [onDetectionEvent] and [onModelLoadError] fire on
- * the worker thread — both owners only call posting-safe APIs.
+ * the worker thread - both owners only call posting-safe APIs.
  *
  * Each analyzer owns its own [NativeDetector] (one per camera stream) and
  * stamps every result with its source camera identity, so Dart can tell
@@ -66,12 +66,12 @@ class FrameAnalyzer(
      * Worker to run native detector calls on. When null this analyzer
      * creates and owns its own thread (single-camera behavior).
      *
-     * Dual mode passes ONE worker to both analyzers (roadmap P5.3) so
+     * Dual mode passes ONE worker to both analyzers so
      * their inferences serialize instead of running concurrently. Two
      * concurrent XNNPACK pools of 4 threads each oversubscribe an
      * 8-core phone: measured on a Pixel 7 Pro, per-inference latency
      * went 41 ms single-camera to ~202 ms in dual (4.9x) while CPU only
-     * doubled — i.e. the extra power bought descheduled threads, not
+     * doubled - i.e. the extra power bought descheduled threads, not
      * work. Sharing the worker keeps exactly one pool hot at a time.
      *
      * Safe because analyzers share no state: each owns its own
@@ -101,23 +101,23 @@ class FrameAnalyzer(
     // hot-swap so a swap never silently reverts to the auto policy.
     private var analysisThreads = 0
 
-    // Motion-gated inference (roadmap P5.1). When enabled the model runs
+    // Motion-gated inference. When enabled the model runs
     // only on frames that saw motion, plus a forced run every
     // [modelKeepAliveMs] so a subject that arrived without tripping the
     // motion threshold is still found. While inference is skipped the
-    // last detection set is replayed — the scene did not move, so it is
+    // last detection set is replayed - the scene did not move, so it is
     // still the best estimate, and overlays/trackers stay steady rather
     // than flickering objects out and back in.
     /**
-     * Suspended analysis (roadmap P5.5): frames are dropped at the
+     * Suspended analysis: frames are dropped at the
      * cheapest gate while the model and analyzer state stay loaded, so
      * resuming costs nothing. Written from the platform thread, read per
-     * frame — @Volatile rather than confined, since it crosses threads.
+     * frame - @Volatile rather than confined, since it crosses threads.
      */
     @Volatile
     var suspended = false
 
-    // Duty-cycled analysis (roadmap P5.4): analyse for dutyOnMs, rest for
+    // Duty-cycled analysis: analyse for dutyOnMs, rest for
     // dutyOffMs. dutyOffMs <= 0 analyses continuously.
     private var dutyOnMs = 0L
     private var dutyOffMs = 0L
@@ -131,7 +131,7 @@ class FrameAnalyzer(
     private var cachedObjectClassId: Long? = null
     private var cachedObjectScore = 0.0
 
-    // Adaptive cadence (P2.4). When [loadTarget] is set the effective skip
+    // Adaptive cadence. When [loadTarget] is set the effective skip
     // is re-solved on every delivered frame so the worker's busy fraction
     // (nativeAnalysisUs / (skip * frameIntervalUs)) tracks the target;
     // [skipFrames] becomes the floor. Camera thread computes, any thread
@@ -143,7 +143,7 @@ class FrameAnalyzer(
     private var effectiveSkip = 3
 
     /**
-     * Thermal degradation (P3.2): multiplies the effective analysis skip
+     * Thermal degradation: multiplies the effective analysis skip
      * (fixed or adaptive) so a hot device analyzes fewer frames. 1 = no
      * degradation. Set by the owning session from the thermal ladder;
      * read on the camera thread in [shouldAnalyze].
@@ -163,10 +163,10 @@ class FrameAnalyzer(
     // so a hot-swapped model lands on the same rung the config asked for.
     private var delegatePref = 0
     private var detectionThreshold = 0.5f
-    // Max detections reported per analyzed frame (P2.3 knob; 1..64).
+    // Max detections reported per analyzed frame (1..64).
     private var maxDetections = DEFAULT_MAX_DETECTIONS
     // Whether the config's DEFAULT action set enables at least one action,
-    // plus the per-class enablement overrides (F2.4) — together they gate
+    // plus the per-class enablement overrides - together they gate
     // the debounced event so sessions are only poked when the winning
     // class has work to do.
     private var actionsEnabled = false
@@ -196,7 +196,7 @@ class FrameAnalyzer(
     private var stagedU = ByteArray(0)
     private var stagedV = ByteArray(0)
 
-    // Perf counters (P0 roadmap): cheap enough to run always — two atomics
+    // Perf counters: cheap enough to run always - two atomics
     // and a few volatile EMAs per analyzed frame. Written from the camera
     // thread (copy timing, drops) and the worker (native timing, fps);
     // read from any thread via [perfStats].
@@ -208,7 +208,7 @@ class FrameAnalyzer(
     @Volatile private var activeDelegate = "none"
     private var lastAnalysisUptimeNs = 0L  // worker-thread only
 
-    /** EMA update with a 0.2 blend — stable after ~10 samples. */
+    /** EMA update with a 0.2 blend - stable after ~10 samples. */
     private fun ema(current: Double, sample: Double): Double =
         if (current == 0.0) sample else current * 0.8 + sample * 0.2
 
@@ -226,7 +226,7 @@ class FrameAnalyzer(
     fun configure(config: ApiFrameAnalysisConfig) {
         // Analyze 1 of every N frames (N >= 1). N = 1 analyzes every frame.
         skipFrames = (config.skipFrames ?: 3).toInt().coerceAtLeast(1)
-        // Adaptive cadence (P2.4): outside the valid band means fixed.
+        // Adaptive cadence: outside the valid band means fixed.
         loadTarget = (config.analysisLoadTarget ?: 0.0)
             .takeIf { it in MIN_LOAD_TARGET..MAX_LOAD_TARGET } ?: 0.0
         effectiveSkip = skipFrames
@@ -251,7 +251,7 @@ class FrameAnalyzer(
         lastActionMs = 0L
 
         val modelPath = config.modelPath
-        // Delegate ladder preference (P2.2): auto is XNNPACK -> CPU; a
+        // Delegate ladder preference: auto is XNNPACK -> CPU; a
         // named rung pins it (with CPU as the only fallback).
         delegatePref = when (config.preferredDelegate) {
             "xnnpack" -> 2
@@ -259,7 +259,7 @@ class FrameAnalyzer(
             else -> 0
         }
         val pref = delegatePref
-        // Inference thread cap (roadmap P3.6): 0 = the native auto policy.
+        // Inference thread cap: 0 = the native auto policy.
         // Fewer threads is the strongest lever against sustained heat.
         val threads = (config.analysisThreads ?: 0L).toInt()
         analysisThreads = threads
@@ -309,11 +309,11 @@ class FrameAnalyzer(
     }
 
     /**
-     * Hot-swaps the detection model (F2.5) without restarting analysis:
+     * Hot-swaps the detection model without restarting analysis:
      * the load is posted onto the worker (strictly ordered after any
      * in-flight inference), motion analysis and the current model keep
      * running until it lands, and a failed load keeps the previous model
-     * (the native swap is atomic). The consecutive-hit run resets — class
+     * (the native swap is atomic). The consecutive-hit run resets - class
      * ids change meaning with the model. [onDone] fires on the worker
      * thread with success and, on failure, the native error message.
      */
@@ -342,7 +342,7 @@ class FrameAnalyzer(
 
     /**
      * Stops analysis immediately: in-flight and future [analyzeYuvFrame]
-     * calls become no-ops. Does NOT release the native detector — call
+     * calls become no-ops. Does NOT release the native detector - call
      * [close] for that.
      */
     fun stop() {
@@ -368,7 +368,7 @@ class FrameAnalyzer(
      */
     fun shouldAnalyze(): Boolean {
         if (!isAnalyzing || suspended) return false
-        // Duty cycle (P5.4): checked before the arrival-cadence bookkeeping
+        // Duty cycle: checked before the arrival-cadence bookkeeping
         // below and before any staging copy, so an idle span costs a
         // modulo. The camera keeps streaming; only analysis rests.
         if (dutyOffMs > 0) {
@@ -377,7 +377,7 @@ class FrameAnalyzer(
             if (phase >= dutyOnMs) return false
         }
         // Arrival cadence is measured on every DELIVERED frame (before skip
-        // gating) — it is the camera's rate, not the analysis rate.
+        // gating) - it is the camera's rate, not the analysis rate.
         val nowNs = System.nanoTime()
         if (lastArrivalNs != 0L) {
             val gapUs = (nowNs - lastArrivalNs) / 1_000.0
@@ -388,7 +388,7 @@ class FrameAnalyzer(
         }
         lastArrivalNs = nowNs
 
-        // Adaptive skip (P2.4): busy fraction = analysisUs/(skip*intervalUs);
+        // Adaptive skip: busy fraction = analysisUs/(skip*intervalUs);
         // solve for the skip that puts it at the target. Configured
         // skipFrames is the floor, MAX_ADAPTIVE_SKIP the ceiling.
         val baseSkip = if (loadTarget > 0.0 &&
@@ -399,8 +399,8 @@ class FrameAnalyzer(
         } else {
             skipFrames
         }
-        // Thermal degradation multiplies whatever cadence is in effect
-        // (P3.2), capped so even a hot device keeps analyzing occasionally.
+        // Thermal degradation multiplies whatever cadence is in effect,
+        // capped so even a hot device keeps analyzing occasionally.
         val skip = (baseSkip * thermalSkipMultiplier)
             .coerceAtMost(MAX_THERMAL_SKIP)
         effectiveSkip = skip
@@ -413,8 +413,8 @@ class FrameAnalyzer(
 
     /**
      * Hands a YUV_420_888 frame off to the analysis worker (motion, optional
-     * human presence, optional TFLite object detection — full-color: the U/V
-     * planes feed a YUV→RGB conversion in native code, which scores far
+     * human presence, optional TFLite object detection - full-color: the U/V
+     * planes feed a YUV->RGB conversion in native code, which scores far
      * better than grayscale). Call from the camera callback thread, gated by
      * [shouldAnalyze]. Returns immediately; when the worker is still busy
      * with the previous frame, this frame is dropped (latest-wins).
@@ -476,7 +476,7 @@ class FrameAnalyzer(
         val uPlane = stagedU
         val vPlane = stagedV
 
-        // Perf: frame cadence + native-section timing (P0 roadmap).
+        // Perf: frame cadence + native-section timing.
         val startNs = System.nanoTime()
         if (lastAnalysisUptimeNs != 0L) {
             val gapS = (startNs - lastAnalysisUptimeNs) / 1e9
@@ -485,9 +485,9 @@ class FrameAnalyzer(
         lastAnalysisUptimeNs = startNs
         analyzedFrames.incrementAndGet()
 
-        // Average frame luminance from the Y plane, normalized to 0.0–1.0.
+        // Average frame luminance from the Y plane, normalized to 0.0-1.0.
         // Subsampled every LUMA_SUBSAMPLE-th pixel in both axes (honoring
-        // yRowStride), so the cost is ~1/256th of a full scan — negligible.
+        // yRowStride), so the cost is ~1/256th of a full scan - negligible.
         var lumaSum = 0L
         var lumaCount = 0
         var row = 0
@@ -525,7 +525,7 @@ class FrameAnalyzer(
         var objectClassId: Long? = null
         var objectScore = 0.0
         var detectionBoxes: List<ApiDetectionBox>? = null
-        // Motion gate (P5.1): inference is 50-150x the cost of motion
+        // Motion gate: inference is 50-150x the cost of motion
         // detection, so a still scene must not pay for it. The keep-alive
         // still forces a run periodically, and the first frame after
         // configure always runs (lastInferenceMs == 0).
@@ -538,7 +538,7 @@ class FrameAnalyzer(
         if (modelLoaded && !runModel) {
             // Static scene: replay the last known detections unchanged.
             // Deliberately does NOT re-run the consecutive-hit filter or
-            // fire detection actions — there is no new evidence, and a
+            // fire detection actions - there is no new evidence, and a
             // frozen scene must not re-trigger a photo or recording.
             detectionBoxes = cachedBoxes
             objectDetected = cachedObjectDetected
@@ -637,7 +637,7 @@ class FrameAnalyzer(
      * Fires the detection event for [classId] at most once per [debounceMs].
      * A class with a per-class override uses that override's enablement;
      * others use the default action set's. The debounce window is global
-     * across classes — an event for one class holds the window for all.
+     * across classes - an event for one class holds the window for all.
      */
     private fun maybeTriggerEvent(classId: Long) {
         if (!(classActionsEnabled[classId] ?: actionsEnabled)) return
@@ -658,7 +658,7 @@ class FrameAnalyzer(
 
         private const val DEFAULT_DEBOUNCE_MS = 3000L
 
-        // Forced-inference interval for motion-gated analysis (P5.1):
+        // Forced-inference interval for motion-gated analysis:
         // bounds how long a subject that never tripped the motion
         // threshold can go unseen, and how stale a replayed detection
         // set can get.
@@ -668,14 +668,14 @@ class FrameAnalyzer(
         // Luminance sampling step (pixels) along both axes.
         private const val LUMA_SUBSAMPLE = 16
 
-        // Adaptive cadence (P2.4): accepted analysisLoadTarget band and the
+        // Adaptive cadence: accepted analysisLoadTarget band and the
         // hard ceiling on the auto-tuned skip (~1 analysis/s at 30 fps).
         private const val MIN_LOAD_TARGET = 0.05
         private const val MAX_LOAD_TARGET = 0.9
         private const val MAX_ADAPTIVE_SKIP = 30
 
         // Ceiling on the thermally-multiplied skip (~1 analysis every 2 s
-        // at 30 fps) — degradation never fully stops analysis.
+        // at 30 fps) - degradation never fully stops analysis.
         private const val MAX_THERMAL_SKIP = 60
 
         // Frame-arrival gaps above this (0.5 s) are treated as stalls and

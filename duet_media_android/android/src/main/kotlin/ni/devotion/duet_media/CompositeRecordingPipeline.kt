@@ -3,13 +3,13 @@ package ni.devotion.duet_media
 import android.view.Surface
 
 /**
- * Composited dual recording pipeline (roadmap F3.1, Android stage):
+ * Composited dual recording pipeline (Android stage):
  * one [MediaCodecRecorder] encoder fed by a [GlComposer] that renders
  * both camera streams into the encoder's input surface.
  *
  * The dual session records by adding [primarySurface] and
- * [secondarySurface] to its two capture sessions — exactly where the two
- * MediaRecorder surfaces would go — and driving the lifecycle below.
+ * [secondarySurface] to its two capture sessions - exactly where the two
+ * MediaRecorder surfaces would go - and driving the lifecycle below.
  * The encoder starts at construction (frames only flow once the
  * recording capture sessions are configured, so nothing is written
  * early; the muxer starts on the first encoded frame either way).
@@ -36,7 +36,7 @@ internal class CompositeRecordingPipeline(
     pipFraction: Float,
     insetRelativeRotationDegrees: Int,
     /**
-     * Frame rate declared on the encoder (F3.2). The composited clock is
+     * Frame rate declared on the encoder. The composited clock is
      * driven by the MAIN camera's frames, so this is that camera's rate.
      */
     frameRate: Int = 30,

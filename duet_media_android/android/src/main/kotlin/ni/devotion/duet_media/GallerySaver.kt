@@ -11,18 +11,18 @@ import androidx.exifinterface.media.ExifInterface
 import java.io.File
 
 /**
- * Copies finished captures into the device gallery (roadmap F3.4).
+ * Copies finished captures into the device gallery.
  *
  * API 29+ uses scoped MediaStore inserts (no storage permission): the
  * row is created `IS_PENDING`, the bytes are streamed into the provider,
- * and the pending flag clears — so a half-written file never appears in
+ * and the pending flag clears - so a half-written file never appears in
  * the gallery. Below 29 the file is copied into the public
  * Pictures/Movies directory and handed to the media scanner (the app
  * must hold WRITE_EXTERNAL_STORAGE there; the plugin does not request
  * it).
  *
  * GPS enrichment: [latitude]/[longitude] are written as EXIF GPS tags
- * into JPEG photos before the copy. Videos are inserted without GPS —
+ * into JPEG photos before the copy. Videos are inserted without GPS -
  * MP4 location atoms are container-level metadata MediaStore no longer
  * accepts via insert columns, and rewriting the container is out of
  * scope for a save helper.

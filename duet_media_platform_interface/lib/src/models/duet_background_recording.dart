@@ -5,7 +5,7 @@ import 'package:equatable/equatable.dart';
 ///
 /// **Android**: the platform denies camera access to background apps, so
 /// surviving a backgrounding requires a foreground service with a
-/// visible, ongoing notification — the fields here configure it. The
+/// visible, ongoing notification - the fields here configure it. The
 /// service starts with the recording (Android 12+ forbids starting a
 /// camera-type service from the background, so it cannot be deferred to
 /// the moment the app pauses) and stops when the recording ends by any
@@ -19,7 +19,7 @@ import 'package:equatable/equatable.dart';
 ///
 /// **iOS**: ignored. AVFoundation suspends capture when an app
 /// backgrounds and offers no exemption for camera capture, so passing
-/// this changes nothing — a recording in progress is finalized instead
+/// this changes nothing - a recording in progress is finalized instead
 /// (see [DuetErrorCode.recordingFinalizedInBackground]) so the clip
 /// stays playable rather than being lost to a suspended writer.
 final class DuetBackgroundRecording extends Equatable {

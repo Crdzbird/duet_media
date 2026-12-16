@@ -21,7 +21,7 @@ import android.util.Range
  * the zoom never drops the torch, etc.).
  */
 /**
- * Applies a one-shot photo flash (F1.4) to a still-capture [builder]:
+ * Applies a one-shot photo flash to a still-capture [builder]:
  * 'auto' -> CONTROL_AE_MODE_ON_AUTO_FLASH, 'always' ->
  * CONTROL_AE_MODE_ON_ALWAYS_FLASH; anything else leaves the request as
  * [CameraControlState.applyTo] configured it (flash off / torch state).
@@ -75,18 +75,18 @@ internal class CameraControlState(
     private var aeCompensationSteps: Int = 0
 
     /**
-     * Focus lock (F1.3): switching the repeating request from the
+     * Focus lock: switching the repeating request from the
      * continuous AF mode to AF_MODE_AUTO without firing a trigger freezes
      * the lens at its current position; releasing restores the normal
      * region/continuous logic.
      */
     var afLocked: Boolean = false
 
-    /** AE lock (F1.3): freezes exposure at its current values. */
+    /** AE lock: freezes exposure at its current values. */
     var aeLocked: Boolean = false
 
     /**
-     * Video stabilization request from the init config (F1.6): "off"
+     * Video stabilization request from the init config: "off"
      * disables, anything else enables when the device supports it
      * (Android has no cinematic tier). Null keeps the template default.
      */
@@ -123,7 +123,7 @@ internal class CameraControlState(
     }
 
     /**
-     * Picks the AE target fps range for [fps] (F1.5): the tightest
+     * Picks the AE target fps range for [fps]: the tightest
      * supported range containing it, preferring the fixed [fps, fps]
      * range so the sensor holds cadence instead of dipping in low light.
      * No containing range leaves the template default untouched.
@@ -219,24 +219,24 @@ internal class CameraControlState(
             builder.set(CaptureRequest.CONTROL_AE_REGIONS, aeRegions ?: NO_REGIONS)
         }
 
-        // Exposure compensation (F1.1); 0 is the neutral default.
+        // Exposure compensation; 0 is the neutral default.
         builder.set(
             CaptureRequest.CONTROL_AE_EXPOSURE_COMPENSATION,
             aeCompensationSteps,
         )
 
-        // AE lock (F1.3); false is the neutral default.
+        // AE lock; false is the neutral default.
         builder.set(CaptureRequest.CONTROL_AE_LOCK, aeLocked)
 
-        // Target fps range (F1.5), when the config's fps mapped onto a
+        // Target fps range, when the config's fps mapped onto a
         // supported range.
         targetFpsRange?.let {
             builder.set(CaptureRequest.CONTROL_AE_TARGET_FPS_RANGE, it)
         }
 
-        // Video stabilization (F1.6). Only set when requested AND the
+        // Video stabilization. Only set when requested AND the
         // device advertises the ON mode; otherwise the template default
-        // stands (matching the pre-F1.6 behavior).
+        // stands.
         val stab = stabilization
         if (stab != null) {
             val modes = characteristics.get(

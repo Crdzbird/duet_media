@@ -1,41 +1,16 @@
 import 'dart:async';
 
+import 'package:duet_media/src/controller/reopen_camera.dart';
 import 'package:duet_media/src/duet_camera_controller.dart';
 import 'package:duet_media_platform_interface/duet_media_platform_interface.dart';
 
-/// Automatic recovery from fatal camera loss (roadmap F4.2).
+/// Brings the preview back after the camera was lost.
 ///
-/// The native sessions already emit typed events when a camera dies —
-/// [DuetErrorCode.cameraDisconnected], [DuetErrorCode.cameraError],
-/// [DuetErrorCode.cameraPressureShutdown] — but every app used to
-/// reinvent the same reaction state machine. This helper watches a
-/// [DuetCameraController]'s event stream and runs the documented
-/// two-level flow:
-///
-/// 1. **Soft** — `startPreview()`. Android disconnects tear the session
-///    down to the `initialized` state, so re-arming the preview is the
-///    complete fix for the common case (USB camera unplugged/replugged,
-///    camera briefly claimed by another app).
-/// 2. **Hard** — [DuetCameraController.reinitialize] (full native
-///    teardown + replay of the last `initialize`) followed by
-///    `startPreview()`, for losses the session did not survive.
-///
-/// Each recovery attempt escalates soft → hard; attempts are spaced by
-/// [backoff] (doubled each retry) up to [maxAttempts], after which
-/// [onGaveUp] fires and the helper disarms until [start] is called
-/// again. Analysis and streaming are NOT restarted — their configuration
-/// is app-specific; restart them from [onRecovered] if desired.
-///
-/// ```dart
-/// final recovery = DuetCameraRecovery(
-///   controller: controller,
-///   onRecovered: () => controller.startFrameAnalysis(myConfig),
-/// )..start();
-/// // ... later:
-/// recovery.dispose();
-/// ```
+/// It first starts the preview again, and builds the session again when that is
+/// not enough. Analysis and streaming are for the app to restart, in
+/// [onRecovered]. `doc/cameras.md` has an example.
 class DuetCameraRecovery {
-  /// Creates a recovery helper for [controller]. Call [start] to arm it.
+  /// Creates a helper for [controller]. Call [start] to arm it.
   DuetCameraRecovery({
     required this.controller,
     this.maxAttempts = 3,
@@ -46,12 +21,8 @@ class DuetCameraRecovery {
     this.onGaveUp,
   }) : recoverableCodes = recoverableCodes ?? defaultRecoverableCodes;
 
-  /// Codes treated as a recoverable camera loss by default.
-  ///
-  /// [DuetErrorCode.cameraInterrupted] and
-  /// [DuetErrorCode.cameraRuntimeError] are deliberately absent: iOS
-  /// resumes those natively where possible, and reacting to them here
-  /// would race that built-in recovery.
+  /// The errors that mean the camera was lost. An interruption on iOS is not
+  /// one of them, because iOS recovers from it by itself.
   static const Set<String> defaultRecoverableCodes = {
     DuetErrorCode.cameraDisconnected,
     DuetErrorCode.cameraError,
@@ -76,11 +47,10 @@ class DuetCameraRecovery {
   /// Called when the preview is running again.
   final void Function()? onRecovered;
 
-  /// Called with the triggering error after [maxAttempts] failures; the
-  /// helper is disarmed until [start] is called again.
+  /// Called with the first error when all failed; [start] arms it again.
   final void Function(CaptureError error)? onGaveUp;
 
-  StreamSubscription<DuetCaptureEvent>? _subscription;
+  StreamSubscription<CaptureError>? _subscription;
   bool _recovering = false;
   bool _disposed = false;
 
@@ -90,12 +60,9 @@ class DuetCameraRecovery {
   /// Arms the helper. Idempotent.
   void start() {
     if (_disposed || _subscription != null) return;
-    _subscription = controller.media.captureEventStream.listen((event) {
-      if (event is CaptureError &&
-          recoverableCodes.contains(event.code) &&
-          !_recovering) {
-        unawaited(_recover(event));
-      }
+    _subscription = controller.media.errorStream.listen((error) {
+      if (_recovering || !recoverableCodes.contains(error.code)) return;
+      unawaited(_recover(error));
     });
   }
 
@@ -111,34 +78,17 @@ class DuetCameraRecovery {
     stop();
   }
 
+  /// Does nothing for a session the app had not opened.
   Future<void> _recover(CaptureError trigger) async {
-    // Only recover sessions the app actually had running: an error
-    // before initialize (or after dispose) is not ours to fix.
     if (!controller.value.isInitialized) return;
     _recovering = true;
     try {
       var delay = backoff;
       for (var attempt = 1; attempt <= maxAttempts; attempt++) {
         await Future<void>.delayed(delay);
-        if (_disposed || _subscription == null) return;
+        if (_subscription == null) return;
         onRecovering?.call(attempt);
-        // Soft first: Android camera loss drops the session to
-        // `initialized`, where re-arming the preview is sufficient.
-        try {
-          await controller.startPreview();
-          onRecovered?.call();
-          return;
-        } on Exception {
-          // Fall through to the hard path.
-        }
-        try {
-          await controller.reinitialize();
-          await controller.startPreview();
-          onRecovered?.call();
-          return;
-        } on Exception {
-          // Next attempt after a longer backoff.
-        }
+        if (await reopenCamera(controller)) return onRecovered?.call();
         delay *= 2;
       }
       onGaveUp?.call(trigger);

@@ -92,7 +92,6 @@ void main() {
     await init();
     var recovered = 0;
     var previewCalls = 0;
-    // First startPreview (soft) throws; the post-reinitialize one works.
     when(platform.startPreview).thenAnswer((_) async {
       previewCalls++;
       if (previewCalls == 1) throw Exception('session dead');
@@ -160,9 +159,6 @@ void main() {
       controller: controller,
       backoff: const Duration(milliseconds: 1),
     )..start();
-    // Pre-init: even a recoverable code must not trigger.
-    // (The stream is not subscribed by the controller yet, so push after
-    // init but while uninitialized value... simulate via direct listen.)
     await init();
     clearInteractions(platform);
 

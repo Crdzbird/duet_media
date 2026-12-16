@@ -27,7 +27,7 @@ android {
     defaultConfig {
         minSdkVersion 24
         // JNI surface (NativeDetector + RegisterNatives) must survive the
-        // consuming app's R8 pass — see consumer-rules.pro.
+        // consuming app's R8 pass - see consumer-rules.pro.
         consumerProguardFiles 'consumer-rules.pro'
     }
 
@@ -43,7 +43,7 @@ android {
         // it by depending on duet_media_detection. Without that, detection
         // reports itself unavailable and the app ships about 6 MB less per
         // ABI. The C headers are in src/main/cpp/third_party/litert.
-        // EXIF GPS enrichment for gallery saves (F3.4).
+        // EXIF GPS enrichment for gallery saves.
         implementation 'androidx.exifinterface:exifinterface:1.4.2'
         testImplementation 'org.jetbrains.kotlin:kotlin-test-junit5'
         testImplementation 'org.junit.jupiter:junit-jupiter:5.13.4'

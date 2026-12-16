@@ -1,5 +1,6 @@
 package ni.devotion.duet_media
 
+import android.hardware.camera2.CameraAccessException
 import android.hardware.camera2.CameraCaptureSession
 import android.hardware.camera2.CameraDevice
 import android.media.ImageReader
@@ -191,6 +192,22 @@ internal class CameraUnit(
             },
             handler,
         )
+    }
+
+    /**
+     * Stops the camera writing to its outputs, until the next session starts.
+     *
+     * Comes before a recorder stops: a camera that still writes to a recorder
+     * that is gone can take seconds to let go of its session.
+     */
+    fun stopFrames() {
+        try {
+            session?.stopRepeating()
+        } catch (_: CameraAccessException) {
+            return
+        } catch (_: IllegalStateException) {
+            return
+        }
     }
 
     /**

@@ -179,7 +179,7 @@ class _RecordingHostApi extends DuetMediaHostApi {
   bool? supportsObjectDetection;
 
   /// Concurrency as the host reports it. `null` is a host predating the
-  /// field (roadmap N4).
+  /// field.
   int? maxConcurrentCameras;
   List<ApiConcurrentCameraSet>? concurrentCameraSets;
   bool capsSupportsDual = false;
@@ -213,7 +213,7 @@ void main() {
   const flutterApiPrefix =
       'dev.flutter.pigeon.duet_media_platform_interface.DuetMediaFlutterApi';
 
-  /// Dispatches a native → Dart Pigeon message exactly as the engine
+  /// Dispatches a native -> Dart Pigeon message exactly as the engine
   /// would, exercising the full decode path.
   Future<void> sendFlutterApiMessage(String method, Object event) async {
     await TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
@@ -308,7 +308,6 @@ void main() {
       expect(api.analysisLoadTarget, 0.5);
       expect(api.maxDetections, 32);
 
-      // Per-class overrides (F2.4): person (0) records, dog (17) photos.
       final overrides = {
         for (final o in api.classActions!) o.classId: o.actions,
       };
@@ -357,11 +356,9 @@ void main() {
       expect(api.analysisLoadTarget, isNull);
       expect(api.maxDetections, 16);
       expect(api.classActions, isEmpty);
-      // Default actions trigger nothing.
       expect(api.actions!.takePhoto, isFalse);
       expect(api.actions!.startRecording, isFalse);
       expect(api.actions!.startStreaming, isFalse);
-      // Null stream duration: native applies its 10s detection window.
       expect(api.stream!.durationMs, isNull);
     });
 
@@ -417,7 +414,6 @@ void main() {
       final api = hostApi.frameAnalysisConfig!;
       expect(api.modelOnMotionOnly, isFalse);
       expect(api.analysisThreads, 4);
-      // Un-overridden knobs still come from the profile.
       expect(api.analysisLoadTarget, 0.2);
     });
 
@@ -799,7 +795,6 @@ void main() {
     test('startPreview does not downgrade a live recording', () async {
       await platform.startRecording();
       expect(platform.state, isA<DuetRecording>());
-      // What an app does on resume when a background recording survived.
       await platform.startPreview();
       expect(
         platform.state,
@@ -961,14 +956,12 @@ void main() {
       expect(idle.objectType, DuetDetectedObject.unknown);
       expect(idle.lensDirection, isNull);
       expect(idle.luminance, isNull);
-      // A missing lowLight flag never reports a dark frame.
       expect(idle.isLowLight, isFalse);
     });
   });
 
   group('state transitions', () {
     test('maps both Android and iOS state vocabularies', () async {
-      // Arm the FlutterApi handler.
       platform.captureEventStream.listen((_) {});
 
       const cases = <String, DuetRecordingState>{
@@ -1036,8 +1029,6 @@ void main() {
           platform.startPreview(),
           throwsA(isA<PlatformException>()),
         );
-        // A rejected command means the session was left exactly as it was;
-        // only native CaptureError/StateChanged events move the lifecycle.
         expect(platform.state, before);
       },
     );
@@ -1069,7 +1060,6 @@ void main() {
       await platform.switchCamera('front_camera');
       expect(hostApi.calls, contains('switchCamera'));
       expect(hostApi.switchedCameraId, 'front_camera');
-      // No state transition: previewing keeps previewing on the new camera.
       expect(platform.state, const DuetPreviewing());
     });
 
@@ -1096,8 +1086,6 @@ void main() {
       );
       expect(platform.state, const DuetRecording());
 
-      // A healthy recording plus errors documented as non-fatal: torch
-      // rejection, recorder info, a dual downgrade, a failed model load.
       for (final code in [
         DuetErrorCode.recordingInfo,
         DuetErrorCode.dualConfigurationDowngraded,
@@ -1110,7 +1098,6 @@ void main() {
       }
       await pumpEventQueue();
 
-      // All events delivered, state still recording.
       expect(events.whereType<CaptureError>(), hasLength(4));
       expect(platform.state, const DuetRecording());
     });
@@ -1125,7 +1112,6 @@ void main() {
       await sendCaptureEvent(
         ApiCaptureEvent(type: 'stateChanged', stateName: 'preview'),
       );
-      // Same state again: no emission.
       await sendCaptureEvent(
         ApiCaptureEvent(type: 'stateChanged', stateName: 'previewing'),
       );
@@ -1238,7 +1224,6 @@ void main() {
         VideoFileReady(filePath: '/v.mp4', cameraId: 'cam0'),
         PhotoCaptured(filePath: '/p.jpg', cameraId: 'cam1'),
       ]);
-      // Thumbnail path (F3.5) rides along when native provides one.
       await sendCaptureEvent(
         ApiCaptureEvent(
           type: 'videoFileReady',
@@ -1311,17 +1296,16 @@ void main() {
       await sendCaptureEvent(
         ApiCaptureEvent(
           type: 'info',
-          message: 'Thermal moderate — analysis skip x2',
+          message: 'Thermal moderate - analysis skip x2',
         ),
       );
-      // A message-less info event is malformed, not silently dropped.
       await sendCaptureEvent(ApiCaptureEvent(type: 'info'));
       await pumpEventQueue();
 
       expect(events, hasLength(2));
       expect(
         events.first,
-        const CaptureInfo(message: 'Thermal moderate — analysis skip x2'),
+        const CaptureInfo(message: 'Thermal moderate - analysis skip x2'),
       );
       expect((events.last as CaptureError).code, DuetErrorCode.malformedEvent);
     });
@@ -1353,15 +1337,13 @@ void main() {
     });
 
     test('treats an absent field as false rather than failing', () async {
-      // The field is nullable on the wire so an older host still decodes;
-      // "cannot report it" and "no" are the same state to an app.
       hostApi.supportsObjectDetection = null;
       final caps = await platform.queryDeviceCapabilities();
       expect(caps.supportsObjectDetection, isFalse);
     });
   });
 
-  group('queryDeviceCapabilities concurrency (N4)', () {
+  group('queryDeviceCapabilities concurrency', () {
     test('carries the reported limit and sets through', () async {
       hostApi
         ..maxConcurrentCameras = 2
@@ -1380,8 +1362,6 @@ void main() {
     });
 
     test('a limit of 1 with cameras present is a valid answer', () async {
-      // The Galaxy Tab Active5 Pro shape: three cameras, no concurrent
-      // combination at all. This must NOT be mistaken for "no cameras".
       hostApi
         ..maxConcurrentCameras = 1
         ..concurrentCameraSets = []

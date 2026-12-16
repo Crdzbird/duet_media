@@ -1,3 +1,20 @@
+# 0.12.0
+
+- No change in the API. `DuetMedia`, `DuetCameraController`, the preview and the
+  overlays are now made of small files, one type in each.
+- `DuetDetectionZone` counts its whole edge as inside, as its documentation says.
+  The bottom and the left edge were outside, so a person at the bottom of the
+  frame was not in a zone that ends there.
+- With `enableTapToFocus: false` a tap releases the lock of a long press. Before,
+  nothing could release it.
+- The lock of a long press does not follow a `DuetCameraPreview` to another camera
+  or controller.
+- `DuetAnimatedDetectionOverlay` respects a later change of `iouThreshold` and
+  `maxMisses`.
+- The guides are split by topic in `doc/`, and `doc/architecture.md` in the
+  repository explains the code.
+- The example apps are split by feature and use the controller.
+
 # 0.11.0
 
 - **Breaking for apps that name the platform packages:** `duet_media_darwin`

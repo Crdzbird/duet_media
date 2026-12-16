@@ -26,6 +26,47 @@ Only results, file paths and the JPEG frames an app asks for cross into Dart.
 Camera work runs on its own thread or queue, analysis on another one. An analysis
 or streaming thread that is still busy drops the frame and takes the next.
 
+## The Dart side
+
+One file holds one type, and each area of the API has its own file with the same
+name in every layer:
+
+| Area | Facade, `duet_media/lib/src/media` | Controller, `.../controller` | Channel, `duet_media_platform_interface/lib/src/channel` |
+|---|---|---|---|
+| Open, preview, switch, close | `media_session` | `controller_session`, `controller_start`, `controller_switch` | `channel_session` |
+| Video | `media_recording`, `media_finished_files` | `controller_recording` | `channel_recording` |
+| Photos and gallery | `media_photos` | `controller_photos` | `channel_photos` |
+| Analysis and streaming | `media_analysis`, `media_streaming` | `controller_analysis` | `channel_analysis` |
+| Zoom, torch, focus, exposure | `media_controls` | `controller_controls` | `channel_controls` |
+
+`DuetMedia` and `DuetCameraController` are the last class of a chain with one
+class per area, and not a class with mixins. With mixins a mock of them gets null
+instead of the default value of an argument, so the mocks of an app would stop
+matching. `duet_media/test/mock_defaults_test.dart` checks this.
+
+`channel_events.dart` receives everything native code sends, and
+`session_state.dart` turns it into the state of the session. `channel/mapping` has
+one file per type that crosses the channel.
+
+## The Android sessions
+
+`SingleCameraSession` and `DualCameraSession` decide when something happens. The
+classes they share do the work, so a fix in one of them is a fix in both modes:
+
+| Class | What it does |
+|---|---|
+| `CameraUnit` | One camera: device, capture session, outputs |
+| `CameraOpener` | Opens a camera and waits until every open has an answer |
+| `CameraControls`, `CameraControlState` | Zoom, torch, focus and exposure, also for the next session |
+| `StillCapture`, `PhotoSlot` | A photo, and which image belongs to which request |
+| `FrameFeed` | The one reader that analysis and streaming share, and its size |
+| `SessionRecorder`, `ActiveRecording` | The phases of a recording, and its files |
+| `DetectionResponder` | Photo, recording and stream after a detection |
+| `DualStreamBudget` | Makes two cameras fit into what the device can stream |
+
+Everything in a session runs on its own thread. The classes do not lock, because
+only that thread calls them.
+
 ## The C++ core
 
 Motion, low light, human presence and the object detector are C++ in
@@ -60,6 +101,10 @@ This writes the Dart, Kotlin and Swift side.
 | `tools/detection_free_build.sh`, `tools/detection_free_ios.sh` | An app without the runtime | Android SDK, Mac |
 | `tools/release_jni_check.sh` | R8 keeps the native methods | Android SDK |
 | `tools/native_bench/run_android.sh`, `run_apple.sh` | Times the detector on one photo | device, or Mac |
+
+An emulator reports no pair of cameras that can run together. For a debug build
+`adb shell setprop log.tag.DuetForceDual DEBUG` makes the plugin try it anyway,
+which works on the Android 16 image. `tools/device_tests.sh` sets it for emulators.
 
 Measurements are in [`baselines/`](../baselines). Releasing is described in
 [`PUBLISHING.md`](../PUBLISHING.md).

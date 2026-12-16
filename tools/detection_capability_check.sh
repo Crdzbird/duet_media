@@ -1,10 +1,10 @@
 #!/usr/bin/env bash
-# Device check for supportsObjectDetection (roadmap D6).
+# Device check for supportsObjectDetection.
 # Usage: tools/detection_capability_check.sh [device-serial]
 #
 # Runs integration_test/detection_capability_test.dart twice against the
-# same device — once with duet_media_detection in the example's pubspec
-# and once without — and requires the reported capability to DISAGREE
+# same device - once with duet_media_detection in the example's pubspec
+# and once without - and requires the reported capability to DISAGREE
 # between them. A flag that reads `true` in both builds would look
 # perfectly healthy while telling apps nothing, which is the failure this
 # check exists to catch.
@@ -13,7 +13,7 @@
 # libLiteRt.so, so this exercises the real mechanism: the JNI
 # entry point, the runtime binding, and the pigeon plumbing to Dart.
 #
-# No camera permission and no session — safe on a locked device.
+# No camera permission and no session - safe on a locked device.
 set -euo pipefail
 
 ROOT="$(cd "$(dirname "$0")/.." && pwd)"

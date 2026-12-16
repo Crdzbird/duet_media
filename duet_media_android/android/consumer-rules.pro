@@ -14,7 +14,7 @@
 -keep class ni.devotion.duet_media.NativeDetector { *; }
 -keep class ni.devotion.duet_media.NativeDetector$Companion { *; }
 
-# Keep native-method names everywhere in this package — RegisterNatives
+# Keep native-method names everywhere in this package - RegisterNatives
 # matches the Kotlin companion-object externals by exact name/signature.
 -keepclasseswithmembernames,includedescriptorclasses class ni.devotion.duet_media.** {
     native <methods>;

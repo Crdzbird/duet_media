@@ -19,7 +19,7 @@ import java.util.concurrent.CountDownLatch
 import java.util.concurrent.atomic.AtomicBoolean
 
 /**
- * OpenGL compositor for dual-camera recording (roadmap F3.1, Android
+ * OpenGL compositor for dual-camera recording (Android
  * stage): renders two camera streams into ONE encoder input surface with
  * a picture-in-picture or side-by-side layout.
  *
@@ -29,13 +29,13 @@ import java.util.concurrent.atomic.AtomicBoolean
  * surface. The MAIN camera's frames drive the render clock: each main
  * frame latches the latest inset frame, draws both quads, stamps the
  * frame's own timestamp via `eglPresentationTimeANDROID`, and swaps.
- * The inset camera never blocks the clock — its SurfaceTexture runs in
+ * The inset camera never blocks the clock - its SurfaceTexture runs in
  * the default async mode, so a slow/paused inset simply repeats its last
  * frame.
  *
  * Sensor-orientation compensation: each quad's texture coordinates are
  * rotated by the camera's relative rotation (front and back sensors
- * typically differ by 180°), so both streams compose upright relative to
+ * typically differ by 180 deg), so both streams compose upright relative to
  * each other; the muxer's orientation hint (set by the recorder) handles
  * display rotation exactly like a normal recording.
  *
@@ -286,7 +286,7 @@ internal class GlComposer(
         texRotationDegrees: Int,
     ) {
         positions.refill(left, bottom, right, bottom, left, top, right, top)
-        // Base texcoords rotated in 90° steps (bl, br, tl, tr order).
+        // Base texcoords rotated in 90 deg steps (bl, br, tl, tr order).
         when ((texRotationDegrees % 360 + 360) % 360) {
             90 -> texCoords.refill(1f, 0f, 1f, 1f, 0f, 0f, 0f, 1f)
             180 -> texCoords.refill(1f, 1f, 0f, 1f, 1f, 0f, 0f, 0f)

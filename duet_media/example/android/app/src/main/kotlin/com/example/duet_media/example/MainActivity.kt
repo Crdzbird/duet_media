@@ -7,7 +7,7 @@ import io.flutter.embedding.engine.FlutterEngine
 import io.flutter.plugin.common.MethodChannel
 
 class MainActivity : FlutterActivity() {
-    // Roadmap N1 probe (see CameraTopologyProbe): example-only, so the
+    // The camera probe (see CameraTopologyProbe) is only in the example, so the
     // measurement that gates Part 4 can be taken without adding capability
     // fields to the plugin's public API first.
     override fun configureFlutterEngine(flutterEngine: FlutterEngine) {
