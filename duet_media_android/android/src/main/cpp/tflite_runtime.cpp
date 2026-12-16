@@ -22,19 +22,15 @@
 namespace duet_tfl {
 namespace {
 
-// The start of TfLiteXNNPackDelegateOptions, which is the same in LiteRT 1.4 and
-// 2.x. The app chooses the runtime version, and the runtime returns this struct
-// by value, so `reserved` makes it larger than the real one ever was: a longer
+// TfLiteXNNPackDelegateOptions, of which only the first field is in the same
+// place in every runtime: `flags` moved between TensorFlow Lite 2.17 and LiteRT
+// 1.4. The app chooses the runtime, and the runtime returns this struct by
+// value, so `reserved` makes it larger than the real one ever was: a longer
 // struct in a newer runtime then cannot write past the end of ours.
 struct XnnpackOptions {
     int32_t num_threads;
-    uint32_t runtime_flags;
-    uint32_t flags;
-    alignas(8) unsigned char reserved[496];
+    alignas(8) unsigned char reserved[504];
 };
-
-// TFLITE_XNNPACK_DELEGATE_FLAG_QS8 and _QU8: take over quantized operations.
-constexpr uint32_t kXnnpackQuantized = 0x1 | 0x2;
 
 // Every entry point resolved from the LiteRT library. Populated
 // once by resolve(); all null when the runtime is absent.
@@ -204,7 +200,6 @@ TfLiteDelegate* XnnpackDelegateCreate(int32_t num_threads) {
     }
     XnnpackOptions options = a.xnnpack_options_default();
     options.num_threads = num_threads;
-    options.flags |= kXnnpackQuantized;
     return a.xnnpack_create(&options);
 }
 void XnnpackDelegateDelete(TfLiteDelegate* delegate) {
