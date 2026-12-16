@@ -6,13 +6,24 @@ on-device detection with auto-actions, and JPEG frame streaming.
 
 ## Layout
 
-| File | Contents |
+Start with `lib/app/camera_demo.dart`. It creates the one
+`DuetCameraController` and one small object per feature.
+
+| Path | Contents |
 |---|---|
-| `lib/main.dart` | The demo page - camera lifecycle, controls, and UI |
-| `lib/options_sheet.dart` | The options sheet - streaming config, auto-capture, torch, AF/AE lock, analysis |
-| `lib/benchmark.dart` | Scripted benchmark behind the flask button |
+| `lib/main.dart` | The entry point |
+| `lib/app/` | The page, its app bar, and the list of features |
+| `lib/setup/` | Permissions, single or dual session, frame rate |
+| `lib/preview/` | The live preview of one or two cameras |
+| `lib/capture/` | Photo, flash, zoom, exposure, front/back flip |
+| `lib/recording/` | Recording with its options, and the last clip |
+| `lib/detection/` | Person detection and what it triggers |
+| `lib/streaming/` | JPEG frame streaming and its thumbnails |
+| `lib/performance/` | The overlay with the analysis measurements |
+| `lib/settings/` | The options sheet, one section per feature |
+| `lib/common/` | Shared helpers: status line, notifier base, buttons |
+| `lib/benchmark.dart`, `lib/benchmark/` | Scripted benchmark behind the flask button |
 | `lib/detection_model.dart` | Downloads and caches the TFLite model |
-| `lib/widgets.dart` | Presentation widgets (status bar, stream thumbnail, ...) |
 | `integration_test/hardware_smoke_test.dart` | Lifecycle smoke test for real hardware |
 | `integration_test/camera_topology_test.dart` | Dumps the device's camera topology |
 | `integration_test/camera_enumeration_test.dart` | Concurrency limit + reaching every camera |
@@ -50,7 +61,7 @@ aimed at the non-active lens produces no results *and no error*. Both
 selectors now disable the impossible choices and say why, quoting the
 device's own `maxConcurrentCameras`:
 
-> *Single-camera session - `both` streams the back camera only, not two.
+> *Single-camera session: "both" streams the back camera only, not two.
 > This device runs 1 camera at a time (maxConcurrentCameras = 1), so a
 > dual session is not available here at all.
 

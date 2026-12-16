@@ -4,12 +4,14 @@ import 'package:path_provider/path_provider.dart';
 
 /// On-demand provider for the example's TFLite object-detection model.
 ///
-/// The model is not bundled as an asset: native loads it from a file, and
-/// shipping ~4.4 MB in an example app is wasteful when most runs never
-/// enable detection. The first request downloads it into the app-support
-/// directory; later ones reuse the cached path.
-class DetectionModel {
-  DetectionModel({required this.onStatus});
+/// The plugin loads a model from a file path, so the model is not an asset
+/// of the app. The first request downloads it (about 4.4 MB) into the
+/// app-support directory; later ones reuse the file.
+final class DetectionModel {
+  factory DetectionModel({required void Function(String message) onStatus}) =
+      DetectionModel._;
+
+  DetectionModel._({required this.onStatus});
 
   /// Progress/status reporting, wired to the demo's status line.
   final void Function(String message) onStatus;
@@ -18,7 +20,7 @@ class DetectionModel {
 
   /// EfficientDet-Lite0 object-detection model (int8, with metadata).
   ///
-  /// Model by The TensorFlow Authors, licensed under Apache-2.0 —
+  /// Model by The TensorFlow Authors, licensed under Apache-2.0,
   /// originally published as
   /// `tfhub.dev/tensorflow/lite-model/efficientdet/lite0/detection/metadata/1`
   /// and mirrored by TensorFlow at download.tensorflow.org.
@@ -27,7 +29,7 @@ class DetectionModel {
       'task_library/object_detection/android/'
       'lite-model_efficientdet_lite0_detection_metadata_1.tflite';
 
-  /// Returns the model's path, downloading it on first use (≈4.4 MB).
+  /// Returns the model's path, downloading it on first use.
   Future<String> path() async {
     final cached = _path;
     if (cached != null) return cached;
@@ -44,7 +46,7 @@ class DetectionModel {
   /// atomically renames it so a failed download never leaves a
   /// half-written model behind.
   Future<void> _download(File file) async {
-    onStatus('Downloading detection model…');
+    onStatus('Downloading detection model...');
     final client = HttpClient();
     try {
       final request = await client.getUrl(Uri.parse(_modelUrl));
@@ -69,7 +71,7 @@ class DetectionModel {
             final percent = (received * 100) ~/ total;
             if (percent != lastPercent) {
               lastPercent = percent;
-              onStatus('Downloading detection model… $percent%');
+              onStatus('Downloading detection model... $percent%');
             }
           }
         }

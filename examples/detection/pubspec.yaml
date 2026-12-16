@@ -1,6 +1,6 @@
 name: detection_demo
 description: >
-  duet_media with the detection runtime — a TFLite model driving live
+  duet_media with the detection runtime - a TFLite model driving live
   boxes, auto-actions and the power profiles.
 publish_to: none
 version: 1.0.0+1
@@ -13,7 +13,7 @@ dependencies:
     path: ../../duet_media
 
   # THIS is the opt-in. It carries the TFLite runtime (LiteRT on Android,
-  # TensorFlowLiteC on iOS) and nothing else — no Dart API, no import.
+  # TensorFlowLiteC on iOS) and nothing else - no Dart API, no import.
   # Remove this one entry and the app still builds and runs: the camera
   # and motion analysis are unaffected, `supportsObjectDetection` turns
   # false, and the binary loses ~4.4 MB. See ../camera_only.
