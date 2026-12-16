@@ -8,6 +8,7 @@ import android.os.Handler
 import android.os.Looper
 import android.os.PowerManager
 import android.util.Size
+import java.io.File
 import io.flutter.view.TextureRegistry
 
 /**
@@ -545,9 +546,11 @@ class CameraSessionManager(
     // Event helpers — used by camera sessions to send events to Dart
     // -------------------------------------------------------------------------
 
-    fun sendCaptureEvent(event: ApiCaptureEvent) {
+    private val events = EventLane { event ->
         mainHandler.post { flutterApi.onCaptureEvent(event) {} }
     }
+
+    fun sendCaptureEvent(event: ApiCaptureEvent) = events.send(event)
 
     fun sendStateChanged(state: String) {
         if (state == "previewing" || state == "recording") {
@@ -600,72 +603,45 @@ class CameraSessionManager(
         )
     }
 
-    fun sendVideoFileReady(filePath: String, cameraId: String) {
-        sendCaptureEvent(
+    /**
+     * Announces a finished recording. Its thumbnail and sound check read the
+     * file, so they run on the event thread and not on the calling one.
+     */
+    fun sendVideoFileReady(filePath: String, cameraId: String) = events.run { deliver ->
+        deliver(
             ApiCaptureEvent(
                 type = "videoFileReady",
                 filePath = filePath,
                 cameraId = cameraId,
-                // Poster frame (F3.5); generated here on the calling
-                // (camera) thread — the recording just ended, so tens of
-                // milliseconds of retriever work cannot judder anything.
-                thumbnailPath = generateVideoThumbnail(filePath),
+                thumbnailPath = RecordingThumbnail.create(filePath),
                 hasAudio = RecordedSound.isIn(filePath),
-            )
+            ),
         )
     }
 
     /**
-     * Extracts the recording's first frame into `<video>.thumb.jpg`
-     * (F3.5). Null on any failure — the thumbnail is a convenience, never
-     * a reason to degrade the videoFileReady event.
+     * Writes a photo to [path], announces it, then answers the caller through
+     * [onResult]. Runs on the event thread, because writing several megabytes
+     * would hold up the camera thread.
      */
-    private fun generateVideoThumbnail(videoPath: String): String? = try {
-        val retriever = android.media.MediaMetadataRetriever()
-        try {
-            retriever.setDataSource(videoPath)
-            // Diagnostic only: the finalized clip's duration, invaluable
-            // for validating timelapse compression from logcat.
-            val durationMs = retriever.extractMetadata(
-                android.media.MediaMetadataRetriever.METADATA_KEY_DURATION,
-            )?.toLongOrNull()
-            durationMs?.let {
-                android.util.Log.i(
-                    "DuetMedia", "finalized $videoPath durationMs=$it",
-                )
-            }
-            // Mid-clip poster: the first frames of a recording are often
-            // exposure-settling (and a composite's inset may not have
-            // latched yet at t=0) — the middle represents the clip.
-            val posterUs = (durationMs ?: 0L) * 1000L / 2L
-            val frame = retriever.getFrameAtTime(posterUs)
-            if (frame == null) {
-                null
-            } else {
-                val thumbFile = java.io.File("$videoPath.thumb.jpg")
-                java.io.FileOutputStream(thumbFile).use { out ->
-                    frame.compress(
-                        android.graphics.Bitmap.CompressFormat.JPEG, 80, out,
-                    )
-                }
-                frame.recycle()
-                thumbFile.absolutePath
-            }
-        } finally {
-            retriever.release()
+    fun storePhoto(
+        jpeg: ByteArray,
+        path: String,
+        cameraId: String,
+        onResult: (Result<String>) -> Unit,
+    ) = events.run { deliver ->
+        val result = runCatching {
+            File(path).writeBytes(jpeg)
+            path
         }
-    } catch (_: Exception) {
-        null
-    }
-
-    fun sendPhotoCaptured(filePath: String, cameraId: String) {
-        sendCaptureEvent(
-            ApiCaptureEvent(
-                type = "photoCaptured",
-                filePath = filePath,
-                cameraId = cameraId,
+        result.onSuccess {
+            deliver(
+                ApiCaptureEvent(
+                    type = "photoCaptured", filePath = it, cameraId = cameraId,
+                ),
             )
-        )
+        }
+        onResult(result)
     }
 
     // -------------------------------------------------------------------------

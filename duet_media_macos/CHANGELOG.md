@@ -1,3 +1,8 @@
+# 0.9.0
+
+- The file of a recording is opened when the recording starts, not with the first
+  frame, so a failure is reported at once instead of when the recording stops.
+
 # 0.8.0
 
 - The time limit of a recording no longer counts pauses.

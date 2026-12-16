@@ -177,6 +177,26 @@ let mutedFile = finish(muted)
 expect(mutedFile.hasAudio, false, "sound turned off reports no sound")
 expect(audioTracks(mutedFile.url), 0, "sound turned off holds no audio track")
 
+func startFails(to url: URL) -> Bool {
+    do {
+        try MediaFileWriter().startWriting(to: url, width: width, height: height)
+        return false
+    } catch {
+        return true
+    }
+}
+
+let missing = dir.appendingPathComponent("missing/clip.mp4")
+expect(startFails(to: missing), true, "a folder that does not exist fails at the start")
+
+let empty = try writer("empty", includeAudio: true)
+let emptyFile = finish(empty)
+expect(emptyFile.url, nil, "a recording without frames reports no file")
+expect(
+    FileManager.default.fileExists(atPath: dir.appendingPathComponent("empty.mp4").path),
+    false, "a recording without frames leaves no file"
+)
+
 try? FileManager.default.removeItem(at: dir)
 if failures > 0 {
     print("\(failures) failure(s)")

@@ -16,7 +16,6 @@ import android.util.Size
 import android.view.Surface
 import io.flutter.view.TextureRegistry
 import java.io.File
-import java.io.FileOutputStream
 import java.text.SimpleDateFormat
 import java.util.*
 
@@ -237,8 +236,8 @@ class SingleCameraSession(
     }
 
     /**
-     * Resolves the pending capture with [image]: writes the JPEG, emits
-     * photoCaptured, completes the caller and closes the image.
+     * Resolves the pending capture with [image]: copies the JPEG out, so the
+     * image can be closed, and has it written and announced.
      */
     private fun deliverPhoto(image: Image) {
         cancelPhotoWatchdog()
@@ -252,9 +251,7 @@ class SingleCameraSession(
                 val buffer = image.planes[0].buffer
                 val bytes = ByteArray(buffer.remaining())
                 buffer.get(bytes)
-                FileOutputStream(File(path)).use { it.write(bytes) }
-                sessionManager.sendPhotoCaptured(path, cameraId)
-                callback(Result.success(path))
+                sessionManager.storePhoto(bytes, path, cameraId, callback)
             }
         } catch (e: Exception) {
             callback?.invoke(Result.failure(e))
@@ -1247,12 +1244,6 @@ class SingleCameraSession(
                 "session_error", "Camera switch superseded by a newer switch",
             )
 
-            // Lens-specific consumers stop: the analyzer stamps results with
-            // the old lens/camera id and the streamer tags frames with it.
-            // Both run inline (we are on the camera thread).
-            stopFrameAnalysis()
-            stopStreaming()
-
             // Tear down everything device-scoped; the SurfaceProducer and
             // its texture are the whole point of switching in place — they
             // survive untouched. Sequential close-then-open is deliberate:
@@ -1273,6 +1264,13 @@ class SingleCameraSession(
             photoReader = null
             cameraDevice?.close()
             cameraDevice = null
+
+            // The analyzer and the streamer stamp the old camera on what they
+            // send, so they stop. Only now that the device is gone: with a
+            // device, dropping their reader would configure a new session on
+            // the camera that is being closed.
+            stopFrameAnalysis()
+            stopStreaming()
 
             this.cameraId = cameraId
             // Zoom ranges, flash availability, and metering limits are

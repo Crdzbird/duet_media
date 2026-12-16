@@ -44,7 +44,14 @@ fi
   done
 ) &
 GRANTER=$!
-trap 'kill "$GRANTER" 2>/dev/null || true' EXIT
+cleanup() {
+  kill "$GRANTER" 2>/dev/null || true
+  # Large copies that latency_test saves to the gallery.
+  adb -s "$DEVICE" shell rm -rf /sdcard/Movies/duet_media_latency \
+    /sdcard/DCIM/duet_media_latency /sdcard/Pictures/duet_media_latency \
+    >/dev/null 2>&1 || true
+}
+trap cleanup EXIT
 
 status=0
 for name in "$@"; do
