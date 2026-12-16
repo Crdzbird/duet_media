@@ -76,7 +76,7 @@ Future<VideoFileReady> _record(
     await media.resumeRecording();
     await Future<void>.delayed(_take);
   }
-  return media
+  return await media
       .stopRecordingAndAwaitFile(timeout: _settle)
       .onError<TimeoutException>(
         (error, stack) => throw StateError('no file arrived: $events'),

@@ -1,3 +1,15 @@
+# 0.7.0
+
+- **Breaking:** minSdk 24 (was 21) and Flutter 3.44 or newer.
+- Uses the Kotlin support built into Android Gradle Plugin 9 instead of applying
+  the Kotlin Gradle plugin, which future Flutter versions will reject. Apps that
+  still set `android.builtInKotlin=false` build too.
+- Binds LiteRT 2.x (`libLiteRt.so`) and falls back to the 1.x library name.
+- The LiteRT C headers are part of the package, so the build no longer
+  downloads and unpacks the runtime archive to compile.
+- NNAPI support is removed.
+- Pigeon 31, androidx.exifinterface 1.4.2, compileSdk 36, Java 17 bytecode.
+
 # 0.6.0
 
 - The MediaCodec engine and composited dual recordings record the

@@ -20,7 +20,7 @@ A Flutter federated plugin for single and dual-camera video capture with photo c
 - **On-device detection**: native motion analysis plus optional TFLite object
   detection (person/class allowlist, consecutive-hit filter, per-camera target).
   The TFLite runtime lives in a separate package, so a camera-only app
-  leaves it out and ships 4.27 MB (Android) / 4.49 MB (iOS) lighter
+  leaves it out and ships 5.87 MB (Android) / 4.49 MB (iOS) lighter
 - **Detection auto-actions**: composable take-photo / record-video /
   stream-frames, each following the camera that detected
 - **JPEG frame streaming** (manual or detection-triggered), frames tagged with
@@ -57,7 +57,7 @@ dependencies:
   duet_media:
     path: packages/duet_media/duet_media
   # Optional: adds the TFLite runtime for object detection. Leave it out
-  # and the app ships 4.27 MB (Android) / 4.49 MB (iOS) lighter, with
+  # and the app ships 5.87 MB (Android) / 4.49 MB (iOS) lighter, with
   # motion, human and low-light analysis still working.
   duet_media_detection:
     path: packages/duet_media/duet_media_detection
@@ -324,11 +324,10 @@ duet_media_detection/               # OPTIONAL — the TFLite runtime, nothing e
 detection runtime, which is what lets an app choose whether to ship it —
 two packages claiming the same platform could not coexist under
 Flutter's one-implementation-per-platform rule, but a package that
-implements nothing can sit alongside them. Omitting it saves **4.27 MB
-per ABI on Android and 4.49 MB on iOS** (measured; iOS saves a little
-more because its opt-in is compile-time and drops the detector source
-too, while Android keeps it compiled and merely finds no runtime to
-`dlopen`).
+implements nothing can sit alongside them. Omitting it saves **5.87 MB
+per ABI on Android and 4.49 MB on iOS** (measured). iOS decides at
+compile time and drops the detector source too. Android keeps it compiled and
+finds no runtime to open.
 
 The **model** is separate again, and has never been bundled: it is
 loaded from a file path the app supplies, so its size is the app's
@@ -384,7 +383,7 @@ Android and the `TensorFlowLiteC` pod on iOS. Same C API and XNNPACK
 delegate on both — only the packaging differs, since Google publishes no
 LiteRT CocoaPod.
 
-Because the runtime is the expensive half (4.27 MB on Android against
+Because the runtime is the expensive half (5.87 MB on Android against
 the C++ core's 430 KB), it is the part an app opts into:
 
 - **Android** binds the ~18 TFLite C API functions with
@@ -407,7 +406,7 @@ failure — on Android it reflects whether the `dlopen` actually
 succeeded, not merely how the code was compiled.
 
 Both configurations are held by CI: `tools/detection_free_build.sh`
-asserts zero `tensorflowlite` entries in an Android APK built without
+asserts zero LiteRT entries in an Android APK built without
 the package, and `tools/detection_free_ios.sh` asserts zero TFLite
 symbols in the iOS binary — each with a positive control, so a broken
 artifact cannot pass by containing nothing.

@@ -28,34 +28,20 @@
 #include "tensorflow/lite/delegates/xnnpack/xnnpack_delegate.h"
 #define GN_XNNPACK_HEADER 1
 #else
-// Neither header layout ships xnnpack_delegate.h (LiteRT 1.4.2 does not),
-// but libtensorflowlite_jni.so exports the symbols. Resolve them at runtime
+// Neither header layout ships xnnpack_delegate.h (the LiteRT artifact does not),
+// but the LiteRT library exports the symbols. Resolve them at runtime
 // via dlsym so the build never depends on the header and still works
 // against a .so built without XNNPACK.
 #include <dlfcn.h>
 #define GN_XNNPACK_HEADER 0
 #endif
-#if defined(__ANDROID__) && defined(__has_include) && \
-    __has_include("tflite/delegates/nnapi/nnapi_delegate_c_api.h")
-#include "tflite/delegates/nnapi/nnapi_delegate_c_api.h"
-#define GN_NNAPI_HEADER 1
-#elif defined(__ANDROID__) && defined(__has_include) && \
-    __has_include("tensorflow/lite/delegates/nnapi/nnapi_delegate_c_api.h")
-#include "tensorflow/lite/delegates/nnapi/nnapi_delegate_c_api.h"
-#define GN_NNAPI_HEADER 1
-#else
-#define GN_NNAPI_HEADER 0
-#endif
 #endif
 
 // Runtime-bound TFLite on Android (roadmap D4): redirects the C API
 // names above to dlsym-resolved wrappers, so this library carries no
-// link-time dependency on libtensorflowlite_jni.so. A no-op elsewhere —
+// link-time dependency on the LiteRT library. A no-op elsewhere —
 // Apple links TensorFlowLiteC statically.
 #include "tflite_runtime.h"
-#ifndef GN_NNAPI_HEADER
-#define GN_NNAPI_HEADER 0
-#endif
 
 #include <algorithm>
 #include <cstdarg>
@@ -309,11 +295,9 @@ bool object_detector_load(DetectorContext* ctx, const char* model_path,
     st->options = TfLiteInterpreterOptionsCreate();
     TfLiteInterpreterOptionsSetNumThreads(st->options, num_threads);
 
-    // Delegate ladder (roadmap P2.2). Preference: 0 = auto (XNNPACK ->
-    // CPU), 1 = NNAPI, 2 = XNNPACK, 3 = CPU. NNAPI is opt-in only, never
-    // part of auto: measured on Pixel 7 Pro (Tensor G2, 2026-08-08) its
-    // delegate compilation blocks the load >10 s and inference then runs
-    // ~905 ms/frame vs ~90 ms on XNNPACK in the same session — see
+    // Delegate ladder. Preference: 3 = plain CPU, anything else = XNNPACK then
+    // CPU. 1 used to select NNAPI, which LiteRT 2.x no longer provides and
+    // which measured about ten times slower than XNNPACK, see
     // baselines/pixel-7-pro.md. Each rung is tried by creating the interpreter
     // with that delegate attached; failure falls through to the next rung,
     // never to a load error — acceleration is an optimization, not a
@@ -323,16 +307,6 @@ bool object_detector_load(DetectorContext* ctx, const char* model_path,
         TfLiteDelegate* d;
         void (*del)(TfLiteDelegate*);
         const char* name;
-    };
-    auto make_nnapi = [&]() -> Rung {
-#if GN_NNAPI_HEADER
-        TfLiteNnapiDelegateOptions no = TfLiteNnapiDelegateOptionsDefault();
-        no.allow_fp16 = 1;
-        TfLiteDelegate* d = TfLiteNnapiDelegateCreate(&no);
-        return {d, &TfLiteNnapiDelegateDelete, "nnapi"};
-#else
-        return {nullptr, nullptr, "nnapi"};
-#endif
     };
     auto make_xnnpack = [&]() -> Rung {
 #if GN_XNNPACK_HEADER
@@ -359,8 +333,7 @@ bool object_detector_load(DetectorContext* ctx, const char* model_path,
     const int32_t pref = delegate_preference;
     Rung rungs[2] = {{nullptr, nullptr, nullptr}, {nullptr, nullptr, nullptr}};
     int32_t n_rungs = 0;
-    if (pref == 1) rungs[n_rungs++] = make_nnapi();
-    if (pref == 0 || pref == 2) rungs[n_rungs++] = make_xnnpack();
+    if (pref != 3) rungs[n_rungs++] = make_xnnpack();
 
     st->delegate_name = "cpu";
     for (int32_t i = 0; i < n_rungs && st->interpreter == nullptr; ++i) {

@@ -8,18 +8,6 @@
 #include "tensorflow/lite/core/c/c_api.h"
 #endif
 
-#if defined(__has_include) && \
-    __has_include("tflite/delegates/nnapi/nnapi_delegate_c_api.h")
-#include "tflite/delegates/nnapi/nnapi_delegate_c_api.h"
-#define DUET_NNAPI_HEADER 1
-#elif defined(__has_include) && \
-    __has_include("tensorflow/lite/delegates/nnapi/nnapi_delegate_c_api.h")
-#include "tensorflow/lite/delegates/nnapi/nnapi_delegate_c_api.h"
-#define DUET_NNAPI_HEADER 1
-#else
-#define DUET_NNAPI_HEADER 0
-#endif
-
 // The wrapper declarations #define the C API names, so this file must
 // see the real ones first (above) and the redirects after — otherwise
 // the definitions below would recurse into themselves.
@@ -29,10 +17,12 @@
 
 #include <android/log.h>
 
+#include <initializer_list>
+
 namespace duet_tfl {
 namespace {
 
-// Every entry point resolved from libtensorflowlite_jni.so. Populated
+// Every entry point resolved from the LiteRT library. Populated
 // once by resolve(); all null when the runtime is absent.
 struct Api {
     TfLiteModel* (*model_create_from_file)(const char*) = nullptr;
@@ -54,9 +44,6 @@ struct Api {
     int32_t (*tensor_dim)(const TfLiteTensor*, int32_t) = nullptr;
     int32_t (*tensor_num_dims)(const TfLiteTensor*) = nullptr;
     TfLiteType (*tensor_type)(const TfLiteTensor*) = nullptr;
-    TfLiteNnapiDelegateOptions (*nnapi_options_default)() = nullptr;
-    TfLiteDelegate* (*nnapi_create)(const TfLiteNnapiDelegateOptions*) = nullptr;
-    void (*nnapi_delete)(TfLiteDelegate*) = nullptr;
 
     bool ok = false;
 };
@@ -78,10 +65,17 @@ const Api& api() {
     // callable from any thread without its own lock.
     static const Api resolved = [] {
         Api a;
-        // RTLD_GLOBAL so the delegate symbols this library also resolves
-        // via dlsym(RTLD_DEFAULT) — XNNPACK, NNAPI — stay reachable
-        // afterwards, exactly as they were when the library was linked.
-        void* handle = dlopen("libtensorflowlite_jni.so", RTLD_NOW | RTLD_GLOBAL);
+        // RTLD_GLOBAL keeps the XNNPACK symbols, which this library resolves
+        // with dlsym(RTLD_DEFAULT), reachable afterwards.
+        //
+        // LiteRT 2.x ships libLiteRt.so. The 1.x name stays as a fallback for
+        // an app that already packages a 1.x runtime for another plugin: only
+        // the opaque C API is used, and it is the same in both.
+        void* handle = nullptr;
+        for (const char* name : {"libLiteRt.so", "libtensorflowlite_jni.so"}) {
+            handle = dlopen(name, RTLD_NOW | RTLD_GLOBAL);
+            if (handle != nullptr) break;
+        }
         if (handle == nullptr) {
             __android_log_print(ANDROID_LOG_INFO, "DuetMedia",
                                 "TFLite runtime not present: %s", dlerror());
@@ -109,11 +103,6 @@ const Api& api() {
             bind(handle, a.tensor_dim, "TfLiteTensorDim") &&
             bind(handle, a.tensor_num_dims, "TfLiteTensorNumDims") &&
             bind(handle, a.tensor_type, "TfLiteTensorType");
-        // NNAPI is opt-in and never part of the auto ladder, so a build
-        // without it stays usable — resolved separately from `ok`.
-        bind(handle, a.nnapi_options_default, "TfLiteNnapiDelegateOptionsDefault");
-        bind(handle, a.nnapi_create, "TfLiteNnapiDelegateCreate");
-        bind(handle, a.nnapi_delete, "TfLiteNnapiDelegateDelete");
         // The handle is deliberately never dlclose()d: the interpreter
         // outlives any single load, and unloading under it would be
         // fatal. One leaked handle for the process lifetime.
@@ -186,20 +175,6 @@ int32_t TensorNumDims(const TfLiteTensor* tensor) {
 }
 TfLiteType TensorType(const TfLiteTensor* tensor) {
     return api().tensor_type(tensor);
-}
-
-TfLiteNnapiDelegateOptions NnapiDelegateOptionsDefault() {
-    const auto& a = api();
-    if (a.nnapi_options_default == nullptr) return TfLiteNnapiDelegateOptions{};
-    return a.nnapi_options_default();
-}
-TfLiteDelegate* NnapiDelegateCreate(const TfLiteNnapiDelegateOptions* options) {
-    const auto& a = api();
-    return a.nnapi_create == nullptr ? nullptr : a.nnapi_create(options);
-}
-void NnapiDelegateDelete(TfLiteDelegate* delegate) {
-    const auto& a = api();
-    if (a.nnapi_delete != nullptr) a.nnapi_delete(delegate);
 }
 
 }  // namespace duet_tfl

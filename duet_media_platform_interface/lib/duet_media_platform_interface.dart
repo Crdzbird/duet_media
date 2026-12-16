@@ -206,9 +206,7 @@ abstract class DuetMediaPlatform extends PlatformInterface {
   /// see [DuetCameraDescription.minExposureOffset] /
   /// [DuetCameraDescription.maxExposureOffset]. 0.0 resets.
   Future<void> setExposureOffset(double offset, {String? cameraId}) {
-    throw UnimplementedError(
-      'setExposureOffset() has not been implemented.',
-    );
+    throw UnimplementedError('setExposureOffset() has not been implemented.');
   }
 
   /// Locks or releases the focus at its current lens position.

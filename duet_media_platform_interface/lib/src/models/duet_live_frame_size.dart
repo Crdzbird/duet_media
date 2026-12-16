@@ -23,13 +23,11 @@ final class DuetLiveFrameSize extends Equatable {
       maxHeight = null,
       assert(longEdge >= 2, 'longEdge must be at least 2');
 
-  const DuetLiveFrameSize._bounds({
-    required int width,
-    required int height,
-  }) : longEdge = null,
-       maxWidth = width,
-       maxHeight = height,
-       assert(width >= 2 && height >= 2, 'width and height must be >= 2');
+  const DuetLiveFrameSize._bounds({required int width, required int height})
+    : longEdge = null,
+      maxWidth = width,
+      maxHeight = height,
+      assert(width >= 2 && height >= 2, 'width and height must be >= 2');
 
   /// The long-edge bound, or null for a width and height box.
   final int? longEdge;

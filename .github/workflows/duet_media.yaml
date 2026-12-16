@@ -18,7 +18,7 @@ on:
 
 jobs:
   spell-check:
-    uses: VeryGoodOpenSource/very_good_workflows/.github/workflows/spell_check.yml@v1
+    uses: VeryGoodOpenSource/very_good_workflows/.github/workflows/spell_check.yml@v2
     with:
       includes: |
         **/*.md
@@ -27,9 +27,9 @@ jobs:
       modified_files_only: false
 
   build:
-    uses: VeryGoodOpenSource/very_good_workflows/.github/workflows/flutter_package.yml@v1
+    uses: VeryGoodOpenSource/very_good_workflows/.github/workflows/flutter_package.yml@v2
     with:
-      flutter_version: 3.50.0
+      flutter_version: 3.50.2
       run_bloc_lint: false
       # The floor is the level the package is at today (91.2 percent);
       # raise it as coverage grows, never lower it.

@@ -286,7 +286,7 @@ class DuetMedia {
       codec: codec,
     );
     await Future<void>.delayed(duration);
-    return stopRecordingAndAwaitFile(timeout: fileTimeout);
+    return await stopRecordingAndAwaitFile(timeout: fileTimeout);
   }
 
   /// Pauses the current recording.

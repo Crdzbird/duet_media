@@ -1,0 +1,58 @@
+#!/usr/bin/env bash
+# Runs integration tests from duet_media/example on one Android device or
+# emulator, granting the camera and microphone permissions while they run.
+#
+# Usage: tools/device_tests.sh [-d serial] [-x "extra flutter args"] test...
+#   tools/device_tests.sh -d emulator-5580 hardware_smoke_test session_races_test
+#
+# `flutter test` uninstalls the app before it installs it, which drops every
+# grant, so the grant has to be repeated until the test opens the camera.
+set -uo pipefail
+cd "$(dirname "$0")/../duet_media/example"
+
+DEVICE=""
+EXTRA=""
+while getopts "d:x:" opt; do
+  case "$opt" in
+    d) DEVICE="$OPTARG" ;;
+    x) EXTRA="$OPTARG" ;;
+    *) exit 2 ;;
+  esac
+done
+shift $((OPTIND - 1))
+[ $# -gt 0 ] || { echo "no test named" >&2; exit 2; }
+DEVICE="${DEVICE:-$(adb devices | awk 'NR==2 {print $1}')}"
+[ -n "$DEVICE" ] || { echo "no device connected" >&2; exit 1; }
+
+APP_ID=com.example.duet_media.example
+adb -s "$DEVICE" shell input keyevent KEYCODE_WAKEUP >/dev/null 2>&1 || true
+adb -s "$DEVICE" shell wm dismiss-keyguard >/dev/null 2>&1 || true
+sleep 1
+if adb -s "$DEVICE" shell dumpsys window 2>/dev/null |
+    grep -q "mDreamingLockscreen=true"; then
+  echo "error: $DEVICE is locked, unlock it and run this again" >&2
+  exit 1
+fi
+
+(
+  while true; do
+    for p in CAMERA RECORD_AUDIO POST_NOTIFICATIONS; do
+      adb -s "$DEVICE" shell pm grant "$APP_ID" "android.permission.$p" \
+        >/dev/null 2>&1 || true
+    done
+    sleep 0.2
+  done
+) &
+GRANTER=$!
+trap 'kill "$GRANTER" 2>/dev/null || true' EXIT
+
+status=0
+for name in "$@"; do
+  echo "== $name on $DEVICE"
+  # shellcheck disable=SC2086
+  if ! flutter test "integration_test/$name.dart" -d "$DEVICE" $EXTRA; then
+    status=1
+    echo "FAILED: $name" >&2
+  fi
+done
+exit "$status"

@@ -226,11 +226,10 @@ final class DuetFrameAnalysisConfig extends Equatable {
   /// callers can surface a warning or switch behavior.
   final double lowLightThreshold;
 
-  /// Detector acceleration preference: null tries the platform's auto
-  /// ladder (Android: NNAPI -> XNNPACK -> CPU); 'nnapi', 'xnnpack' or
-  /// 'cpu' pin a rung (CPU remains the fallback when a rung rejects the
-  /// model). The chosen rung is reported by
-  /// `DuetCameraPerfStats.activeDelegate`.
+  /// Detector acceleration preference: null and 'xnnpack' try XNNPACK and
+  /// fall back to the CPU when it rejects the model; 'cpu' skips XNNPACK.
+  /// 'nnapi' is no longer available and behaves like null. The one in use
+  /// is reported by `DuetCameraPerfStats.activeDelegate`.
   final String? preferredDelegate;
 
   /// Adaptive analysis cadence (roadmap P2.4). When set (valid range

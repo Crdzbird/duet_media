@@ -6,7 +6,7 @@ plugins {
 
 android {
     namespace = "ni.devotion.detection_demo"
-    compileSdk = flutter.compileSdkVersion
+    compileSdk = 37
     ndkVersion = flutter.ndkVersion
 
     compileOptions {

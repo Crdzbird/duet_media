@@ -1,0 +1,60 @@
+import 'package:duet_media/duet_media.dart';
+import 'package:duet_media_example/detection_model.dart';
+import 'package:flutter/foundation.dart';
+import 'package:flutter_test/flutter_test.dart';
+import 'package:integration_test/integration_test.dart';
+
+/// Loads a real model and runs it on camera frames.
+///
+/// `detection_capability_test.dart` shows that the runtime library is in the
+/// build. This one shows that it works: the model loads, XNNPACK accepts it
+/// and frames are analyzed. Run it after any change to the runtime version,
+/// the C headers or the native binding. It prints the inference time, so two
+/// builds can be compared on the same device.
+///
+/// Run it with `tools/device_tests.sh detection_runtime_test`.
+void main() {
+  IntegrationTestWidgetsFlutterBinding.ensureInitialized();
+
+  testWidgets('a model loads and runs on XNNPACK', (tester) async {
+    final media = DuetMedia();
+    addTearDown(media.dispose);
+    final errors = <String>[];
+    final sub = media.errorStream.listen((e) => errors.add('${e.code}'));
+    addTearDown(sub.cancel);
+
+    final caps = await media.queryDeviceCapabilities();
+    expect(caps.supportsObjectDetection, isTrue);
+    final model = await DetectionModel(onStatus: (_) {}).path();
+
+    await media.initialize(
+      mode: SingleCameraMode(cameraId: caps.cameras.first.id),
+    );
+    final previewing = media.stateStream.firstWhere((s) => s is DuetPreviewing);
+    await media.startPreview();
+    await previewing.timeout(const Duration(seconds: 20));
+
+    for (final delegate in ['xnnpack', 'cpu']) {
+      await media.startFrameAnalysis(
+        DuetFrameAnalysisConfig(
+          modelPath: model,
+          skipFrames: 1,
+          preferredDelegate: delegate,
+          camera: DuetDetectionCamera.both,
+        ),
+      );
+      await Future<void>.delayed(const Duration(seconds: 12));
+      final stats = (await media.getPerfStats()).single;
+      debugPrint(
+        'DETECTION_RUNTIME| asked=$delegate used=${stats.activeDelegate} '
+        'analyze_us=${stats.nativeAnalysisUs.toStringAsFixed(0)} '
+        'fps=${stats.analyzedFps.toStringAsFixed(1)} '
+        'n=${stats.analyzedFrames}',
+      );
+      expect(stats.activeDelegate, delegate);
+      expect(stats.analyzedFrames, greaterThan(5));
+      await media.stopFrameAnalysis();
+    }
+    expect(errors, isNot(contains(DuetErrorCode.modelLoadFailed)));
+  });
+}
