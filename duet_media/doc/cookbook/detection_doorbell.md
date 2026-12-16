@@ -27,7 +27,7 @@ await controller.startFrameAnalysis(DuetFrameAnalysisConfig(
 ));
 
 controller.media.streamFrameStream.listen((frame) {
-  // frame.jpegBytes is a ready-to-render JPEG — show it or forward it.
+  // frame.jpegBytes is a ready-to-render JPEG - show it or forward it.
   updateDoorbellFeed(frame.jpegBytes);
 });
 ```
@@ -54,7 +54,7 @@ silences its category entirely.
 
 ## Swapping models without downtime
 
-Ship a small model and upgrade it in place — analysis, preview and the
+Ship a small model and upgrade it in place - analysis, preview and the
 stream keep running while the new model loads on the worker thread:
 
 ```dart
@@ -62,7 +62,7 @@ await controller.setDetectionModel(betterModelPath);
 ```
 
 A failed load keeps the old model running and reports
-`model_load_failed` — the doorbell never goes blind because an update
+`model_load_failed` - the doorbell never goes blind because an update
 was corrupt.
 
 ## Night mode

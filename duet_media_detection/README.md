@@ -18,4 +18,4 @@ there. The [detection section][section] of the `duet_media` README lists the
 runtime versions and how to change them.
 
 [duet_media]: https://github.com/Crdzbird/duet_media
-[section]: https://github.com/Crdzbird/duet_media/blob/main/duet_media/README.md#detection-runtime-litert--tensorflow-lite
+[section]: https://github.com/Crdzbird/duet_media/blob/main/duet_media/doc/detection.md
