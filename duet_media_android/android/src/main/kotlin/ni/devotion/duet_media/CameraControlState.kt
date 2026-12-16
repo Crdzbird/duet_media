@@ -11,12 +11,12 @@ import android.util.Range
  * Per-camera capture-control state: torch, zoom, and focus/exposure metering
  * regions.
  *
- * Owned by the session's camera (or primary) handler thread — the same
+ * Owned by the session's camera (or primary) handler thread - the same
  * confinement as every other mutable session field. Control setters mutate
  * the fields here; [applyTo] is the ONE place this state is turned into
- * [CaptureRequest] keys. Every repeating-request (re)build — preview start,
+ * [CaptureRequest] keys. Every repeating-request (re)build - preview start,
  * recording start/stop, analysis-surface add/remove, and live control
- * refreshes — calls [applyTo] on its builder, so a control set once survives
+ * refreshes - calls [applyTo] on its builder, so a control set once survives
  * every session rebuild and the individual controls always compose (changing
  * the zoom never drops the torch, etc.).
  */
@@ -25,7 +25,7 @@ import android.util.Range
  * 'auto' -> CONTROL_AE_MODE_ON_AUTO_FLASH, 'always' ->
  * CONTROL_AE_MODE_ON_ALWAYS_FLASH; anything else leaves the request as
  * [CameraControlState.applyTo] configured it (flash off / torch state).
- * Best-effort single-request flash — no AE precapture sequence is run, so
+ * Best-effort single-request flash - no AE precapture sequence is run, so
  * exposure convergence matches what the HAL does for a plain flash still.
  * No-op on cameras without a flash unit, and while the torch is on the
  * torch wins (the still is lit continuously anyway).
@@ -194,7 +194,7 @@ internal class CameraControlState(
         // Focus: explicit regions switch to AF_MODE_AUTO (the one-shot
         // trigger is fired separately by the owning session); no regions
         // keeps the continuous mode this plugin's repeating requests have
-        // always used (CONTINUOUS_VIDEO — the session is video-centric, so
+        // always used (CONTINUOUS_VIDEO - the session is video-centric, so
         // it doubles as the "reset to continuous" state).
         val maxAf = characteristics.get(CameraCharacteristics.CONTROL_MAX_REGIONS_AF) ?: 0
         val af = afRegions
@@ -273,7 +273,7 @@ internal class CameraControlState(
     }
 
     /**
-     * Converts a normalized upright-preview point (0.0–1.0, x right, y down,
+     * Converts a normalized upright-preview point (0.0-1.0, x right, y down,
      * relative to what the user sees upright) into a sensor-active-array
      * [MeteringRectangle], or null when the device reports no active array.
      *
@@ -287,21 +287,21 @@ internal class CameraControlState(
      * the orientation contract documented on
      * [DuetMediaFlutterApi.onDeviceOrientationChanged]). To map a display
      * point back into sensor space the transform is inverted in reverse
-     * order: un-mirror first (x → 1 − x, front only), then undo the
+     * order: un-mirror first (x -> 1 - x, front only), then undo the
      * rotation. A clockwise image rotation by rot sends sensor point
      * (xs, ys) to display point (xd, yd):
      *
      *   rot 0:   (xd, yd) = (xs, ys)
-     *   rot 90:  (xd, yd) = (1 − ys, xs)
-     *   rot 180: (xd, yd) = (1 − xs, 1 − ys)
-     *   rot 270: (xd, yd) = (ys, 1 − xs)
+     *   rot 90:  (xd, yd) = (1 - ys, xs)
+     *   rot 180: (xd, yd) = (1 - xs, 1 - ys)
+     *   rot 270: (xd, yd) = (ys, 1 - xs)
      *
      * so the inverse applied here is
      *
      *   rot 0:   xs = xd       ys = yd
-     *   rot 90:  xs = yd       ys = 1 − xd
-     *   rot 180: xs = 1 − xd   ys = 1 − yd
-     *   rot 270: xs = 1 − yd   ys = xd
+     *   rot 90:  xs = yd       ys = 1 - xd
+     *   rot 180: xs = 1 - xd   ys = 1 - yd
+     *   rot 270: xs = 1 - yd   ys = xd
      *
      * The sensor-normalized point is scaled into
      * SENSOR_INFO_ACTIVE_ARRAY_SIZE ((0,0) = top-left of the active array,
@@ -321,11 +321,7 @@ internal class CameraControlState(
         val front = characteristics.get(CameraCharacteristics.LENS_FACING) ==
             CameraCharacteristics.LENS_FACING_FRONT
 
-        val rot = if (front) {
-            (sensorOrientation + displayRotationDegrees) % 360
-        } else {
-            (sensorOrientation - displayRotationDegrees + 360) % 360
-        }
+        val rot = uprightRotation(sensorOrientation, displayRotationDegrees, front)
 
         var xd = x.coerceIn(0.0, 1.0)
         val yd = y.coerceIn(0.0, 1.0)
