@@ -110,7 +110,7 @@
   needs a `pod install`.** Measured: 4.49 MB off the `Runner` binary and
   0 TFLite symbols.
 - Reports `maxConcurrentCameras` (2 where `AVCaptureMultiCamSession`
-  is supported, else 1) and an empty `concurrentCameraSets` —
+  is supported, else 1) and an empty `concurrentCameraSets` -
   AVFoundation enumerates no camera combinations, so the count is the
   whole answer here. A third input may fit some devices' `hardwareCost`
   budget; that is unmeasured, so it is not claimed.
@@ -156,7 +156,7 @@ First published release; consolidates all pre-release work.
   rate carried into the writer.
 - Native TFLite frame analysis via an embedded C/C++ detection bridge
   compiled with the pod, linking the `TensorFlowLiteC` pod resolved by
-  CocoaPods — with per-camera analysis, class allowlist, consecutive-hit
+  CocoaPods - with per-camera analysis, class allowlist, consecutive-hit
   filtering, and detection auto-actions.
 - `saveToGallery`: PhotoKit add-only authorization
   (`NSPhotoLibraryAddUsageDescription`) with the capture location

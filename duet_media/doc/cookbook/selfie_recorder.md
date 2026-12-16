@@ -1,7 +1,7 @@
 # Cookbook: Selfie recorder
 
 A front-camera recorder with a mirrored preview, tap-to-focus,
-long-press AE/AF lock, flash photos, and HEVC clips — driven entirely
+long-press AE/AF lock, flash photos, and HEVC clips - driven entirely
 by `DuetCameraController`, so the UI needs no state bookkeeping of its
 own.
 
@@ -78,5 +78,5 @@ a ready-made poster frame (`thumbnailPath`) for your gallery tile.
   drag end.
 - **Cinematic zoom moves**: `controller.setZoom(2.0, ramp:
   const Duration(milliseconds: 800))` glides instead of jumping.
-- **Timelapse selfies**: `startRecording(timelapseSpeed: 8)` — video
+- **Timelapse selfies**: `startRecording(timelapseSpeed: 8)` - video
   only, 8 minutes of getting ready becomes a 1-minute clip.

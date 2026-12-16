@@ -16,9 +16,9 @@ await controller.startFrameAnalysis(DuetFrameAnalysisConfig(
   consecutiveHits: 3, // suppress single-frame misclassifications
   actions: const DuetDetectionActions(
     startRecording: true,
-    // Sliding window: each new sighting extends the clip…
+    // Sliding window: each new sighting extends the clip...
     recordingDuration: Duration(seconds: 15),
-    // …but never past this hard cap.
+    // ...but never past this hard cap.
     maxRecordingDuration: Duration(minutes: 2),
   ),
   debounce: const Duration(seconds: 3),
@@ -29,7 +29,7 @@ await controller.startFrameAnalysis(DuetFrameAnalysisConfig(
 ```
 
 Every finalized clip arrives as `VideoFileReady` (with a
-`thumbnailPath` poster) on `controller.media.captureEventStream` —
+`thumbnailPath` poster) on `controller.media.captureEventStream` -
 detection-triggered recordings and manual ones alike.
 
 ## Only the driveway counts

@@ -74,7 +74,7 @@ single composited file.
 
 Notes:
 
-- Composite corners are positioned in the recorded canvas frame — the
+- Composite corners are positioned in the recorded canvas frame - the
   playback rotation remaps them (see `DuetCompositeConfig.pipPosition`).
 - Composite is Android-only until the iOS Metal compositor lands; iOS
   rejects it with `unsupported`, so gate the toggle on `Platform`.

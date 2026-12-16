@@ -162,18 +162,18 @@ Fixes from the 2026-11-10 review:
 
   **Upgrading:** an app that uses `startFrameAnalysis(modelPath: ...)`
   must add `duet_media_detection` to its `dependencies`, or model
-  loading will report the runtime unavailable. Nothing else changes —
+  loading will report the runtime unavailable. Nothing else changes -
   same imports, same API.
 
   Measured on the example app, same app built both ways: **4.27 MB
-  smaller per ABI** on arm64 — exactly `libtensorflowlite_jni.so`, with
+  smaller per ABI** on arm64 - exactly `libtensorflowlite_jni.so`, with
   `libduet_media_native.so` byte-identical in both. Motion, human and
   low-light analysis are untouched and keep working without the
   package.
 
   **iOS opts in with the same pubspec line**, but the mechanism differs:
   `TensorFlowLiteC` is a static framework, so there is no `dlopen` seam
-  and the choice is made at `pod install` time —
+  and the choice is made at `pod install` time -
   `duet_media_ios.podspec` looks for the provider package in the app's
   Flutter plugin symlinks, and `DUET_MEDIA_DETECTION=0|1` overrides it.
   **Changing the dependency needs a `pod install`**, not just a rebuild.
@@ -182,7 +182,7 @@ Fixes from the 2026-11-10 review:
   runtime" section.
 
 - **`DuetDeviceCapabilities.maxConcurrentCameras`** and
-  **`.concurrentCameraSets`** (roadmap N4) — how many cameras can run at
+  **`.concurrentCameraSets`** (roadmap N4) - how many cameras can run at
   once, and which combinations. **Not derivable from `cameras.length`**,
   and measurably not: a Galaxy Tab Active5 Pro reports three cameras and
   a limit of 1, a Pixel 7 Pro two cameras and a limit of 2. Read this
@@ -190,19 +190,19 @@ Fixes from the 2026-11-10 review:
   the boolean shorthand; `supportsDualCamera` keeps its narrower meaning
   of a front+back pair.
 - **`DuetDeviceCapabilities.camerasFacing(direction)`** and
-  **`DuetCameraController.start(cameraId: ...)`** (roadmap N10) — reach
+  **`DuetCameraController.start(cameraId: ...)`** (roadmap N10) - reach
   *every* camera on a side, not just the first. Devices with two front
   cameras exist, and their second one was previously invisible to any
   app that did not iterate `cameras` itself, since `frontCamera` and
   `start(lens:)` can only ever return the first. `cameraFacing` /
   `frontCamera` / `backCamera` are unchanged and now documented as the
   lossy shortcut they are.
-- **`DuetCameraDescription.physicalCameraIds`** — the sensors hidden
+- **`DuetCameraDescription.physicalCameraIds`** - the sensors hidden
   behind a logical multi-camera on Android. This is why a Pixel 7 Pro
   reports two cameras for four visible lenses. Not usable as a
   `cameraId`; reported so "one back camera" and "five back sensors
   presented as one" are distinguishable.
-- **`DuetDeviceCapabilities.supportsObjectDetection`** — read the
+- **`DuetDeviceCapabilities.supportsObjectDetection`** - read the
   detection-free state instead of inferring it from a failed model load.
   It is a property of the *build*, not the device: on Android it reports
   whether the runtime actually resolves, so it follows the pubspec.
@@ -210,12 +210,12 @@ Fixes from the 2026-11-10 review:
 - The example's streaming and detection camera selectors are gated by
   what the session and device can do. `both` on a single-camera session
   streams only the active camera (the native side accepts it), and
-  detection aimed at the non-active lens yields nothing at all — silent
+  detection aimed at the non-active lens yields nothing at all - silent
   failures that read as broken features. The impossible choices are now
   disabled and explained with the device's own `maxConcurrentCameras`.
 - **The example app now exercises the options it was missing.** A new
-  ⚙ sheet covers the whole `DuetStreamConfig` (camera, fps, JPEG
-  quality, max width, auto-stop — streaming was hardcoded to "both
+  sheet covers the whole `DuetStreamConfig` (camera, fps, JPEG
+  quality, max width, auto-stop - streaming was hardcoded to "both
   cameras, native defaults"), automatic photo capture (timed and
   frame-interval), `recordFor`, torch, focus/exposure locking, analysis
   suspend/resume and model hot-swap. Those APIs all existed and none of
@@ -225,14 +225,14 @@ Fixes from the 2026-11-10 review:
   Corrected, with the measured numbers.
 - README rewritten around the six-package roster (it still described
   four, and omitted macOS): what each package ships, why the runtime is
-  a package rather than a build flag, and — the distinction that was
-  missing — that the **runtime** (~4.3-4.5 MB, from
+  a package rather than a build flag, and - the distinction that was
+  missing - that the **runtime** (~4.3-4.5 MB, from
   `duet_media_detection`) and the **model** (yours, never bundled) are
   two separate costs.
 - Corrected the saving from 4.41 MB to the measured **4.27 MB** on
   Android: 4.41 came from a spike that also dropped `object_detector.cpp`,
   which the shipped runtime-bound mechanism keeps compiled. iOS's 4.49 MB
-  stands — its opt-in is compile-time, so it does drop the source.
+  stands - its opt-in is compile-time, so it does drop the source.
 - Flutter 3.50.0: the widget libraries import
   `package:flutter/widgets.dart` instead of the deprecated
   `package:flutter/material.dart`. The package only used two Material
@@ -250,31 +250,31 @@ Fixes from the 2026-11-10 review:
 # 0.5.0
 
 Ergonomics release: same capabilities, less to learn. No breaking
-changes — the combined import surface is identical to 0.4.0.
+changes - the combined import surface is identical to 0.4.0.
 
 - **Split into three libraries** so the import surface matches the job:
   `package:duet_media/camera.dart` (preview, photos, recording,
   controls), `package:duet_media/detection.dart` (analysis, power
   profiles, tracking, zones, overlays), and
   `package:duet_media/duet_media.dart`, which is now exactly the two
-  combined. Existing imports of `duet_media.dart` are unaffected — the
+  combined. Existing imports of `duet_media.dart` are unaffected - the
   union is identical, and a test asserts it stays that way. Note this
   changes what you import, not what you ship: the TFLite runtime is
   compiled into the platform packages either way.
 - **Convenience API**, from the boilerplate this package kept making
   callers write:
-  - `DuetCameraController.start()` / `.startDual()` — resolve the camera
+  - `DuetCameraController.start()` / `.startDual()` - resolve the camera
     and begin previewing in one call, replacing the
     query-capabilities-then-search-the-list dance.
   - `DuetDeviceCapabilities.backCamera` / `.frontCamera` /
-    `.cameraById()` / `.hasFrontCamera` — the `cameras.firstWhere(...)`
+    `.cameraById()` / `.hasFrontCamera` - the `cameras.firstWhere(...)`
     every caller wrote, and safer than indexing a list whose order is
     not guaranteed.
-  - `DuetMedia.stopRecordingAndAwaitFile()` and `recordFor(duration)` —
+  - `DuetMedia.stopRecordingAndAwaitFile()` and `recordFor(duration)` -
     `stopRecording()` only acks the stop; the file arrives later on the
     event stream, so getting a path meant hand-rolling a `Completer`.
   - `videoFileStream`, `photoStream`, `errorStream`, `infoStream`,
-    `detectionStream` — typed streams instead of filtering
+    `detectionStream` - typed streams instead of filtering
     `captureEventStream` by hand (a plain `Stream` has no `whereType`).
 # 0.4.0
 
@@ -291,11 +291,11 @@ were measured and rejected rather than shipped.
   profile would have picked.
 - **`initialize(previewEnabled: false)`**: analysis-only sessions, where
   the capture session never targets the preview surface so the camera
-  produces only the analysis stream — for background monitoring with no
+  produces only the analysis stream - for background monitoring with no
   camera UI. Android single-camera only; iOS feeds preview and analysis
   from one video output, so the flag has no effect there and says so.
 - **`suspendWhenIdle`**: suspends analysis while nothing can observe it
-  — no listener on `analysisStream` and no auto-actions — and resumes on
+  - no listener on `analysisStream` and no auto-actions - and resumes on
   the next subscribe. The model stays loaded, so resuming costs nothing.
   Also exposed manually as `setAnalysisSuspended`. Off by default:
   whether "nobody is listening" means "stop working" is the app's
@@ -308,17 +308,17 @@ were measured and rejected rather than shipped.
   frames where motion was detected, with a keep-alive (default 5 s) that
   forces a periodic run so a subject arriving below the motion threshold
   is still found. While the scene is still, the previous detections are
-  replayed — nothing moved, so they remain valid and overlays/trackers
-  stay steady — and detection actions fire only on frames that actually
+  replayed - nothing moved, so they remain valid and overlays/trackers
+  stay steady - and detection actions fire only on frames that actually
   ran inference, so a frozen scene cannot re-trigger a photo or
-  recording. Measured on a Pixel 7 Pro: analysis CPU 0.76 → 0.24 cores
+  recording. Measured on a Pixel 7 Pro: analysis CPU 0.76 -> 0.24 cores
   (-68%) on a static scene at unchanged analysis cadence, which is the
   same cost as running no model at all. Opt-in; default unchanged.
 - `analysisThreads` caps the inference thread pool (1-8; null keeps the
   auto policy of `min(4, cores/2)`), and the README gains a "Reducing
   heat and power" section ordering the levers. Measured on a Pixel 7
   Pro: dual-camera analysis costs ~3x the CPU of single, and losing
-  XNNPACK costs 4.5x — both larger effects than thread count, which was
+  XNNPACK costs 4.5x - both larger effects than thread count, which was
   flat across 1-4 threads on an already-throttled device. The default
   is unchanged pending a cool-device measurement.
 - Guidance, from the measurements: on a mostly-still scene
@@ -329,7 +329,7 @@ were measured and rejected rather than shipped.
 - Measured and NOT changed: the default inference thread count (CPU was
   flat across 1-4 threads on both a hot and a cool device, smaller than
   the spread between two runs of the same configuration), and the
-  frame-path double copy (82 us/frame — 0.16% of the analysis budget;
+  frame-path double copy (82 us/frame - 0.16% of the analysis budget;
   the original estimate assumed full-resolution frames, but the analysis
   reader is a fixed 320x240).
 
@@ -338,15 +338,15 @@ were measured and rejected rather than shipped.
 - **Background recording**: `startRecording(background:
   DuetBackgroundRecording(...))` keeps a recording running while the app
   is backgrounded. On Android this runs a foreground service with an
-  ongoing notification — the only mechanism the platform allows, since
+  ongoing notification - the only mechanism the platform allows, since
   background apps are denied the camera; the host app declares the
   foreground-service permissions (see the README). iOS cannot continue
   capture in the background at all, so an in-flight recording is
   finalized there instead, keeping the clip playable rather than losing
   it to a suspended writer.
 - Fixed: `startPreview` reported an active recording as `previewing`,
-  so an app calling it on resume — the natural thing to do when a
-  background recording survived — saw its own live recording as
+  so an app calling it on resume - the natural thing to do when a
+  background recording survived - saw its own live recording as
   stopped. It no longer downgrades a recording or paused state.
 
 # 0.2.0
@@ -373,7 +373,7 @@ First published release; consolidates all pre-release work.
   need a dedicated high-speed session this plugin does not create.
 - `saveToGallery(path, album:, latitude:, longitude:)` copies a finished
   photo or video into the device gallery and returns its identifier,
-  leaving the source file in place — scoped MediaStore on Android
+  leaving the source file in place - scoped MediaStore on Android
   (with GPS written into JPEG EXIF), PhotoKit on iOS (location attached
   to photos and videos alike). Unsupported on macOS.
 
@@ -381,9 +381,9 @@ First published release; consolidates all pre-release work.
 
 - TFLite object detection (uint8 and float32 models, input size read from
   the model) on a runtime each platform resolves through its own package
-  manager — LiteRT on Android, `TensorFlowLiteC` on iOS; no native
-  binaries are vendored and there is nothing to install by hand — with a
-  delegate ladder (XNNPACK → CPU; NNAPI opt-in),
+  manager - LiteRT on Android, `TensorFlowLiteC` on iOS; no native
+  binaries are vendored and there is nothing to install by hand - with a
+  delegate ladder (XNNPACK -> CPU; NNAPI opt-in),
   hot-swappable models, class allowlists, consecutive-hit filtering, and
   per-class auto-actions (photo/record/stream per detected category).
 - Motion/human heuristics, low-light reporting, adaptive analysis cadence
@@ -393,11 +393,11 @@ First published release; consolidates all pre-release work.
 
 ## Platform behavior
 
-- Thermal-adaptive degradation ladder (analysis cadence → stream fps →
+- Thermal-adaptive degradation ladder (analysis cadence -> stream fps ->
   recording) with informational `CaptureInfo` events.
 - Camera controls: torch, zoom (with smooth ramp), tap-to-focus/expose,
   AE/AF lock (long-press in the preview widget), exposure compensation,
-  fps pinning, stabilization modes — capability-reported ranges included.
+  fps pinning, stabilization modes - capability-reported ranges included.
 - `DuetCameraController` (`ValueListenable`) mirroring native lifecycle
   state, and `DuetCameraRecovery` for documented auto-recovery from
   camera loss.

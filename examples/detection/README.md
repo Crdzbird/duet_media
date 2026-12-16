@@ -2,7 +2,7 @@
 
 `duet_media` **with** the detection runtime, driving a real model.
 
-The integration is one pubspec entry — `duet_media_detection` — and
+The integration is one pubspec entry - `duet_media_detection` - and
 nothing is imported from it, because it has no Dart API. Compare with
 [`../camera_only`](../camera_only), which is the same app minus that
 line and 5.87 MB.
@@ -15,11 +15,11 @@ Shows:
 - animated bounding boxes tracked between analyzed frames;
 - a class allowlist + consecutive-hit filter (filtering happens
   natively, so rejected classes never cross the channel);
-- auto-actions — the plugin taking a photo by itself, debounced;
+- auto-actions - the plugin taking a photo by itself, debounced;
 - the power profiles, switched live without reloading the model;
 - live perf stats: analysed fps, inference ms, delegate, effective skip.
 
-The first run downloads EfficientDet-Lite0 (~4.4 MB, Apache-2.0, © The
+The first run downloads EfficientDet-Lite0 (~4.4 MB, Apache-2.0, (c) The
 TensorFlow Authors) into the app-support directory.
 
 ```bash
