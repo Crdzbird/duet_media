@@ -8,10 +8,8 @@ import 'package:flutter/painting.dart';
 /// applies to the overlay it is drawn in.
 final class DetectionLabel {
   /// Creates a chip showing [text] on a [color] background.
-  const factory DetectionLabel({
-    required String text,
-    required Color color,
-  }) = DetectionLabel._;
+  const factory DetectionLabel({required String text, required Color color}) =
+      DetectionLabel._;
 
   const DetectionLabel._({required this.text, required this.color});
 

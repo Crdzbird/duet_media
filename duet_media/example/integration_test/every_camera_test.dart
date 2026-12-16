@@ -24,8 +24,10 @@ void main() {
 
     // Measurements are printed for the runner, not asserted.
     // ignore: avoid_print
-    print('N1_CAMERAS count=${caps.cameras.length} '
-        'supportsDual=${caps.supportsDualCamera}');
+    print(
+      'N1_CAMERAS count=${caps.cameras.length} '
+      'supportsDual=${caps.supportsDualCamera}',
+    );
 
     final results = <String, String>{};
     for (final camera in caps.cameras) {
@@ -59,7 +61,8 @@ void main() {
     expect(
       failed,
       isEmpty,
-      reason: 'every camera the device reports should be openable: '
+      reason:
+          'every camera the device reports should be openable: '
           '${failed.map((e) => "${e.key} -> ${e.value}").join("; ")}',
     );
   });

@@ -8,9 +8,7 @@ class DuetMediaAndroid extends MethodChannelDuetMedia {
   /// Creates a [DuetMediaAndroid].
   DuetMediaAndroid()
     : super(
-        hostApi: DuetMediaHostApi(
-          messageChannelSuffix: 'android',
-        ),
+        hostApi: DuetMediaHostApi(messageChannelSuffix: 'android'),
         messageChannelSuffix: 'android',
       );
 

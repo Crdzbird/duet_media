@@ -176,17 +176,12 @@ class DuetAnimatedDetectionOverlayState
       maxMisses: widget.maxMisses,
     );
     _controller =
-        AnimationController(
-            vsync: this,
-            duration: widget.animationDuration,
-          )
+        AnimationController(vsync: this, duration: widget.animationDuration)
           ..addListener(() => setState(() {}))
           ..addStatusListener((status) {
             if (status == AnimationStatus.completed) {
               // Exited tracks have fully faded: drop them.
-              setState(
-                () => _anims.removeWhere((_, a) => a.exiting),
-              );
+              setState(() => _anims.removeWhere((_, a) => a.exiting));
             }
           });
     _subscription = widget.results.listen(_onResult);

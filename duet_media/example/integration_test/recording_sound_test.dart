@@ -26,10 +26,8 @@ const _take = Duration(seconds: 4);
 /// camera has opened; recording earlier fails with no_camera.
 const _open = Duration(seconds: 3);
 
-Future<Map<Object?, Object?>> _inspect(String path) async =>
-    (await _probe.invokeMethod<Map<Object?, Object?>>('inspect', {
-      'path': path,
-    }))!;
+Future<Map<Object?, Object?>> _inspect(String path) async => (await _probe
+    .invokeMethod<Map<Object?, Object?>>('inspect', {'path': path}))!;
 
 int _int(Map<Object?, Object?> facts, String key) => facts[key]! as int;
 
@@ -124,9 +122,7 @@ void main() {
   }, skip: !Platform.isAndroid);
 
   for (final engine in DuetRecordingEngine.values) {
-    testWidgets('a ${engine.name} recording carries the sound', (
-      tester,
-    ) async {
+    testWidgets('a ${engine.name} recording carries the sound', (tester) async {
       final media = await _openBack();
       addTearDown(media.dispose);
       final video = await _record(media, engine: engine);
@@ -169,9 +165,7 @@ void main() {
     );
   }, skip: !Platform.isAndroid);
 
-  testWidgets('both files of a dual recording carry the sound', (
-    tester,
-  ) async {
+  testWidgets('both files of a dual recording carry the sound', (tester) async {
     final media = DuetMedia();
     final caps = await media.queryDeviceCapabilities();
     final front = caps.frontCamera;

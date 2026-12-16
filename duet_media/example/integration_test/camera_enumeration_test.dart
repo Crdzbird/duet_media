@@ -17,8 +17,9 @@ import 'package:integration_test/integration_test.dart';
 void main() {
   IntegrationTestWidgetsFlutterBinding.ensureInitialized();
 
-  testWidgets('reports concurrency separately from the camera count',
-      (tester) async {
+  testWidgets('reports concurrency separately from the camera count', (
+    tester,
+  ) async {
     final caps = await DuetMedia().queryDeviceCapabilities();
 
     // Measurements are printed for the runner, not asserted.
@@ -68,8 +69,9 @@ void main() {
     }
   });
 
-  testWidgets('every camera is reachable, including a second on a side',
-      (tester) async {
+  testWidgets('every camera is reachable, including a second on a side', (
+    tester,
+  ) async {
     final media = DuetMedia();
     final caps = await media.queryDeviceCapabilities();
 
@@ -108,8 +110,10 @@ void main() {
         expect(controller.value.textureIds, isNotNull);
         // Measurements are printed for the runner, not asserted.
         // ignore: avoid_print
-        print('N10_START id=${camera.id} OK '
-            'texture=${controller.value.textureIds!.primary}');
+        print(
+          'N10_START id=${camera.id} OK '
+          'texture=${controller.value.textureIds!.primary}',
+        );
       } finally {
         await controller.dispose();
         await Future<void>.delayed(const Duration(milliseconds: 400));

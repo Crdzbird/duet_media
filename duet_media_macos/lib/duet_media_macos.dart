@@ -8,9 +8,7 @@ class DuetMediaMacOS extends MethodChannelDuetMedia {
   /// Creates a [DuetMediaMacOS].
   DuetMediaMacOS()
     : super(
-        hostApi: DuetMediaHostApi(
-          messageChannelSuffix: 'macos',
-        ),
+        hostApi: DuetMediaHostApi(messageChannelSuffix: 'macos'),
         messageChannelSuffix: 'macos',
       );
 

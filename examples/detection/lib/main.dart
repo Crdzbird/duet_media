@@ -174,7 +174,8 @@ class _DetectionPageState extends State<DetectionPage>
 
     if (!_hasRuntime) {
       setState(
-        () => _status = 'No runtime in this build — nothing to load a '
+        () => _status =
+            'No runtime in this build — nothing to load a '
             'model into',
       );
       return;
@@ -357,10 +358,7 @@ class _DetectionPanel extends StatelessWidget {
                 '${(perf!.nativeAnalysisUs / 1000).toStringAsFixed(0)} ms  '
                 'delegate ${perf!.activeDelegate ?? "—"}  '
                 'skip ${perf!.effectiveSkipFrames ?? "—"}',
-                style: const TextStyle(
-                  fontFamily: 'monospace',
-                  fontSize: 11,
-                ),
+                style: const TextStyle(fontFamily: 'monospace', fontSize: 11),
               ),
             const SizedBox(height: 8),
             // Power profile is the knob that decides whether detection is
@@ -368,10 +366,7 @@ class _DetectionPanel extends StatelessWidget {
             // CPU ~62% against performance, at a lower analysed cadence.
             SegmentedButton<DuetPowerProfile>(
               segments: const [
-                ButtonSegment(
-                  value: DuetPowerProfile.eco,
-                  label: Text('eco'),
-                ),
+                ButtonSegment(value: DuetPowerProfile.eco, label: Text('eco')),
                 ButtonSegment(
                   value: DuetPowerProfile.balanced,
                   label: Text('balanced'),

@@ -34,9 +34,7 @@ void main() {
     final subscription = source.stream
         .tracked()
         .inZones([zone])
-        .listen(
-          frames.add,
-        );
+        .listen(frames.add);
     addTearDown(subscription.cancel);
 
     source.add(detectionResult(const [personBox]));

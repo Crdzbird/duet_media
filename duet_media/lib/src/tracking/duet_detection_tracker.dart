@@ -103,11 +103,9 @@ class _Track {
 /// flickers without keeping ghosts alive.
 class DuetDetectionTracker {
   /// Creates a tracker.
-  DuetDetectionTracker({
-    this.iouThreshold = 0.3,
-    this.maxMisses = 3,
-  }) : assert(iouThreshold > 0 && iouThreshold < 1, 'iou in (0,1)'),
-       assert(maxMisses >= 0, 'maxMisses >= 0');
+  DuetDetectionTracker({this.iouThreshold = 0.3, this.maxMisses = 3})
+    : assert(iouThreshold > 0 && iouThreshold < 1, 'iou in (0,1)'),
+      assert(maxMisses >= 0, 'maxMisses >= 0');
 
   /// Minimum intersection-over-union for a detection to continue a track.
   final double iouThreshold;
@@ -162,9 +160,7 @@ class DuetDetectionTracker {
         ..misses = 0;
       matchedTracks.add(bestTrack);
       unmatched.remove(bestDet);
-      tracked.add(
-        DuetTrackedDetection(box: bestDet, trackId: bestTrack.id),
-      );
+      tracked.add(DuetTrackedDetection(box: bestDet, trackId: bestTrack.id));
     }
 
     // Remaining detections start new tracks (enter events).
@@ -185,11 +181,7 @@ class DuetDetectionTracker {
         if (t.misses > maxMisses) {
           _tracks.remove(t);
           events.add(
-            DuetObjectExited(
-              trackId: t.id,
-              object: t.object,
-              lastBox: t.box,
-            ),
+            DuetObjectExited(trackId: t.id, object: t.object, lastBox: t.box),
           );
         }
       }

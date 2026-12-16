@@ -109,9 +109,7 @@ void main() {
       f = monitor.update(
         frame(
           [],
-          events: [
-            DuetZoneExitTestHelper.objectExited(3, box(0.4, 0.6)),
-          ],
+          events: [DuetZoneExitTestHelper.objectExited(3, box(0.4, 0.6))],
         ),
       );
       expect(f.events.whereType<DuetZoneExited>().single.trackId, 3);
@@ -157,10 +155,7 @@ void main() {
 
       final frames = await monitor.bind(tracker.bind(source)).toList();
       expect(frames.first.events, isEmpty);
-      expect(
-        frames.last.events.whereType<DuetZoneEntered>().single.trackId,
-        1,
-      );
+      expect(frames.last.events.whereType<DuetZoneEntered>().single.trackId, 1);
     });
   });
 }
@@ -168,9 +163,5 @@ void main() {
 /// Builds tracker exit events for tests without exposing internals.
 extension DuetZoneExitTestHelper on Never {
   static DuetObjectExited objectExited(int id, DuetDetectionBox last) =>
-      DuetObjectExited(
-        trackId: id,
-        object: last.object,
-        lastBox: last,
-      );
+      DuetObjectExited(trackId: id, object: last.object, lastBox: last);
 }

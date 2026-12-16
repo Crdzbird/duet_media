@@ -384,9 +384,7 @@ class DuetCameraController extends ValueNotifier<DuetCameraValue> {
       );
     } on Exception catch (e) {
       _update(
-        (v) => v.copyWith(
-          lastError: CaptureError(message: e.toString()),
-        ),
+        (v) => v.copyWith(lastError: CaptureError(message: e.toString())),
       );
       rethrow;
     }
@@ -688,9 +686,7 @@ class DuetCameraController extends ValueNotifier<DuetCameraValue> {
     String? cameraId,
   }) async {
     await media.setExposureMode(mode, cameraId: cameraId);
-    _update(
-      (v) => v.copyWith(exposureLocked: mode == DuetExposureMode.locked),
-    );
+    _update((v) => v.copyWith(exposureLocked: mode == DuetExposureMode.locked));
   }
 
   /// Tears the session down and resets [value]. The controller cannot be

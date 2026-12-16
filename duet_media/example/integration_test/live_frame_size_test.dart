@@ -163,9 +163,7 @@ Future<_Result> _measure(DuetMedia media, _Case c) async {
 
   await media.startFrameAnalysis();
   if (c.stream) {
-    await media.startStreaming(
-      DuetStreamConfig(fps: _streamFps, live: c.live),
-    );
+    await media.startStreaming(DuetStreamConfig(fps: _streamFps, live: c.live));
   }
   await media.startRecording();
   await Future<void>.delayed(_warmUp);

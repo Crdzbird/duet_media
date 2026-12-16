@@ -142,10 +142,7 @@ void main() {
 
     group('state', () {
       test('returns current state', () {
-        expect(
-          DuetMediaPlatform.instance.state,
-          isA<DuetUninitialized>(),
-        );
+        expect(DuetMediaPlatform.instance.state, isA<DuetUninitialized>());
       });
     });
 

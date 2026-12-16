@@ -101,10 +101,7 @@ class _CameraPageState extends State<CameraPage> with WidgetsBindingObserver {
   }
 
   Future<void> _start() async {
-    final granted = await [
-      Permission.camera,
-      Permission.microphone,
-    ].request();
+    final granted = await [Permission.camera, Permission.microphone].request();
     if (granted[Permission.camera] != PermissionStatus.granted) {
       setState(() => _status = 'Camera permission denied');
       return;
