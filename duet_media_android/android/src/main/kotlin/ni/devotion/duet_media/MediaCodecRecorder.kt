@@ -7,17 +7,16 @@ import android.os.SystemClock
 import android.view.Surface
 
 /**
- * The P3.4 engine: MediaCodec (Surface input) + MediaMuxer, with the
+ * Records with MediaCodec (Surface input) + MediaMuxer, with the
  * microphone on a second track when [recordAudio] is set.
  *
  * What this buys over MediaRecorder, proven here:
- * - **Per-frame timestamp control** — pause is GAPLESS: paused frames are
+ * - **Per-frame timestamp control** - pause is GAPLESS: paused frames are
  *   dropped at the muxer and every later frame's presentation time is
  *   shifted back by the accumulated pause, so the output plays through
  *   with no freeze and no wall-clock hole (MediaRecorder's pause leaves
- *   cadence hiccups on several OEM builds). This same drain-loop seam is
- *   where F3.1's composited-dual GL stage will plug in.
- * - **Direct codec surface** — the full MediaFormat key space (profiles,
+ *   cadence hiccups on several OEM builds).
+ * - **Direct codec surface** - the full MediaFormat key space (profiles,
  *   B-frames, bitrate modes) instead of MediaRecorder's fixed profile.
  *
  * Sound: [MicrophoneEncoder] writes AAC to the same [TrackMuxer], which
@@ -43,11 +42,11 @@ internal class MediaCodecRecorder(
     bitrate: Int,
     videoCodec: String?,
     orientationHintDegrees: Int,
-    /** Timelapse factor (F3.2, > 1.0): output pts run this much faster. */
+    /** Timelapse factor (> 1.0): output pts run this much faster. */
     private val timelapseSpeed: Double? = null,
     /**
-     * Frame rate declared on the encoder format (F3.2). Must match what
-     * the camera actually feeds the input surface — the muxed track's
+     * Frame rate declared on the encoder format. Must match what
+     * the camera actually feeds the input surface - the muxed track's
      * declared rate is what players use for playback speed.
      */
     frameRate: Int = 30,
@@ -159,7 +158,7 @@ internal class MediaCodecRecorder(
             // camera thread with it.
             encoder.signalEndOfInputStream()
         } catch (_: Exception) {
-            // start() never ran or the codec already died — fall through
+            // start() never ran or the codec already died - fall through
             // to teardown; framesWritten stays 0.
         }
         drainThread?.join(DRAIN_JOIN_TIMEOUT_MS)
@@ -283,7 +282,7 @@ internal class MediaCodecRecorder(
                         // Gapless pause: shift by the accumulated pause and
                         // keep the stream strictly monotonic (a frame that
                         // straddled the resume boundary could otherwise
-                        // step backwards). Timelapse (F3.2) then compresses
+                        // step backwards). Timelapse then compresses
                         // the stream around the first written frame:
                         // pts' = first + (pts - first) / speed.
                         if (framesWritten == 0L) alignSoundClock(info.presentationTimeUs)

@@ -2,7 +2,7 @@
 /// detection zones, and the bounding-box overlays.
 ///
 /// Additive to `package:duet_media/camera.dart` rather than a
-/// replacement — detection analyses frames from a camera session, so
+/// replacement - detection analyses frames from a camera session, so
 /// import both (or import `package:duet_media/duet_media.dart`, which is
 /// exactly the two combined).
 ///
@@ -16,12 +16,12 @@
 /// ```
 ///
 /// What you import is not what you ship. Skipping this library does not
-/// shrink the binary — omitting the `duet_media_detection` **package**
+/// shrink the binary - omitting the `duet_media_detection` **package**
 /// does, by 4.27 MB per ABI on Android and 4.49 MB on iOS.
 ///
 /// The two are not the same decision, and an app can want one without
-/// the other: most of what this library configures — motion, the human
-/// heuristic, low-light, the duty cycle — never touches TFLite and runs
+/// the other: most of what this library configures - motion, the human
+/// heuristic, low-light, the duty cycle - never touches TFLite and runs
 /// perfectly in a build without the runtime. Only `modelPath` needs it.
 /// Read `queryDeviceCapabilities().supportsObjectDetection` to tell.
 library;

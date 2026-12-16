@@ -1,3 +1,7 @@
+# 0.12.0
+
+- No changes. The version follows the other packages.
+
 # 0.11.0
 
 - Swift Package Manager: LiteRT 2.4.1 for iOS and for macOS 12 or newer.

@@ -19,7 +19,7 @@
 namespace {
 
 // The letterbox/resample machinery lives in resample.h (TFLite-free, so
-// the host harness differential-tests it — including the NEON path).
+// the host harness differential-tests it - including the NEON path).
 using gn_resample::Letterbox;
 using gn_resample::TapTable;
 using gn_resample::build_axis_taps;
@@ -45,7 +45,7 @@ struct TfState {
     void (*xnnpack_delete)(TfLiteDelegate*) = nullptr;
     // Which ladder rung the interpreter actually runs on.
     const char* delegate_name = "cpu";
-    // Float-input models (P2.3): the resample loops write uint8 RGB into
+    // Float-input models: the resample loops write uint8 RGB into
     // this staging buffer instead of the tensor, and run_and_parse
     // converts it to normalized float32 ((v - 127.5) / 127.5, the
     // standard SSD/EfficientDet float-export contract) right before
@@ -86,7 +86,7 @@ void destroy(TfState* st) {
 
 /// Returns the model's input buffer, written in place by the resample loops
 /// (saves the 300 KB TfLiteTensorCopyFromBuffer memcpy per frame). Fetched
-/// per frame rather than cached — the pointer is stable after
+/// per frame rather than cached - the pointer is stable after
 /// AllocateTensors, but re-fetching costs nothing and survives any future
 /// re-allocation. nullptr on failure (recorded in ctx->last_error).
 uint8_t* input_buffer(DetectorContext* ctx) {
@@ -262,7 +262,7 @@ bool object_detector_load(DetectorContext* ctx, const char* model_path,
     // which measured about ten times slower than XNNPACK, see
     // baselines/pixel-7-pro.md. Each rung is tried by creating the interpreter
     // with that delegate attached; failure falls through to the next rung,
-    // never to a load error — acceleration is an optimization, not a
+    // never to a load error - acceleration is an optimization, not a
     // requirement. The chosen rung is exposed via
     // detector_delegate_name().
     struct Rung {
@@ -341,7 +341,7 @@ bool object_detector_load(DetectorContext* ctx, const char* model_path,
     if (TfLiteTensorType(in_t) == kTfLiteUInt8) {
         st->input_is_float = false;
     } else if (TfLiteTensorType(in_t) == kTfLiteFloat32) {
-        // Float-input models (P2.3). Note fp16-QUANTIZED models still
+        // Float-input models. Note fp16-QUANTIZED models still
         // expose float32 I/O, so they land here too; only a raw float16
         // input tensor is rejected below.
         st->input_is_float = true;
@@ -413,7 +413,7 @@ bool object_detector_load(DetectorContext* ctx, const char* model_path,
     st->scores_idx = 2;
     st->count_idx = 3;
 
-    // Atomic swap (F2.5 hot-swap): any previously loaded model stays live
+    // Atomic swap: any previously loaded model stays live
     // through the whole build above, so a failed load leaves the running
     // detector untouched. Both interpreters coexist only for this brief
     // handover.
@@ -556,7 +556,7 @@ int32_t object_detector_run_bgra(
     // Letterboxed bilinear resize with BGRA -> RGB channel swizzle, each of
     // R/G/B interpolated independently over the same 2x2 taps. The 4-byte
     // pixel stride is baked into the horizontal taps by the (cached)
-    // builder — the stride is part of the cache key, so alternating with
+    // builder - the stride is part of the cache key, so alternating with
     // the Y/YUV paths on the same context rebuilds instead of re-baking.
     ctx->last_error[0] = '\0';
     const Letterbox lb = compute_letterbox(width, height, in_w, in_h);

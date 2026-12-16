@@ -30,8 +30,6 @@ void main() {
         lensDirection: DuetLensDirection.front,
         sensorOrientation: 270,
       ),
-      // A SECOND front camera — the Galaxy Tab Active5 Pro's shape, and
-      // the case `start(lens:)` alone cannot reach.
       DuetCameraDescription(
         id: 'front2',
         lensDirection: DuetLensDirection.front,
@@ -104,7 +102,6 @@ void main() {
     });
 
     test('opens the SECOND front camera when given its id', () async {
-      // Unreachable through `lens:`, which can only ever return front1.
       await controller.start(cameraId: 'front2');
       final captured =
           verify(
@@ -207,7 +204,6 @@ void main() {
         expect(controller.value.isPaused, isTrue);
         expect(controller.value.isRecording, isTrue);
 
-        // An auto-stop the app never commanded still lands.
         states.add(const DuetPreviewing());
         await pumpEventQueue();
         expect(controller.value.isRecording, isFalse);
@@ -233,7 +229,6 @@ void main() {
 
       controller.clearError();
       expect(controller.value.lastError, isNull);
-      // Clearing the error leaves the rest untouched.
       expect(controller.value.lastVideoPath, '/v.mp4');
     });
 
@@ -350,8 +345,6 @@ void main() {
       await controller.dispose();
 
       verify(platform.dispose).called(1);
-      // Late events after dispose must not throw against a disposed
-      // notifier.
       states.add(const DuetRecording());
       events.add(const CaptureError(message: 'late'));
       await pumpEventQueue();

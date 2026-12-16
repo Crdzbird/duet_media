@@ -1,3 +1,8 @@
+# 0.12.0
+
+- No change in the API. Every model, every area of `DuetMediaPlatform` and every
+  mapping has its own file.
+
 # 0.11.0
 
 - The generated Swift code goes to `duet_media_darwin`. No API change.

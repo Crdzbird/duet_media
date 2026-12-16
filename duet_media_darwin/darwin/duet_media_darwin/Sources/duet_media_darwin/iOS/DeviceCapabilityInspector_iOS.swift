@@ -53,7 +53,7 @@ enum DeviceCapabilityInspector {
                 continue
             }
 
-            // All iOS camera sensors are landscape-mounted — 90°, exactly
+            // All iOS camera sensors are landscape-mounted - 90 deg, exactly
             // what every rotation formula in this plugin assumes (a 0 here
             // would break Dart-side rotation math built from capabilities).
             cameras.append(ApiCameraDescription(
@@ -98,14 +98,14 @@ enum DeviceCapabilityInspector {
             supportsObjectDetection: detector_object_detection_available() != 0,
             // AVFoundation exposes no enumeration of runnable camera
             // COMBINATIONS the way Android's getConcurrentCameraIds()
-            // does — only whether multi-cam is supported at all, and a
+            // does - only whether multi-cam is supported at all, and a
             // per-configuration hardwareCost you can read after building
             // a session graph. So the set list stays empty here and the
             // number is what the platform will commit to up front: 2
             // where multi-cam is supported (the pair this plugin
             // implements), 1 otherwise. Devices may manage a third input
-            // under the cost budget; until that is measured on hardware
-            // (roadmap N1), claiming it would be a guess.
+            // under the cost budget; until that is measured on hardware,
+            // claiming it would be a guess.
             maxConcurrentCameras: supportsDual ? 2 : min(1, Int64(cameras.count)),
             concurrentCameraSets: []
         )
@@ -113,10 +113,10 @@ enum DeviceCapabilityInspector {
 
     // MARK: - Private
 
-    /// Highest frame rate across [device]'s formats (F3.2).
+    /// Highest frame rate across [device]'s formats.
     ///
     /// A "high-speed" format is one whose rate exceeds what a standard
-    /// session preset selects — AVFoundation exposes no explicit flag, so
+    /// session preset selects - AVFoundation exposes no explicit flag, so
     /// they are separated by the [highSpeedThreshold] rate: at or below it
     /// a format is reachable by pinning `activeVideoMinFrameDuration` on a
     /// preset-configured session, above it the app must select

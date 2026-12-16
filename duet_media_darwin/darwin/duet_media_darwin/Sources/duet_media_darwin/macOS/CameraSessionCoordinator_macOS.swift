@@ -19,7 +19,7 @@ final class CameraSessionCoordinator {
 
     private var activeSession: CameraSessionProtocol?
 
-    /// Last known display rotation (always 0 on macOS — desktop windows do
+    /// Last known display rotation (always 0 on macOS - desktop windows do
     /// not rotate), replayed onto newly created sessions. Confined to the
     /// plugin's camera queue, where every coordinator call runs.
     private var displayRotationDegrees: Int64 = 0
@@ -218,7 +218,7 @@ final class CameraSessionCoordinator {
         activeSession?.stopFrameAnalysis()
     }
 
-    /// Suspends/resumes analysis without unloading the model (P5.5).
+    /// Suspends/resumes analysis without unloading the model.
     func perfStats() -> [ApiCameraPerfStats] {
         activeSession?.perfStats() ?? []
     }

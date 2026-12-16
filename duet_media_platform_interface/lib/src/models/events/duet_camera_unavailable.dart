@@ -1,4 +1,4 @@
-part of 'duet_capture_event.dart';
+part of '../duet_capture_event.dart';
 
 /// A camera was lost or refused: evicted by another client, refused by
 /// policy, interrupted, or failed.

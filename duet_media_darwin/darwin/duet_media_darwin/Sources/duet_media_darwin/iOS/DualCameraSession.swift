@@ -60,7 +60,7 @@ final class DualCameraSession: NSObject, CameraSessionProtocol {
 
     /// Current display rotation in degrees, pushed by the plugin on every
     /// interface orientation change (main thread) and read at recording and
-    /// stream start from the camera/session queues — hence the lock. A plain
+    /// stream start from the camera/session queues - hence the lock. A plain
     /// sessionQueue confinement would deadlock: detection-triggered
     /// recordings call startRecording from sessionQueue itself.
     private let displayRotationLock = NSLock()
@@ -81,7 +81,7 @@ final class DualCameraSession: NSObject, CameraSessionProtocol {
     /// capture queues while `sessionQueue` mutates it: the recording flag and
     /// writers, the frame analyzers, the frame streamers, and the
     /// frame-interval auto-capture counters. Without it a reference swap on
-    /// sessionQueue races the capture-queue read — a torn ARC load can
+    /// sessionQueue races the capture-queue read - a torn ARC load can
     /// over-release and crash. Held only for pointer-sized loads/stores,
     /// never across calls into the guarded objects.
     private let captureStateLock = NSLock()
@@ -93,7 +93,7 @@ final class DualCameraSession: NSObject, CameraSessionProtocol {
     }
 
     // Recording state: written on sessionQueue, read per-frame in
-    // `captureOutput` — all access goes through the capture-state lock.
+    // `captureOutput` - all access goes through the capture-state lock.
     private var _frontMediaWriter: MediaFileWriter?
     private var _backMediaWriter: MediaFileWriter?
     private var _isRecording = false
@@ -134,10 +134,10 @@ final class DualCameraSession: NSObject, CameraSessionProtocol {
     private let photoDelegatesLock = NSLock()
     private var photoDelegates: [Int64: PhotoCaptureDelegate] = [:]
 
-    // Frame analysis — one analyzer per analyzed stream. Each owns its own
+    // Frame analysis - one analyzer per analyzed stream. Each owns its own
     // native detector context; the frame-differencing state must never be
     // shared across streams. Written on sessionQueue, read per-frame in
-    // `captureOutput` — all access goes through the capture-state lock.
+    // `captureOutput` - all access goes through the capture-state lock.
     private var _backFrameAnalyzer: FrameAnalyzer?
     private var _frontFrameAnalyzer: FrameAnalyzer?
     private var backFrameAnalyzer: FrameAnalyzer? {
@@ -163,7 +163,7 @@ final class DualCameraSession: NSObject, CameraSessionProtocol {
         [weak self] in self?.stopRecordingOnSessionQueue()
     }
 
-    // Frame streaming — one streamer per camera stream so detection-triggered
+    // Frame streaming - one streamer per camera stream so detection-triggered
     // streaming follows the camera that detected. Manual startStreaming keeps
     // its historical behavior and targets the back camera. Each streamer has
     // its own auto-stop work item (sessionQueue-confined); the streamer
@@ -192,7 +192,7 @@ final class DualCameraSession: NSObject, CameraSessionProtocol {
 
     // MARK: - Init
 
-    // Init-config stabilization (F1.6), applied at connection wiring.
+    // Init-config stabilization, applied at connection wiring.
     // Dual mode manages fps itself (hardware-cost stepping), so the
     // config fps is not pinned here.
     private let preferredStabilization: AVCaptureVideoStabilizationMode
@@ -319,7 +319,7 @@ final class DualCameraSession: NSObject, CameraSessionProtocol {
             isRecording = true
             sendStateChanged("recording")
             // Manual max-duration auto-stop. It shares the single work-item
-            // slot with the detection auto-stop — safe because only one
+            // slot with the detection auto-stop - safe because only one
             // recording (manual or detection) runs at a time. The stop goes
             // through the normal stopRecording path so videoFileReady fires
             // for both cameras.
@@ -374,7 +374,7 @@ final class DualCameraSession: NSObject, CameraSessionProtocol {
         }
     }
 
-    /// Must run on `sessionQueue` — serialized with startRecording and the
+    /// Must run on `sessionQueue` - serialized with startRecording and the
     /// detection auto-stop so the isRecording guard cannot race them.
     private func stopRecordingOnSessionQueue(completion: (() -> Void)? = nil) {
         guard isRecording else {
@@ -442,7 +442,7 @@ final class DualCameraSession: NSObject, CameraSessionProtocol {
         to cameraId: String,
         completion: @escaping (Result<Void, Error>) -> Void
     ) {
-        // A dual session already runs both cameras — there is nothing to
+        // A dual session already runs both cameras - there is nothing to
         // switch to; the Flutter side picks which texture to feature.
         completion(.failure(PigeonError(
             code: "unsupported",
@@ -697,7 +697,7 @@ final class DualCameraSession: NSObject, CameraSessionProtocol {
         // context) so per-stream motion state stays independent.
         let target = config.camera ?? .back
         // Photo cadence: an explicit photoIntervalMs wins; otherwise fall
-        // back to the event debounce — at most one photo per debounced event.
+        // back to the event debounce - at most one photo per debounced event.
         autoPhotoIntervalMs = config.actions?.photoIntervalMs
             ?? config.debounceMs
             ?? 3000
@@ -747,7 +747,7 @@ final class DualCameraSession: NSObject, CameraSessionProtocol {
 
     func startStreaming(config: ApiStreamConfig) {
         // Manual streaming honors the camera target (default back): `.both`
-        // starts both streamers concurrently — frames are distinguished by
+        // starts both streamers concurrently - frames are distinguished by
         // cameraId. A manual start replaces any active streamer on each
         // selected camera; durationMs nil means stream until stopStreaming().
         // Each selected camera gets its own auto-stop window.
@@ -931,7 +931,7 @@ final class DualCameraSession: NSObject, CameraSessionProtocol {
     /// Must run on `sessionQueue` (reads the owned video connections'
     /// mirroring). Maps nullable upright-preview coordinates into
     /// AVFoundation's landscape sensor point-of-interest space for [device]
-    /// (nil in → nil out = reset). See `sensorPointOfInterest` for the
+    /// (nil in -> nil out = reset). See `sensorPointOfInterest` for the
     /// transform derivation; the front stream's connection mirroring is
     /// undone there.
     private func sensorPointOnSessionQueue(
@@ -1029,7 +1029,7 @@ final class DualCameraSession: NSObject, CameraSessionProtocol {
         sessionQueue.async { [weak self] in
             guard let self = self else { return }
             if error?.code == .mediaServicesWereReset {
-                // Media services restarted: the session object survives —
+                // Media services restarted: the session object survives -
                 // restart capture if the preview is supposed to be running.
                 if self.previewIntended, !self.multiCamSession.isRunning {
                     self.multiCamSession.startRunning()
@@ -1139,9 +1139,9 @@ final class DualCameraSession: NSObject, CameraSessionProtocol {
     /// Captures a detection-triggered photo from the detecting camera
     /// through the auto-capture path so a `photoCaptured` event reaches
     /// Dart. [directory] overrides the platform temp dir for this capture
-    /// (created on demand; nil — or a directory that cannot be created —
-    /// keeps the default). [jpegQuality] (1–100) requests an explicit JPEG
-    /// quality; nil — or an output without JPEG support — keeps the
+    /// (created on demand; nil - or a directory that cannot be created -
+    /// keeps the default). [jpegQuality] (1-100) requests an explicit JPEG
+    /// quality; nil - or an output without JPEG support - keeps the
     /// platform-default settings.
     private func captureDetectionPhoto(
         targetCameraId: String, directory: String?, jpegQuality: Int64?
@@ -1162,8 +1162,8 @@ final class DualCameraSession: NSObject, CameraSessionProtocol {
     }
 
     /// Must run on `sessionQueue`. Starts a detection-triggered recording
-    /// when idle, or — only when the active recording was itself started by
-    /// detection — extends its auto-stop window. A manually-started recording
+    /// when idle, or - only when the active recording was itself started by
+    /// detection - extends its auto-stop window. A manually-started recording
     /// is never auto-stopped or extended.
     ///
     /// [maxDurationMs] becomes a hard cap fixed at recording start: sliding
@@ -1242,7 +1242,7 @@ final class DualCameraSession: NSObject, CameraSessionProtocol {
     }
 
     /// Must run on `sessionQueue`. Replaces any active streamer on
-    /// [lensDirection]'s stream — the same stream that feeds its analyzer.
+    /// [lensDirection]'s stream - the same stream that feeds its analyzer.
     /// The other camera's streamer is untouched.
     private func startStreamerOnSessionQueue(
         config: ApiStreamConfig,
@@ -1250,7 +1250,7 @@ final class DualCameraSession: NSObject, CameraSessionProtocol {
         lensDirection: ApiLensDirection
     ) {
         stopStreamerOnSessionQueue(lensDirection: lensDirection)
-        // Send the upright rotation Dart should apply to each frame — the
+        // Send the upright rotation Dart should apply to each frame - the
         // same semantic Android uses (it sends the sensor orientation).
         let streamer = FrameStreamer(
             flutterApi: flutterApi,
@@ -1363,7 +1363,7 @@ final class DualCameraSession: NSObject, CameraSessionProtocol {
         }
     }
 
-    /// Informational (non-error) event — e.g. a quality downgrade applied to
+    /// Informational (non-error) event - e.g. a quality downgrade applied to
     /// fit the multi-cam hardware budget. Dart layers ignore unknown event
     /// types, so emitting this is always safe.
     private func sendInfo(_ message: String) {
@@ -1456,7 +1456,7 @@ final class DualCameraSession: NSObject, CameraSessionProtocol {
         // Audio stays on the implicit path: a single microphone feeding the
         // one audio data output has no ambiguity to resolve, and implicit
         // connection formation only links inputs/outputs that were BOTH added
-        // implicitly — it never touches the no-connections video graph above.
+        // implicitly - it never touches the no-connections video graph above.
         if let audioDevice = AVCaptureDevice.default(for: .audio),
            let audioInput = try? AVCaptureDeviceInput(device: audioDevice) {
             if multiCamSession.canAddInput(audioInput) {
@@ -1472,8 +1472,8 @@ final class DualCameraSession: NSObject, CameraSessionProtocol {
 
         multiCamSession.commitConfiguration()
 
-        // Verify the committed graph fits the hardware budget — downgrading
-        // formats/frame rates until it does — then watch thermal pressure.
+        // Verify the committed graph fits the hardware budget - downgrading
+        // formats/frame rates until it does - then watch thermal pressure.
         enforceCostBudgetOnSessionQueue()
         observeSystemPressure()
     }
@@ -1491,10 +1491,10 @@ final class DualCameraSession: NSObject, CameraSessionProtocol {
     /// Must run on `sessionQueue`, after `commitConfiguration`. Downgrade
     /// loop policy, re-checking both costs after every step:
     /// 1. Step the camera with the larger active format down to the next
-    ///    smaller multi-cam format (binned formats preferred — they carry a
+    ///    smaller multi-cam format (binned formats preferred - they carry a
     ///    lower hardware cost).
     /// 2. Only when neither camera can go lower, shave frame rate
-    ///    (30 → 24 → 15 fps floor), again starting with the larger camera.
+    ///    (30 -> 24 -> 15 fps floor), again starting with the larger camera.
     /// Stops when the budget fits or nothing is left to downgrade (the OS
     /// may then still refuse to run the session) and emits one informational
     /// event describing what was downgraded.
@@ -1542,7 +1542,7 @@ final class DualCameraSession: NSObject, CameraSessionProtocol {
     }
 
     /// Must run on `sessionQueue`. Steps [device] down to the next smaller
-    /// multi-cam format — the largest one below the active format's area,
+    /// multi-cam format - the largest one below the active format's area,
     /// binned formats first. Returns false when no smaller format exists or
     /// the device cannot be locked.
     private func reduceResolution(of device: AVCaptureDevice) -> Bool {
@@ -1574,7 +1574,7 @@ final class DualCameraSession: NSObject, CameraSessionProtocol {
     }
 
     /// Must run on `sessionQueue`. Caps [device]'s frame rate at the next
-    /// step down (30 → 24 → 15) via `activeVideoMinFrameDuration`, never
+    /// step down (30 -> 24 -> 15) via `activeVideoMinFrameDuration`, never
     /// below [floorFps]. Returns false when already at (or below) the floor
     /// or the device cannot be locked.
     private func reduceFrameRate(of device: AVCaptureDevice, floorFps: Double) -> Bool {
@@ -1635,7 +1635,7 @@ final class DualCameraSession: NSObject, CameraSessionProtocol {
             previewIntended = false
             // Finalize an in-flight recording FIRST: stopping the session
             // with the writers still open would strand isRecording=true and
-            // never deliver videoFileReady — and the already-written
+            // never deliver videoFileReady - and the already-written
             // footage is exactly what the user wants from a thermal kill.
             // Same sessionQueue confinement as a manual stop.
             if isRecording {
@@ -1781,7 +1781,7 @@ final class DualCameraSession: NSObject, CameraSessionProtocol {
     }
 
     /// Picks the multi-cam format for [device]: among `isMultiCamSupported`
-    /// formats that still cover the target resolution, the smallest one —
+    /// formats that still cover the target resolution, the smallest one -
     /// preferring binned formats, which carry a lower hardware cost. Falls
     /// back to the largest multi-cam format when none covers the target.
     private func applyMultiCamFormat(to device: AVCaptureDevice, cameraId: String) {

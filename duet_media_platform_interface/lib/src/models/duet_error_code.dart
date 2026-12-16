@@ -10,10 +10,6 @@
 /// Android-originated codes are `lower_snake`, iOS-only configuration
 /// failures are `UPPER_SNAKE`.
 abstract final class DuetErrorCode {
-  // ---------------------------------------------------------------------
-  // Camera lifecycle (both platforms unless noted)
-  // ---------------------------------------------------------------------
-
   /// The camera device disconnected mid-session (Android). The session
   /// tears down to the `initialized` state; re-arm with `startPreview`.
   static const cameraDisconnected = 'camera_disconnected';
@@ -22,7 +18,7 @@ abstract final class DuetErrorCode {
   /// [cameraDisconnected], the session falls back to `initialized`.
   static const cameraError = 'camera_error';
 
-  /// The capture session was interrupted — phone call, Split View, camera
+  /// The capture session was interrupted - phone call, Split View, camera
   /// taken by another app (iOS). Usually followed by automatic resume.
   static const cameraInterrupted = 'camera_interrupted';
 
@@ -45,14 +41,14 @@ abstract final class DuetErrorCode {
   static const sessionError = 'session_error';
 
   /// The requested operation is not supported on this OS version
-  /// (Android — e.g. pause/resume below API 24).
+  /// (Android - e.g. pause/resume below API 24).
   static const unsupported = 'unsupported';
 
   /// A posted camera-thread operation threw unexpectedly (Android).
   static const operationError = 'operation_error';
 
   /// Background recording was requested but the platform refused the
-  /// foreground service (Android) — almost always a missing
+  /// foreground service (Android) - almost always a missing
   /// `FOREGROUND_SERVICE*` permission in the host app's manifest. The
   /// recording is not started; see the plugin README.
   static const backgroundRecordingUnavailable =
@@ -65,10 +61,6 @@ abstract final class DuetErrorCode {
   static const recordingFinalizedInBackground =
       'recording_finalized_in_background';
 
-  // ---------------------------------------------------------------------
-  // Dual-camera
-  // ---------------------------------------------------------------------
-
   /// The two requested cameras cannot run concurrently on this device
   /// (Android).
   static const dualCameraUnsupported = 'dual_camera_unsupported';
@@ -77,7 +69,7 @@ abstract final class DuetErrorCode {
   static const dualCameraError = 'dual_camera_error';
 
   /// The dual session exceeded the device's concurrent-stream budget and
-  /// was downgraded — photo capture disabled or resolution stepped down
+  /// was downgraded - photo capture disabled or resolution stepped down
   /// (Android). Informational; the session keeps running.
   static const dualConfigurationDowngraded = 'dual_configuration_downgraded';
 
@@ -108,10 +100,6 @@ abstract final class DuetErrorCode {
   /// Selecting a multi-cam-compatible camera format failed (iOS).
   static const formatConfigFailed = 'FORMAT_CONFIG_FAILED';
 
-  // ---------------------------------------------------------------------
-  // Recording
-  // ---------------------------------------------------------------------
-
   /// Starting or running a recording failed (Android `MediaRecorder`
   /// errors, failed recorder start).
   static const recordingError = 'recording_error';
@@ -120,28 +108,20 @@ abstract final class DuetErrorCode {
   /// writer error).
   static const recordingFailed = 'recording_failed';
 
-  /// Recording could not start — output setup failed (iOS).
+  /// Recording could not start - output setup failed (iOS).
   static const recordingStartFailed = 'RECORDING_START_FAILED';
 
   /// Informational `MediaRecorder` notice that is not a failure
-  /// (Android — e.g. approaching limits).
+  /// (Android - e.g. approaching limits).
   static const recordingInfo = 'recording_info';
 
-  // ---------------------------------------------------------------------
-  // Photo capture
-  // ---------------------------------------------------------------------
-
-  /// A still capture failed (iOS). On Android the equivalent failure —
-  /// including the 5-second capture watchdog timeout — rejects the
+  /// A still capture failed (iOS). On Android the equivalent failure -
+  /// including the 5-second capture watchdog timeout - rejects the
   /// `takePicture` future instead of emitting an event.
   static const photoCaptureFailed = 'PHOTO_CAPTURE_FAILED';
 
   /// A scheduled auto-capture shot failed (Android).
   static const autoCaptureError = 'auto_capture_error';
-
-  // ---------------------------------------------------------------------
-  // Analysis & streaming
-  // ---------------------------------------------------------------------
 
   /// The TFLite model at `DuetFrameAnalysisConfig.modelPath` failed to
   /// load (both platforms). Analysis continues motion-only.
@@ -155,10 +135,6 @@ abstract final class DuetErrorCode {
   /// active session (both platforms).
   static const streamCameraUnavailable = 'stream_camera_unavailable';
 
-  // ---------------------------------------------------------------------
-  // Host-call failures (PlatformException.code / DuetError.code)
-  // ---------------------------------------------------------------------
-
   /// Camera and/or microphone permission was denied (both platforms).
   static const permissionDenied = 'permission_denied';
 
@@ -170,10 +146,6 @@ abstract final class DuetErrorCode {
 
   /// The plugin is not attached to a Flutter engine (Android).
   static const noEngine = 'no_engine';
-
-  // ---------------------------------------------------------------------
-  // Dart-side
-  // ---------------------------------------------------------------------
 
   /// A native event arrived missing required fields (e.g. a
   /// `videoFileReady` without a file path). Emitted by the Dart layer

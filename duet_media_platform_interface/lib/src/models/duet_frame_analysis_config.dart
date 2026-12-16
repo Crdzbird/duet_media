@@ -4,12 +4,13 @@ import 'package:duet_media_platform_interface/src/models/duet_detection_actions.
 import 'package:duet_media_platform_interface/src/models/duet_detection_camera.dart';
 import 'package:duet_media_platform_interface/src/models/duet_power_profile.dart';
 import 'package:duet_media_platform_interface/src/models/duet_stream_config.dart';
+import 'package:duet_media_platform_interface/src/models/profile_defaults.dart';
 import 'package:equatable/equatable.dart';
 
 /// Configuration for native-side frame analysis
 /// (`DuetMediaPlatform.startFrameAnalysis`).
 ///
-/// The defaults defined here are the single source of truth — passing
+/// The defaults defined here are the single source of truth - passing
 /// `const DuetFrameAnalysisConfig()` runs motion-only analysis on the back
 /// camera at ~10fps with no auto-triggered actions.
 final class DuetFrameAnalysisConfig extends Equatable {
@@ -69,8 +70,8 @@ final class DuetFrameAnalysisConfig extends Equatable {
        );
 
   /// Builds a configuration from a [DuetPowerProfile], which picks the
-  /// power-related knobs — cadence target, motion gating, thread cap and
-  /// how eagerly the thermal ladder engages — so callers do not have to
+  /// power-related knobs - cadence target, motion gating, thread cap and
+  /// how eagerly the thermal ladder engages - so callers do not have to
   /// discover the good combinations themselves.
   ///
   /// Everything else is passed straight through, and any of the derived
@@ -106,20 +107,7 @@ final class DuetFrameAnalysisConfig extends Equatable {
     bool suspendWhenIdle = false,
     double? motionThreshold,
   }) {
-    // Eco leans on the two effects that measured largest: motion gating
-    // (~68% of analysis CPU on a static scene) and a low load target.
-    // Performance deliberately caps nothing — it is the configuration
-    // that gets devices hot, offered honestly for short sessions.
-    final (
-      int defaultSkip,
-      double? defaultTarget,
-      bool defaultGate,
-      int? defaultThreads,
-    ) = switch (profile) {
-      DuetPowerProfile.eco => (2, 0.2, true, 1),
-      DuetPowerProfile.balanced => (2, 0.5, false, null),
-      DuetPowerProfile.performance => (1, null, false, 4),
-    };
+    final defaults = ProfileDefaults.of(profile);
     return DuetFrameAnalysisConfig(
       modelPath: modelPath,
       camera: camera,
@@ -132,10 +120,10 @@ final class DuetFrameAnalysisConfig extends Equatable {
       debounce: debounce,
       stream: stream,
       maxDetections: maxDetections,
-      skipFrames: skipFrames ?? defaultSkip,
-      analysisLoadTarget: analysisLoadTarget ?? defaultTarget,
-      modelOnMotionOnly: modelOnMotionOnly ?? defaultGate,
-      analysisThreads: analysisThreads ?? defaultThreads,
+      skipFrames: skipFrames ?? defaults.skipFrames,
+      analysisLoadTarget: analysisLoadTarget ?? defaults.loadTarget,
+      modelOnMotionOnly: modelOnMotionOnly ?? defaults.modelOnMotionOnly,
+      analysisThreads: analysisThreads ?? defaults.threads,
       modelKeepAlive: modelKeepAlive ?? const Duration(seconds: 5),
       powerProfile: profile,
       analysisDutyCycle: analysisDutyCycle,
@@ -178,7 +166,7 @@ final class DuetFrameAnalysisConfig extends Equatable {
   /// disables object detection.
   final String? modelPath;
 
-  /// Minimum detection score (0.0–1.0) to report/act on.
+  /// Minimum detection score (0.0-1.0) to report/act on.
   final double detectionThreshold;
 
   /// Actions to auto-trigger when an object is detected. The default
@@ -187,7 +175,7 @@ final class DuetFrameAnalysisConfig extends Equatable {
   final DuetDetectionActions actions;
 
   /// Per-category action overrides: when the winning detection's category
-  /// has an entry here, that entry replaces [actions] for the event —
+  /// has an entry here, that entry replaces [actions] for the event -
   /// e.g. `{person: DuetDetectionActions(startRecording: true),
   /// dog: DuetDetectionActions(takePhoto: true)}`. Categories without an
   /// entry fall back to [actions]; an entry that enables nothing silences
@@ -215,7 +203,7 @@ final class DuetFrameAnalysisConfig extends Equatable {
   /// `DuetErrorCode.analysisCameraUnavailable`.
   final DuetDetectionCamera? camera;
 
-  /// Object categories to report/act on — the highest-scoring detection
+  /// Object categories to report/act on - the highest-scoring detection
   /// of an allowed category wins, others are ignored. Empty accepts every
   /// category. [DuetDetectedObject.unknown] never matches a real
   /// detection, so `{DuetDetectedObject.unknown}` accepts nothing.
@@ -226,7 +214,7 @@ final class DuetFrameAnalysisConfig extends Equatable {
   /// single-frame misclassifications.
   final int consecutiveHits;
 
-  /// Average-luminance threshold (0.0–1.0) below which a frame is
+  /// Average-luminance threshold (0.0-1.0) below which a frame is
   /// reported as low-light. Detection models are unreliable in the dark;
   /// callers can surface a warning or switch behavior.
   final double lowLightThreshold;
@@ -237,10 +225,10 @@ final class DuetFrameAnalysisConfig extends Equatable {
   /// is reported by `DuetCameraPerfStats.activeDelegate`.
   final String? preferredDelegate;
 
-  /// Adaptive analysis cadence (roadmap P2.4). When set (valid range
+  /// Adaptive analysis cadence. When set (valid range
   /// 0.05-0.9), [skipFrames] becomes the FLOOR and the analyzer
   /// auto-tunes the effective skip so the analysis worker's busy
-  /// fraction stays near this target — 0.5 keeps analysis to roughly
+  /// fraction stays near this target - 0.5 keeps analysis to roughly
   /// half of wall time regardless of model speed or thermal throttling.
   /// The live value is observable via
   /// `DuetCameraPerfStats.effectiveSkipFrames`. Null keeps the fixed
@@ -266,8 +254,8 @@ final class DuetFrameAnalysisConfig extends Equatable {
   /// detected (default false = infer on every analyzed frame).
   ///
   /// Motion detection costs well under a millisecond; inference costs
-  /// tens of milliseconds, so a camera watching a still scene — a
-  /// tripod, a doorbell, a phone on a desk — otherwise pays full
+  /// tens of milliseconds, so a camera watching a still scene - a
+  /// tripod, a doorbell, a phone on a desk - otherwise pays full
   /// inference to find nothing. This is the single largest power saving
   /// available for monitoring workloads.
   ///
@@ -293,24 +281,24 @@ final class DuetFrameAnalysisConfig extends Equatable {
   /// [DuetFrameAnalysisConfig.forProfile].
   ///
   /// Reaches the platform because [DuetPowerProfile.eco] also biases the
-  /// thermal ladder one rung earlier — shedding analysis cadence and
+  /// thermal ladder one rung earlier - shedding analysis cadence and
   /// stream fps before the device is hot instead of after. The remaining
   /// knobs a profile implies are already resolved into the fields above.
   final DuetPowerProfile? powerProfile;
 
-  /// Runs analysis in bursts rather than continuously (roadmap P5.4).
+  /// Runs analysis in bursts rather than continuously.
   ///
   /// Null analyses every eligible frame. Power scales with
-  /// [DuetAnalysisDutyCycle.ratio], and the blind spans are real — use
+  /// [DuetAnalysisDutyCycle.ratio], and the blind spans are real - use
   /// it where a periodic check is genuinely enough.
   final DuetAnalysisDutyCycle? analysisDutyCycle;
 
-  /// Suspends analysis while nothing can observe it (roadmap P5.5):
+  /// Suspends analysis while nothing can observe it:
   /// no listener on `analysisStream` and no auto-actions configured.
   ///
   /// Off by default, because "nothing is listening" is a judgement about
   /// the app's intent, not the plugin's. Turn it on when a screen may
-  /// navigate away without calling `stopFrameAnalysis` — the model stays
+  /// navigate away without calling `stopFrameAnalysis` - the model stays
   /// loaded, so resuming on the next subscribe is immediate rather than
   /// paying a re-load.
   final bool suspendWhenIdle;

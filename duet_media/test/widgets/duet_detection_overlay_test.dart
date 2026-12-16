@@ -46,10 +46,7 @@ void main() {
     controller.add(result(detections: [personBox]));
     await tester.pump();
 
-    // The painter received the box (painting itself is exercised by the
-    // paint call during pump; a wrong painter type would throw here).
     expect(overlayPaint(tester).painter, isNotNull);
-    // The retention timer is pending; let it elapse so the test ends clean.
     await tester.pump(const Duration(seconds: 2));
   });
 
@@ -62,8 +59,6 @@ void main() {
     await tester.pump();
     await tester.pump(const Duration(seconds: 2));
 
-    // After retention with no fresh result the overlay repainted empty —
-    // verified indirectly: a fresh result then repopulates without error.
     controller.add(result(detections: [personBox]));
     await tester.pump();
     await tester.pump(const Duration(seconds: 2));

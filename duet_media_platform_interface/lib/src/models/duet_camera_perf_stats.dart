@@ -2,10 +2,8 @@ import 'package:equatable/equatable.dart';
 
 /// Rolling analysis-path measurements for one camera stream.
 ///
-/// Delivered by `DuetMediaPlatform.getPerfStats()` — the measurement
-/// surface behind the optimization roadmap's "no perf change without
-/// numbers" gate. All timing values are exponential moving averages in
-/// microseconds; counters reset when frame analysis (re)starts.
+/// Delivered by `DuetMediaPlatform.getPerfStats()`. All times are moving
+/// averages in microseconds. The counters start again with the analysis.
 final class DuetCameraPerfStats extends Equatable {
   /// Creates a [DuetCameraPerfStats].
   const DuetCameraPerfStats({
@@ -26,7 +24,7 @@ final class DuetCameraPerfStats extends Equatable {
   final int analyzedFrames;
 
   /// Frames skipped by the latest-wins gate because the analysis worker
-  /// was still busy — the honest "model is slower than the requested
+  /// was still busy - the honest "model is slower than the requested
   /// cadence" signal.
   final int droppedFrames;
 
@@ -37,7 +35,7 @@ final class DuetCameraPerfStats extends Equatable {
   /// platforms with a zero-copy handoff (iOS).
   final double stagingCopyUs;
 
-  /// Worker-thread analysis cost — motion + human + object model — in
+  /// Worker-thread analysis cost - motion + human + object model - in
   /// microseconds (EMA).
   final double nativeAnalysisUs;
 
@@ -50,7 +48,7 @@ final class DuetCameraPerfStats extends Equatable {
   /// set. Null when the platform did not report it.
   final int? effectiveSkipFrames;
 
-  /// Fraction of gated frames that were dropped (0.0–1.0).
+  /// Fraction of gated frames that were dropped (0.0-1.0).
   double get droppedRatio {
     final total = analyzedFrames + droppedFrames;
     return total == 0 ? 0 : droppedFrames / total;

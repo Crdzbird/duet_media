@@ -34,7 +34,7 @@ final class MediaFileWriter {
     /// Offset accumulated during pauses.
     private var timeOffset = CMTime.zero
 
-    // Timelapse (F3.2): output pts run [timelapseSpeed]x faster, scaled
+    // Timelapse: output pts run [timelapseSpeed]x faster, scaled
     // around the first (pause-adjusted) video pts. Set at startWriting;
     // writerQueue-confined like the rest of the timing state.
     private var timelapseSpeed: Double?
@@ -144,8 +144,8 @@ final class MediaFileWriter {
     /// `self` is captured strongly on purpose: callers typically drop their
     /// reference to the writer immediately after calling this, and a weak
     /// capture would let the writer deallocate before this block runs,
-    /// silently losing the recording. The strong self↦writerQueue↦block cycle
-    /// is temporary — it resolves the moment the block returns.
+    /// silently losing the recording. The strong self, writerQueue and block cycle
+    /// is temporary - it resolves the moment the block returns.
     func finishWriting(completion: @escaping (URL?, Bool, Error?) -> Void) {
         writerQueue.async {
             guard self.isWriting, let writer = self.assetWriter else {
@@ -155,8 +155,8 @@ final class MediaFileWriter {
             self.isWriting = false
             let url = self.outputURL
             let hasAudio = self.audioInput != nil && self.audioBuffersWritten > 0
-            // A latched write failure — or a writer that never reached
-            // `.writing` (failed, or no buffer ever arrived) — cannot produce
+            // A latched write failure - or a writer that never reached
+            // `.writing` (failed, or no buffer ever arrived) - cannot produce
             // a playable file: cancel, drop the partial file, and report.
             if self.writeFailed || !self.sessionStarted || writer.status != .writing {
                 let error = self.writeError ?? writer.error
@@ -212,7 +212,7 @@ final class MediaFileWriter {
 
         let writer = try AVAssetWriter(outputURL: url, fileType: .mp4)
 
-        // HEVC (F3.3) roughly halves the file size at equal quality; H.264
+        // HEVC roughly halves the file size at equal quality; H.264
         // stays the universally-playable default.
         let codec: AVVideoCodecType =
             videoCodec == "hevc" ? .hevc : .h264
@@ -222,8 +222,8 @@ final class MediaFileWriter {
             AVVideoHeightKey: height,
         ]
         // Compression properties: the bitrate cap and, when the session
-        // runs above the default cadence (F3.2), the expected source frame
-        // rate — the encoder sizes its rate control and keyframe spacing
+        // runs above the default cadence, the expected source frame
+        // rate - the encoder sizes its rate control and keyframe spacing
         // from it, and without it a 60 fps feed is rate-controlled as if it
         // were 30.
         var compression: [String: Any] = [:]
@@ -358,7 +358,7 @@ final class MediaFileWriter {
             var pts = CMTimeSubtract(
                 timingInfo[i].presentationTimeStamp, timeOffset
             )
-            // Timelapse (F3.2): compress around the first adjusted pts —
+            // Timelapse: compress around the first adjusted pts -
             // pts' = base + (pts - base) / speed.
             if let speed = timelapseSpeed {
                 let base = timelapseBasePts ?? pts

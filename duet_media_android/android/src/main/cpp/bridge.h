@@ -28,7 +28,7 @@ FFI_PLUGIN_EXPORT DetectorContext* detector_create(void);
 /// Frees a context created by detector_create(). NULL is a no-op.
 ///
 /// Thread contract: detector_destroy() must NOT run concurrently with any
-/// detect_* / detector_* call on the same context — the context is freed
+/// detect_* / detector_* call on the same context - the context is freed
 /// in place, not reference-counted. Callers must sequence destruction after
 /// every in-flight call on that context has returned.
 FFI_PLUGIN_EXPORT void detector_destroy(DetectorContext* ctx);
@@ -41,7 +41,7 @@ FFI_PLUGIN_EXPORT void detector_destroy(DetectorContext* ctx);
 ///
 /// Never returns NULL; a NULL `ctx` yields "". The returned pointer aliases
 /// a buffer inside the context: it is overwritten by the next fallible call
-/// and freed by detector_destroy(). The buffer is not synchronized — read it
+/// and freed by detector_destroy(). The buffer is not synchronized - read it
 /// from the same thread that made the failing call, before the next call on
 /// this context.
 FFI_PLUGIN_EXPORT const char* detector_last_error(const DetectorContext* ctx);
@@ -85,8 +85,8 @@ FFI_PLUGIN_EXPORT MotionResult detect_motion(
 /// Detects motion directly from a 32-bit BGRA frame (e.g. an iOS
 /// kCVPixelFormatType_32BGRA CVPixelBuffer), so callers never extract a
 /// full-resolution grayscale copy. Luma is computed per sampled pixel with
-/// the integer BT.601 weights (299 R + 587 G + 114 B) / 1000 — reading the
-/// same B=0/G=1/R=2 channel order as detect_objects_bgra's swizzle — and fed
+/// the integer BT.601 weights (299 R + 587 G + 114 B) / 1000 - reading the
+/// same B=0/G=1/R=2 channel order as detect_objects_bgra's swizzle - and fed
 /// to the same fixed 160x120 analysis grid as detect_motion(), so results
 /// from the two entry points are directly comparable and the per-frame cost
 /// is constant regardless of capture resolution.
@@ -103,7 +103,7 @@ FFI_PLUGIN_EXPORT MotionResult detect_motion(
 /// Fills the same per-context diff buffer as detect_motion(), so
 /// detect_human_bgra() may follow on the same context and frame.
 ///
-/// Thread contract: same as the other detect_* calls — per-stream contexts
+/// Thread contract: same as the other detect_* calls - per-stream contexts
 /// are unsynchronized, so calls on one context must not run concurrently
 /// (one capture queue per camera stream satisfies this).
 FFI_PLUGIN_EXPORT void detect_motion_bgra(
@@ -193,7 +193,7 @@ FFI_PLUGIN_EXPORT int32_t detector_object_detection_available(void);
 /// The rung actually chosen is readable via detector_delegate_name().
 /// `num_threads` caps the interpreter's thread pool: <= 0 auto-selects
 /// 1 on Android and min(4, cores/2) (floor 2) elsewhere, and 1-8 pins it. Fewer threads is the
-/// main lever against sustained heat — inference dominates this
+/// main lever against sustained heat - inference dominates this
 /// pipeline's power draw, and dual mode runs two pools at once.
 FFI_PLUGIN_EXPORT int32_t detector_load_model(
     DetectorContext* ctx,
@@ -214,7 +214,7 @@ FFI_PLUGIN_EXPORT const char* detector_delegate_name(
 /// score >= threshold into `out`, returns the number written. Returns 0 if no
 /// model is loaded. `row_stride` follows the detect_motion() contract.
 ///
-/// Prefer detect_objects_yuv() when chroma planes are available — grayscale
+/// Prefer detect_objects_yuv() when chroma planes are available - grayscale
 /// input measurably lowers detection scores.
 FFI_PLUGIN_EXPORT int32_t detect_objects(
     DetectorContext* ctx,

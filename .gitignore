@@ -30,8 +30,8 @@ keystore.properties
 gradlew
 gradlew.bat
 gradle-wrapper.jar
-.flutter-plugins-dependencies
-*.iml
+.flutter-plugins-dependencies.
+* iml
 
 generated_plugin_registrant.cc
 generated_plugin_registrant.h

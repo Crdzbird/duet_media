@@ -9,17 +9,17 @@
  * each keep their own frame-differencing state.
  *
  * Results are returned as float arrays to keep the bridge simple:
- *   nDetectMotion → [changePercentage, motionDetected (0/1)]
- *   nDetectHuman  → [humanDetected (0/1), detectionCount, confidence]
+ *   nDetectMotion -> [changePercentage, motionDetected (0/1)]
+ *   nDetectHuman  -> [humanDetected (0/1), detectionCount, confidence]
  *
  * Defensive contract: every plane array's length is validated against the
  * geometry the caller claims for it before the pointer reaches native code.
  * A mismatched stride/height (the classic Image.Plane mix-up) throws
  * IllegalArgumentException on the Java side instead of reading past the end
- * of the heap array — silent garbage detections are worse than a crash, and
+ * of the heap array - silent garbage detections are worse than a crash, and
  * a crash in the resample loop is worse than a typed exception.
  *
- * This file is conditionally compiled — it is a no-op on non-Android
+ * This file is conditionally compiled - it is a no-op on non-Android
  * platforms where <jni.h> is unavailable.
  */
 
@@ -126,7 +126,7 @@ static void nativeResetMotion(JNIEnv* /*env*/, jclass /*cls*/, jlong handle) {
 
 // Returns the message for the most recent native failure on this context
 // (empty string when the last fallible call succeeded). Must be called from
-// the same thread that made the failing call — the buffer is per-context and
+// the same thread that made the failing call - the buffer is per-context and
 // not synchronized.
 static jstring nativeLastError(JNIEnv* env, jclass /*cls*/, jlong handle) {
     return env->NewStringUTF(detector_last_error(asContext(handle)));
@@ -173,7 +173,7 @@ static jfloatArray nativeDetectObjects(
     jbyte* bytes = env->GetByteArrayElements(yPlane, nullptr);
     if (bytes == nullptr) return nullptr;  // OOM pending
 
-    // maxDetections is clamped to the fixed stack buffer (P2.3 knob).
+    // maxDetections is clamped to the fixed stack buffer.
     constexpr int32_t kCap = 64;
     Detection dets[kCap];
     const int32_t maxOut =
@@ -285,7 +285,7 @@ static jfloatArray nativeDetectObjectsYuv(
                            : nullptr;
 
     int32_t n = 0;
-    // maxDetections is clamped to the fixed stack buffer (P2.3 knob).
+    // maxDetections is clamped to the fixed stack buffer.
     constexpr int32_t kCap = 64;
     Detection dets[kCap];
     const int32_t maxOut =
@@ -309,7 +309,7 @@ static jfloatArray nativeDetectObjectsYuv(
 }
 
 // ---------------------------------------------------------------------------
-// JNI_OnLoad — register native methods with the VM
+// JNI_OnLoad - register native methods with the VM
 // ---------------------------------------------------------------------------
 
 static const JNINativeMethod gMethods[] = {
@@ -380,7 +380,7 @@ extern "C" JNIEXPORT jint JNI_OnLoad(JavaVM* vm, void* /*reserved*/) {
         "ni/devotion/duet_media/NativeDetector"
     );
     if (cls == nullptr) {
-        // Class not found — this is OK if the Kotlin class isn't used
+        // Class not found - this is OK if the Kotlin class isn't used
         // (e.g. only Dart FFI is used). Clear the exception and continue.
         env->ExceptionClear();
         return JNI_VERSION_1_6;

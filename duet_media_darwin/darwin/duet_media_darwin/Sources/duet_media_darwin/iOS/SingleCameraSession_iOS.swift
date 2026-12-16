@@ -33,7 +33,7 @@ final class SingleCameraSession: NSObject, CameraSessionProtocol {
     /// capture queues while `sessionQueue` mutates it: the recording flag and
     /// writer, the frame analyzer, the frame streamer, and the frame-interval
     /// auto-capture counters. Without it a reference swap on sessionQueue
-    /// races the capture-queue read — a torn ARC load can over-release and
+    /// races the capture-queue read - a torn ARC load can over-release and
     /// crash. Held only for pointer-sized loads/stores, never across calls
     /// into the guarded objects.
     private let captureStateLock = NSLock()
@@ -45,7 +45,7 @@ final class SingleCameraSession: NSObject, CameraSessionProtocol {
     }
 
     // Recording state: written on sessionQueue, read per-frame in
-    // `captureOutput` — all access goes through the capture-state lock.
+    // `captureOutput` - all access goes through the capture-state lock.
     private var _mediaWriter: MediaFileWriter?
     private var _isRecording = false
     private var mediaWriter: MediaFileWriter? {
@@ -62,7 +62,7 @@ final class SingleCameraSession: NSObject, CameraSessionProtocol {
     /// `configureCaptureSession`, read by the camera controls).
     private var videoDevice: AVCaptureDevice?
 
-    // Init-config knobs (F1.5/F1.6), applied wherever the format and
+    // Init-config knobs, applied wherever the format and
     // connections are (re)configured.
     private let targetFps: Int?
     private let preferredStabilization: AVCaptureVideoStabilizationMode
@@ -96,7 +96,7 @@ final class SingleCameraSession: NSObject, CameraSessionProtocol {
     private var photoDelegates: [Int64: PhotoCaptureDelegate] = [:]
 
     // Frame analysis: written on sessionQueue, read per-frame in
-    // `captureOutput` — all access goes through the capture-state lock.
+    // `captureOutput` - all access goes through the capture-state lock.
     private var _frameAnalyzer: FrameAnalyzer?
     private var frameAnalyzer: FrameAnalyzer? {
         get { withCaptureState { _frameAnalyzer } }
@@ -137,7 +137,7 @@ final class SingleCameraSession: NSObject, CameraSessionProtocol {
 
     /// Current display rotation in degrees, pushed by the plugin on every
     /// interface orientation change (main thread) and read at recording and
-    /// stream start from the camera/session queues — hence the lock. A plain
+    /// stream start from the camera/session queues - hence the lock. A plain
     /// sessionQueue confinement would deadlock: detection-triggered
     /// recordings call startRecording from sessionQueue itself.
     private let displayRotationLock = NSLock()
@@ -255,7 +255,7 @@ final class SingleCameraSession: NSObject, CameraSessionProtocol {
             isRecording = true
             sendStateChanged("recording")
             // Manual max-duration auto-stop. It shares the single work-item
-            // slot with the detection auto-stop — safe because only one
+            // slot with the detection auto-stop - safe because only one
             // recording (manual or detection) runs at a time. The stop goes
             // through the normal stopRecording path so videoFileReady fires.
             if let maxMs = maxDurationMs {
@@ -304,7 +304,7 @@ final class SingleCameraSession: NSObject, CameraSessionProtocol {
         }
     }
 
-    /// Must run on `sessionQueue` — serialized with startRecording and the
+    /// Must run on `sessionQueue` - serialized with startRecording and the
     /// detection auto-stop so the isRecording guard cannot race them.
     private func stopRecordingOnSessionQueue(completion: (() -> Void)? = nil) {
         guard isRecording else {
@@ -325,14 +325,14 @@ final class SingleCameraSession: NSObject, CameraSessionProtocol {
                     type: "videoFileReady",
                     filePath: url.path,
                     cameraId: camId,
-                    // Poster frame (F3.5); the writer completion runs off
+                    // Poster frame; the writer completion runs off
                     // the capture path, so the generator work is free.
                     thumbnailPath: generateVideoThumbnail(for: url),
                     hasAudio: hasAudio
                 ))
             } else {
                 // The writer failed: no videoFileReady (there is no playable
-                // file) — tell Dart why instead of finishing silently.
+                // file) - tell Dart why instead of finishing silently.
                 Self.sendCaptureEventViaApi(api, event: ApiCaptureEvent(
                     type: "error",
                     cameraId: camId,
@@ -392,7 +392,7 @@ final class SingleCameraSession: NSObject, CameraSessionProtocol {
                 return
             }
 
-            // Swap only the video input inside one configuration block —
+            // Swap only the video input inside one configuration block -
             // outputs, connections to the texture, and the audio input all
             // survive, so the preview continues without re-initialization.
             self.captureSession.beginConfiguration()
@@ -435,7 +435,7 @@ final class SingleCameraSession: NSObject, CameraSessionProtocol {
                         .failure(Self.switchError("Camera switch timed out")))
                 }
             } else {
-                // Not running: no frames will flow — resolve now.
+                // Not running: no frames will flow - resolve now.
                 completion(.success(()))
             }
         }
@@ -748,7 +748,7 @@ final class SingleCameraSession: NSObject, CameraSessionProtocol {
     /// Must run on `sessionQueue`. Stops frame analysis. A detection-started
     /// recording loses its extension source (and its auto-stop scheduler)
     /// when the analyzer goes away, so the pending auto-stop is cancelled and
-    /// the recording is stopped through the normal stopRecording path —
+    /// the recording is stopped through the normal stopRecording path -
     /// videoFileReady events still fire. A manually-started recording is left
     /// running.
     private func stopFrameAnalysisOnSessionQueue() {
@@ -760,7 +760,7 @@ final class SingleCameraSession: NSObject, CameraSessionProtocol {
     func startStreaming(config: ApiStreamConfig) {
         // Honor the manual camera target: a single session owns exactly one
         // lens, so a mismatching target (`.both` always matches) cannot be
-        // served — report it instead of silently streaming the wrong camera.
+        // served - report it instead of silently streaming the wrong camera.
         guard analysisTargets(lensDirection, camera: config.camera ?? .both) else {
             sendError(
                 message: "Requested stream camera is not the active camera "
@@ -926,7 +926,7 @@ final class SingleCameraSession: NSObject, CameraSessionProtocol {
 
     /// Must run on `sessionQueue` (reads the output connection's mirroring).
     /// Maps nullable upright-preview coordinates into AVFoundation's
-    /// landscape sensor point-of-interest space (nil in → nil out = reset).
+    /// landscape sensor point-of-interest space (nil in -> nil out = reset).
     /// See `sensorPointOfInterest` for the transform derivation.
     private func sensorPointOnSessionQueue(x: Double?, y: Double?) -> CGPoint? {
         guard let x = x, let y = y else { return nil }
@@ -1016,7 +1016,7 @@ final class SingleCameraSession: NSObject, CameraSessionProtocol {
         sessionQueue.async { [weak self] in
             guard let self = self else { return }
             if error?.code == .mediaServicesWereReset {
-                // Media services restarted: the session object survives —
+                // Media services restarted: the session object survives -
                 // restart capture if the preview is supposed to be running.
                 if self.previewIntended, !self.captureSession.isRunning {
                     self.captureSession.startRunning()
@@ -1092,10 +1092,10 @@ final class SingleCameraSession: NSObject, CameraSessionProtocol {
     /// Must run on `sessionQueue` (it starts a capture, see `capturePhoto`).
     /// Captures a detection-triggered photo through the auto-capture path so
     /// a `photoCaptured` event reaches Dart. [directory] overrides the
-    /// platform temp dir for this capture (created on demand; nil — or a
-    /// directory that cannot be created — keeps the default). [jpegQuality]
-    /// (1–100) requests an explicit JPEG quality; nil — or an output without
-    /// JPEG support — keeps the platform-default settings.
+    /// platform temp dir for this capture (created on demand; nil - or a
+    /// directory that cannot be created - keeps the default). [jpegQuality]
+    /// (1-100) requests an explicit JPEG quality; nil - or an output without
+    /// JPEG support - keeps the platform-default settings.
     private func captureDetectionPhoto(directory: String?, jpegQuality: Int64?) {
         let settings = detectionPhotoSettings(
             for: photoOutput, jpegQuality: jpegQuality
@@ -1108,8 +1108,8 @@ final class SingleCameraSession: NSObject, CameraSessionProtocol {
     }
 
     /// Must run on `sessionQueue`. Starts a detection-triggered recording
-    /// when idle, or — only when the active recording was itself started by
-    /// detection — extends its auto-stop window. A manually-started recording
+    /// when idle, or - only when the active recording was itself started by
+    /// detection - extends its auto-stop window. A manually-started recording
     /// is never auto-stopped or extended.
     ///
     /// [maxDurationMs] becomes a hard cap fixed at recording start: sliding
@@ -1180,7 +1180,7 @@ final class SingleCameraSession: NSObject, CameraSessionProtocol {
         durationMs: Int64?
     ) {
         stopStreamerOnSessionQueue()
-        // Send the upright rotation Dart should apply to each frame — the
+        // Send the upright rotation Dart should apply to each frame - the
         // same semantic Android uses (it sends the sensor orientation).
         let streamer = FrameStreamer(
             flutterApi: flutterApi,
@@ -1278,7 +1278,7 @@ final class SingleCameraSession: NSObject, CameraSessionProtocol {
     private func configureCaptureSession() {
         captureSession.beginConfiguration()
         // Assigning an unsupported preset raises NSInvalidArgumentException
-        // (a crash, not a throw) — e.g. uhd2160 on hardware without the 4K
+        // (a crash, not a throw) - e.g. uhd2160 on hardware without the 4K
         // preset. Fall back rather than crash inside configuration.
         let preset = sessionPresetForResolution()
         if captureSession.canSetSessionPreset(preset) {
@@ -1352,12 +1352,12 @@ final class SingleCameraSession: NSObject, CameraSessionProtocol {
 
         captureSession.commitConfiguration()
 
-        // Pin the configured fps (F1.5) once the format is committed.
+        // Pin the configured fps once the format is committed.
         applyTargetFps(to: videoDevice)
     }
 
     /// Sets the device's min/max frame durations to the configured fps
-    /// when the active format supports it (F1.5). No-op otherwise — the
+    /// when the active format supports it. No-op otherwise - the
     /// session keeps AVFoundation's default adaptive cadence.
     private func applyTargetFps(to device: AVCaptureDevice) {
         guard let fps = targetFps, fps > 0 else { return }

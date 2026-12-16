@@ -1,4 +1,4 @@
-part of 'duet_capture_event.dart';
+part of '../duet_capture_event.dart';
 
 /// A camera that was lost to another client is free again, so the app
 /// can reopen it (`startPreview`, or `reinitialize` after a dispose).

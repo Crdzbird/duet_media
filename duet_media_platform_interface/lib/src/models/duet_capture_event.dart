@@ -1,9 +1,13 @@
 import 'package:duet_media_platform_interface/src/models/duet_camera_loss_reason.dart';
 import 'package:equatable/equatable.dart';
 
-part 'duet_camera_available.dart';
-part 'duet_camera_unavailable.dart';
-part 'duet_video_file_ready.dart';
+part 'events/duet_camera_available.dart';
+part 'events/duet_camera_unavailable.dart';
+part 'events/duet_capture_error.dart';
+part 'events/duet_capture_info.dart';
+part 'events/duet_photo_captured.dart';
+part 'events/duet_state_changed.dart';
+part 'events/duet_video_file_ready.dart';
 
 /// Events emitted by the native camera session, received on
 /// `DuetMediaPlatform.captureEventStream`.
@@ -12,67 +16,4 @@ sealed class DuetCaptureEvent extends Equatable {
 
   @override
   List<Object?> get props => const [];
-}
-
-/// A photo has been captured (manual or auto).
-final class PhotoCaptured extends DuetCaptureEvent {
-  /// Creates a [PhotoCaptured].
-  const PhotoCaptured({required this.filePath, required this.cameraId});
-
-  /// Absolute path to the photo file.
-  final String filePath;
-
-  /// The camera that captured this photo.
-  final String cameraId;
-
-  @override
-  List<Object?> get props => [filePath, cameraId];
-}
-
-/// The session state has changed.
-final class StateChanged extends DuetCaptureEvent {
-  /// Creates a [StateChanged].
-  const StateChanged({required this.stateName});
-
-  /// The new state name as a string.
-  final String stateName;
-
-  @override
-  List<Object?> get props => [stateName];
-}
-
-/// A non-error notice from the native session — e.g. thermal degradation
-/// engaging ("analysis cadence reduced under thermal pressure") or an iOS
-/// system-pressure frame-rate reduction. Informational only: the session
-/// keeps running; no action is required.
-final class CaptureInfo extends DuetCaptureEvent {
-  /// Creates a [CaptureInfo].
-  const CaptureInfo({required this.message, this.cameraId});
-
-  /// Human-readable description of what the session adjusted or observed.
-  final String message;
-
-  /// The camera concerned, when the notice is camera-specific.
-  final String? cameraId;
-
-  @override
-  List<Object?> get props => [message, cameraId];
-}
-
-/// An error occurred during capture.
-final class CaptureError extends DuetCaptureEvent {
-  /// Creates a [CaptureError].
-  const CaptureError({required this.message, this.code, this.cameraId});
-
-  /// Human-readable error description.
-  final String message;
-
-  /// Optional machine-readable error code.
-  final String? code;
-
-  /// The camera that experienced the error, if applicable.
-  final String? cameraId;
-
-  @override
-  List<Object?> get props => [message, code, cameraId];
 }

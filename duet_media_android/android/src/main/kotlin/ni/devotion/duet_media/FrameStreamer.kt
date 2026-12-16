@@ -90,7 +90,7 @@ class FrameStreamer(
     private var lastFrameMs = 0L
 
     /**
-     * Thermal degradation (P3.2): multiplies the pacing interval so a hot
+     * Thermal degradation: multiplies the pacing interval so a hot
      * device streams fewer frames (2 = half the configured fps).
      */
     @Volatile

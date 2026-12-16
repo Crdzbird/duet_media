@@ -1,17 +1,9 @@
-// Roadmap N1, second half: can the plugin actually drive EVERY camera the
-// device reports, one at a time?
-//
-// Concurrency and reachability are different questions. A device may
-// expose three cameras and allow zero concurrent combinations (the
-// Galaxy Tab Active5 Pro does), in which case "stream from every camera"
-// can only ever mean sequentially — and whether THAT works is worth
-// knowing before any N-camera session is designed.
-//
-//   flutter test integration_test/every_camera_test.dart -d <device>
-//
-// Opens each reported camera in turn, waits for the previewing state,
-// and records the texture it produced.
+/// Opens every camera of the device, one after the other, and waits for the
+/// preview of each.
+library;
+
 import 'package:duet_media/duet_media.dart';
+import 'package:flutter/foundation.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:integration_test/integration_test.dart';
 
@@ -22,9 +14,7 @@ void main() {
     final media = DuetMedia();
     final caps = await media.queryDeviceCapabilities();
 
-    // Measurements are printed for the runner, not asserted.
-    // ignore: avoid_print
-    print(
+    debugPrint(
       'N1_CAMERAS count=${caps.cameras.length} '
       'supportsDual=${caps.supportsDualCamera}',
     );
@@ -36,7 +26,6 @@ void main() {
           mode: SingleCameraMode(cameraId: camera.id),
         );
         await media.startPreview();
-        // Give the session a moment to reach previewing on real hardware.
         await Future<void>.delayed(const Duration(seconds: 2));
         results[camera.id] =
             'OK texture=${ids.primary} '
@@ -52,9 +41,7 @@ void main() {
     }
 
     for (final entry in results.entries) {
-      // Measurements are printed for the runner, not asserted.
-      // ignore: avoid_print
-      print('N1_CAMERA id=${entry.key} ${entry.value}');
+      debugPrint('N1_CAMERA id=${entry.key} ${entry.value}');
     }
 
     final failed = results.entries.where((e) => e.value.startsWith('FAILED'));

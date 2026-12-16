@@ -193,7 +193,7 @@ class DuetMediaPlugin : FlutterPlugin, DuetMediaHostApi {
             )
             return
         }
-        // Any previous session tears down asynchronously first (P3.1 - the
+        // Any previous session tears down asynchronously first (the
         // old path joined its camera thread here, blocking main up to
         // ~2.3 s on mode switches); fresh textures are then created on the
         // main thread and camera setup runs in the background.
@@ -321,7 +321,7 @@ class DuetMediaPlugin : FlutterPlugin, DuetMediaHostApi {
             )
             return
         }
-        // Resolves once teardown has fully completed (P3.1) - a stronger
+        // Resolves once teardown has fully completed - a stronger
         // contract than the old queued-the-work acknowledgment, so Dart
         // callers awaiting dispose() can re-initialize immediately after.
         manager.dispose {

@@ -307,6 +307,7 @@ internal class SingleCameraSession(
     }
 
     private fun endRecording() {
+        if (recorder.isRunning) camera.stopFrames()
         if (!recorder.stop()) return
         manager.sendStateChanged("previewing")
         restorePreview()

@@ -1,3 +1,18 @@
+# 0.12.0
+
+- The single and the dual camera session share the code for one camera, which
+  existed twice before. The Kotlin code went from 12000 lines to 9300, and dual
+  mode gets what only single mode had:
+  - a zoom ramp on one camera does not stop the ramp of the other one,
+  - the photo interval of an action for one class is respected,
+  - the analysis frames get smaller again after a recording.
+- The camera stops writing before a recorder stops. A camera that still wrote to a
+  closed recorder could take seconds to come back.
+- A recording that cannot be played is deleted when it stops, and a recorder is
+  released when its preparation fails.
+- A session without a preview does not draw one while it records.
+- Dual mode can be tested on an emulator, see `doc/architecture.md`.
+
 # 0.11.0
 
 - No change in behavior. The C++ core is compiled the same on every platform, so

@@ -14,6 +14,6 @@
 /// ```
 ///
 /// Detection APIs stay on `package:duet_media/detection.dart` either
-/// way — check `queryDeviceCapabilities().supportsObjectDetection`
+/// way - check `queryDeviceCapabilities().supportsObjectDetection`
 /// before offering a model-backed feature.
 library;

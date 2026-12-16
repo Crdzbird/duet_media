@@ -44,9 +44,6 @@ void main() {
   });
 
   group('camerasFacing (N10)', () {
-    // The gap this closes, found on a Galaxy Tab Active5 Pro: a device
-    // with TWO front cameras, whose second is invisible to any app that
-    // only ever asks for `frontCamera`.
     const front2 = DuetCameraDescription(
       id: 'front1',
       lensDirection: DuetLensDirection.front,
@@ -66,7 +63,7 @@ void main() {
       expect(threeCameras.camerasFacing(DuetLensDirection.back), [back]);
     });
 
-    test('frontCamera still returns only the first — the lossy shortcut', () {
+    test('frontCamera still returns only the first - the lossy shortcut', () {
       expect(threeCameras.frontCamera, front);
       expect(threeCameras.camerasFacing(DuetLensDirection.front).length, 2);
     });
@@ -90,8 +87,8 @@ void main() {
     });
   });
 
-  group('maxConcurrentCameras (N4)', () {
-    test('defaults to 1 — one camera is always runnable', () {
+  group('maxConcurrentCameras', () {
+    test('defaults to 1 - one camera is always runnable', () {
       const caps = DuetDeviceCapabilities(
         supportsDualCamera: false,
         maxSingleResolution: DuetResolutionPreset.hd720,
@@ -101,9 +98,7 @@ void main() {
       expect(caps.supportsConcurrentCameras, isFalse);
     });
 
-    test('is independent of the camera count — the whole point', () {
-      // Measured shape of a Galaxy Tab Active5 Pro: three cameras, none
-      // of which can run together.
+    test('is independent of the camera count - the whole point', () {
       const threeCamerasNoConcurrency = DuetDeviceCapabilities(
         supportsDualCamera: false,
         maxSingleResolution: DuetResolutionPreset.fhd1080,
@@ -113,7 +108,6 @@ void main() {
       expect(threeCamerasNoConcurrency.maxConcurrentCameras, 1);
       expect(threeCamerasNoConcurrency.supportsConcurrentCameras, isFalse);
 
-      // Measured shape of a Pixel 7 Pro: fewer cameras, more concurrency.
       const twoCamerasWithDual = DuetDeviceCapabilities(
         supportsDualCamera: true,
         maxSingleResolution: DuetResolutionPreset.fhd1080,
@@ -126,7 +120,6 @@ void main() {
     });
 
     test('concurrent sets are combinations, not a pool', () {
-      // A device allowing {0,1} and {0,2} does NOT thereby allow {1,2}.
       const caps = DuetDeviceCapabilities(
         supportsDualCamera: true,
         maxSingleResolution: DuetResolutionPreset.hd720,
@@ -148,8 +141,6 @@ void main() {
   });
 
   group('supportsObjectDetection', () {
-    // The point of the flag (roadmap D6): an app reads the detection-free
-    // state instead of inferring it from a failed model load.
     test('defaults to false, so omitting it never overpromises', () {
       const caps = DuetDeviceCapabilities(
         supportsDualCamera: false,
@@ -173,8 +164,6 @@ void main() {
         cameras: [front, back],
         supportsObjectDetection: true,
       );
-      // A capable dual camera says nothing about the detection runtime —
-      // that is a packaging decision, not a hardware one.
       expect(detectionFree.supportsObjectDetection, isFalse);
       expect(withDetection.supportsObjectDetection, isTrue);
       expect(detectionFree.backCamera, withDetection.backCamera);

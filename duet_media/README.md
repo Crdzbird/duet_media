@@ -31,8 +31,8 @@ their own.
 
 ```yaml
 dependencies:
-  duet_media: ^0.11.0
-  duet_media_detection: ^0.11.0   # only for object detection
+  duet_media: ^0.12.0
+  duet_media_detection: ^0.12.0   # only for object detection
 ```
 
 `duet_media_detection` adds the LiteRT runtime, about 6 MB per ABI on Android and

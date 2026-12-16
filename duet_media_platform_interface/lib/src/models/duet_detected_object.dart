@@ -3,9 +3,9 @@
 ///
 /// [classId] is the raw 0-based index in the 90-slot COCO label map that
 /// detection models emit. Slots removed from the original COCO taxonomy
-/// (street sign, hat, shoe, …) have no enum value and map to [unknown].
+/// (street sign, hat, shoe, ...) have no enum value and map to [unknown].
 ///
-/// This is the single source of truth for class-id mapping — native code
+/// This is the single source of truth for class-id mapping - native code
 /// sends raw ids and never carries label tables.
 enum DuetDetectedObject {
   /// Class id not in the COCO taxonomy (or no detection).

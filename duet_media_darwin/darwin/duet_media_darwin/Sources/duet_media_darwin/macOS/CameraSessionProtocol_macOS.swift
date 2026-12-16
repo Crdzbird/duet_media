@@ -5,10 +5,10 @@ import Foundation
 
 /// Builds the photo settings for a detection-triggered capture.
 ///
-/// When [jpegQuality] (1–100) is provided and [photoOutput] supports the
+/// When [jpegQuality] (1-100) is provided and [photoOutput] supports the
 /// JPEG codec, an explicit JPEG format with `AVVideoQualityKey` set to
-/// quality/100 is requested. A nil or out-of-range quality — or an output
-/// without JPEG support — falls back to the platform-default settings.
+/// quality/100 is requested. A nil or out-of-range quality - or an output
+/// without JPEG support - falls back to the platform-default settings.
 func detectionPhotoSettings(
     for photoOutput: AVCapturePhotoOutput, jpegQuality: Int64?
 ) -> AVCapturePhotoSettings {
@@ -42,17 +42,17 @@ func ensureOutputDirectory(_ path: String?) -> String? {
 
 /// macOS camera sensors (built-in FaceTime cameras and USB webcams) deliver
 /// upright frames: no sensor-to-display rotation is ever needed, matching a
-/// sensor orientation of 0° in the Android convention the Dart layer
+/// sensor orientation of 0 deg in the Android convention the Dart layer
 /// documents. This constant encodes that assumption.
 let macSensorOrientationDegrees: Int64 = 0
 
 /// Clockwise rotation (degrees) a consumer must apply to a sensor-oriented
 /// frame so it displays upright, given the current display rotation. Uses
 /// the same formulas the Dart layer documents (sensor-to-display delta):
-///   back  — (sensorOrientation - displayRotation + 360) % 360
-///   front — (sensorOrientation + displayRotation) % 360
+///   back  - (sensorOrientation - displayRotation + 360) % 360
+///   front - (sensorOrientation + displayRotation) % 360
 /// On macOS both the sensor orientation and the display rotation are always
-/// 0, so this always evaluates to 0 — kept as a function so the recording
+/// 0, so this always evaluates to 0 - kept as a function so the recording
 /// and streaming call sites stay structurally identical to iOS.
 func uprightRotationDegrees(
     lensDirection: ApiLensDirection, displayRotationDegrees: Int64
@@ -132,7 +132,7 @@ protocol CameraSessionProtocol: AnyObject {
     )
 
     /// Captures a still photo from the specified camera. [jpegQuality]
-    /// (1–100) requests an explicit JPEG quality; nil keeps the
+    /// (1-100) requests an explicit JPEG quality; nil keeps the
     /// platform-default settings.
     func takePicture(
         cameraId: String?,
@@ -150,7 +150,7 @@ protocol CameraSessionProtocol: AnyObject {
     func startFrameAnalysis(config: ApiFrameAnalysisConfig, flutterApi: DuetMediaFlutterApi)
 
     /// Hot-swaps the detection model on every analyzer this session runs
-    /// (F2.5) without restarting analysis. `completion` resolves once the
+    /// without restarting analysis. `completion` resolves once the
     /// load has completed on the worker(s): failure when no analyzer is
     /// active (`no_analysis`) or when the load failed on any analyzer
     /// (`model_load_failed`, and the previous model keeps running there).
@@ -162,7 +162,7 @@ protocol CameraSessionProtocol: AnyObject {
     /// Stops frame analysis.
     func stopFrameAnalysis()
 
-    /// Suspends/resumes analysis without unloading the model (P5.5).
+    /// Suspends/resumes analysis without unloading the model.
     func setAnalysisSuspended(_ suspended: Bool)
 
     /// Analysis measurements of the running camera, empty without analysis.

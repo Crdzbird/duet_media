@@ -34,7 +34,7 @@ final class DuetAnalysisResult extends Equatable {
   /// Whether a human shape was detected (heuristic).
   final bool humanDetected;
 
-  /// Confidence of human detection (0.0–1.0).
+  /// Confidence of human detection (0.0-1.0).
   final double humanConfidence;
 
   /// Whether the TFLite object detector found an object above threshold.
@@ -44,7 +44,7 @@ final class DuetAnalysisResult extends Equatable {
   /// when nothing was detected or the class id is outside the taxonomy).
   final DuetDetectedObject objectType;
 
-  /// Score of the top detected object (0.0–1.0).
+  /// Score of the top detected object (0.0-1.0).
   final double objectScore;
 
   /// Lens of the camera stream this result came from. Distinguishes
@@ -54,19 +54,19 @@ final class DuetAnalysisResult extends Equatable {
   /// Platform id of the source camera.
   final String? cameraId;
 
-  /// Average frame luminance, 0.0 (black) – 1.0 (white), or null when the
+  /// Average frame luminance, 0.0 (black) - 1.0 (white), or null when the
   /// platform did not report it.
   final double? luminance;
 
   /// Whether the frame is darker than the configured low-light threshold.
-  /// Detection models are unreliable in the dark — callers can surface a
+  /// Detection models are unreliable in the dark - callers can surface a
   /// warning or adapt behavior.
   final bool isLowLight;
 
   /// All detections above threshold from the analyzed frame, sorted by
   /// descending score (capped natively, currently at 16). Null when the
   /// TFLite detector is not active for this stream. Box coordinates are
-  /// normalized to the analyzed frame in sensor orientation — paint them
+  /// normalized to the analyzed frame in sensor orientation - paint them
   /// in texture space (e.g. `DuetCameraPreview.overlay`) and the preview's
   /// rotation/mirror transform aligns them for free.
   final List<DuetDetectionBox>? detections;

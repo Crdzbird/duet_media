@@ -1,6 +1,6 @@
 /// Camera capture: preview, photos, recording, and camera controls.
 ///
-/// The smaller of this package's two halves — import it when you need a
+/// The smaller of this package's two halves - import it when you need a
 /// camera and nothing else, and the API surface stays to what capture
 /// actually involves. On-device detection lives in
 /// `package:duet_media/detection.dart`; importing both is the same as
