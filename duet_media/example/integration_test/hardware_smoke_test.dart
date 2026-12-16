@@ -20,13 +20,17 @@ import 'package:integration_test/integration_test.dart';
 void main() {
   IntegrationTestWidgetsFlutterBinding.ensureInitialized();
 
-  testWidgets('init -> preview -> photo -> record -> switch -> dispose',
-      (tester) async {
+  testWidgets('init -> preview -> photo -> record -> switch -> dispose', (
+    tester,
+  ) async {
     final media = DuetMedia();
 
     final caps = await media.queryDeviceCapabilities();
-    expect(caps.cameras, isNotEmpty,
-        reason: 'device must expose at least one camera');
+    expect(
+      caps.cameras,
+      isNotEmpty,
+      reason: 'device must expose at least one camera',
+    );
     final back = caps.cameras.firstWhere(
       (c) => c.lensDirection == DuetLensDirection.back,
       orElse: () => caps.cameras.first,
@@ -64,10 +68,16 @@ void main() {
 
     // --- photo ---
     final photoPath = await media.takePicture();
-    expect(File(photoPath).existsSync(), isTrue,
-        reason: 'takePicture must return an existing JPEG');
-    expect(File(photoPath).lengthSync(), greaterThan(10 * 1024),
-        reason: 'photo suspiciously small');
+    expect(
+      File(photoPath).existsSync(),
+      isTrue,
+      reason: 'takePicture must return an existing JPEG',
+    );
+    expect(
+      File(photoPath).lengthSync(),
+      greaterThan(10 * 1024),
+      reason: 'photo suspiciously small',
+    );
 
     // --- record 3 s, expect a playable file + poster thumbnail ---
     final videoReady = Completer<VideoFileReady>();
@@ -80,12 +90,14 @@ void main() {
     await media.startRecording(audioEnabled: false);
     await Future<void>.delayed(const Duration(seconds: 3));
     await media.stopRecording();
-    final video = await videoReady.future
-        .timeout(const Duration(seconds: 15));
+    final video = await videoReady.future.timeout(const Duration(seconds: 15));
     expect(File(video.filePath).existsSync(), isTrue);
     expect(File(video.filePath).lengthSync(), greaterThan(50 * 1024));
-    expect(video.thumbnailPath, isNotNull,
-        reason: 'finalized recordings ship a poster frame');
+    expect(
+      video.thumbnailPath,
+      isNotNull,
+      reason: 'finalized recordings ship a poster frame',
+    );
     expect(File(video.thumbnailPath!).existsSync(), isTrue);
 
     // --- gallery save (Android scoped MediaStore / iOS PhotoKit) ---
@@ -94,8 +106,11 @@ void main() {
         video.filePath,
         album: 'DuetMediaSmoke',
       );
-      expect(galleryId, startsWith('content://'),
-          reason: 'scoped save must return a content URI');
+      expect(
+        galleryId,
+        startsWith('content://'),
+        reason: 'scoped save must return a content URI',
+      );
     }
 
     // --- in-place camera switch (front hardware permitting) ---
@@ -110,12 +125,16 @@ void main() {
     await media.dispose();
 
     final errors = events.whereType<CaptureError>().where(
-          // Permission prompts on first-ever runs can surface benign
-          // informational codes; a smoke failure is a lifecycle error.
-          (e) => e.code != DuetErrorCode.recordingInfo,
-        );
-    expect(errors, isEmpty,
-        reason: 'no capture errors expected during the smoke: '
-            '${errors.map((e) => '${e.code}: ${e.message}').join('; ')}');
+      // Permission prompts on first-ever runs can surface benign
+      // informational codes; a smoke failure is a lifecycle error.
+      (e) => e.code != DuetErrorCode.recordingInfo,
+    );
+    expect(
+      errors,
+      isEmpty,
+      reason:
+          'no capture errors expected during the smoke: '
+          '${errors.map((e) => '${e.code}: ${e.message}').join('; ')}',
+    );
   });
 }

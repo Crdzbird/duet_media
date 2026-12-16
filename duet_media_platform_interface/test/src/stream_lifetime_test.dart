@@ -14,11 +14,7 @@ Future<void> _sendPhoto(String path) => TestDefaultBinaryMessengerBinding
     .handlePlatformMessage(
       _captureChannel,
       DuetMediaFlutterApi.pigeonChannelCodec.encodeMessage(<Object?>[
-        ApiCaptureEvent(
-          type: 'photoCaptured',
-          filePath: path,
-          cameraId: '0',
-        ),
+        ApiCaptureEvent(type: 'photoCaptured', filePath: path, cameraId: '0'),
       ]),
       (_) {},
     );

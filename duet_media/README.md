@@ -111,13 +111,13 @@ Add usage descriptions to your `Info.plist`:
 ### Detection runtime (LiteRT / TensorFlow Lite)
 
 **The runtime is opt-in.** A camera-only app ships without it and saves
-**4.27 MB** per ABI on Android and **4.49 MB** on iOS (measured — see
+**5.87 MB** per ABI on Android and **4.49 MB** on iOS (measured — see
 below). Add one dependency to get detection back:
 
 ```yaml
 dependencies:
-  duet_media: ^0.6.0
-  duet_media_detection: ^0.6.0   # adds the TFLite runtime
+  duet_media: ^0.7.0
+  duet_media_detection: ^0.7.0   # adds the TFLite runtime
 ```
 
 Nothing else changes: same imports, same API. Without it, motion, human
@@ -132,7 +132,7 @@ vendored into this repo:
 
 | Platform | Artifact | Resolved by | Opt-in |
 |---|---|---|---|
-| Android | `com.google.ai.edge.litert:litert:1.4.2` (LiteRT — TFLite's current distribution) | Gradle, from `google()`, via `duet_media_detection` | Yes — depend on the package |
+| Android | `com.google.ai.edge.litert:litert:2.4.2` (LiteRT — TFLite's current distribution) | Gradle, from `google()`, via `duet_media_detection` | Yes — depend on the package |
 | iOS | `TensorFlowLiteC` `~> 2.17` | CocoaPods, from the trunk, via `duet_media_detection` | Yes — depend on the package |
 | macOS | none — detection APIs report "TFLite is not linked on this platform" | — | Never shipped |
 
@@ -140,45 +140,39 @@ Both are the same TFLite C API and the same XNNPACK delegate; only the
 packaging differs, because Google publishes no LiteRT CocoaPod.
 
 **Android.** The `google()` repository must be present in your app's
-repositories (Flutter's default template already has it). Headers and
-symbols are deliberately separated:
+repositories (Flutter's default template already has it).
 
-- `duet_media_android`'s `unpackLiteRt` Gradle task extracts the AAR's
-  **headers** so CMake can compile the detector. This happens in every
-  build, and packages nothing.
-- `duet_media_detection` carries the `implementation` dependency that
-  packages `libtensorflowlite_jni.so` into the APK. `libduet_media_native.so`
-  has no `DT_NEEDED` on it — the ~18 C API functions are bound with
-  `dlopen`/`dlsym` at model-load time — so the plugin's own library loads
-  identically with or without the runtime present.
+- `duet_media_android` contains the C headers and no runtime.
+- `duet_media_detection` carries the dependency that packages `libLiteRt.so`
+  into the APK. `libduet_media_native.so` is not linked against it: the C API
+  functions are bound with `dlopen` when a model loads, so the plugin's own
+  library loads the same way with or without the runtime present.
 
-That is what makes the runtime a packaging decision rather than a build
-one, and why adding or removing a pubspec line is the whole mechanism.
+That is why adding or removing a pubspec line is the whole mechanism.
 
-To pin a different version, set the property from your app's root
-Gradle file — `subprojects { }` is evaluated before the plugin, and the
-plugin only supplies its default when the property is absent:
+To pin a different version, set the property from your app's root Gradle file.
+`subprojects { }` is evaluated before the plugin, and the plugin only supplies
+its default when the property is absent:
 
 ```kotlin
 // android/build.gradle.kts
 subprojects {
-    extra["litertVersion"] = "1.4.2"
+    extra["litertVersion"] = "2.4.2"
 }
 ```
 
 ```gradle
 // android/build.gradle (Groovy)
 subprojects {
-    project.ext.litertVersion = '1.4.2'
+    project.ext.litertVersion = '2.4.2'
 }
 ```
 
-Verify with
-`./gradlew :duet_media_android:dependencies --configuration litertNative`.
+Check the result with
+`./gradlew :duet_media_detection:dependencies --configuration releaseRuntimeClasspath`.
 
-Stay on LiteRT **1.x**. The 2.x line is a different runtime
-(`libLiteRt.so`) with a new API — it does not expose the TFLite C API this
-plugin links against, so it is a rewrite, not an upgrade.
+LiteRT 1.4 and 2.4 both work, because the plugin uses only the C API functions
+that both export.
 
 **iOS.** `pod install` handles it, and the same pubspec line drives it —
 but the mechanism underneath is different, and the difference is worth
@@ -221,29 +215,25 @@ Measured on the example app, release builds:
 
 The same app built both ways, release, arm64:
 
-| Android (`lib/arm64-v8a/`) | detection on | detection off |
+| Android (`lib/arm64-v8a/`, bytes) | detection on | detection off |
 |---|---|---|
-| `libflutter.so` | 11,581,856 | 11,581,856 |
-| `libapp.so` | 4,588,432 | 4,588,432 |
-| `libtensorflowlite_jni.so` | **4,475,248** | **absent** |
-| `libduet_media_native.so` | 430,008 | 430,008 |
-| **native payload** | **21,206,976** | **16,731,728** |
-| | | **saved 4.27 MB** |
+| `libLiteRt.so` | 5,935,696 | absent |
+| `liblitert_jni.so` | 220,808 | absent |
+| `libduet_media_native.so` | 414,688 | 414,688 |
+| **saved** | | **5.87 MB** |
 
 | iOS (arm64) | detection on | detection off | saved |
 |---|---|---|---|
 | `Runner.app` | 21.5 MB | 16.8 MB | 4.7 MB |
 | **`Runner` binary** | 5.72 MB | 1.02 MB | **4.49 MB** |
 
-**Android saves 4.27 MB, iOS 4.49 MB.** On Android the delta is
-*exactly* `libtensorflowlite_jni.so` — `libduet_media_native.so` is
-byte-identical in both builds, which is the mechanism working as
-designed: the detector still compiles, it just finds no runtime to
-`dlopen`. iOS saves ~220 KB more because its opt-in is compile-time, so
-`object_detector.cpp` is genuinely excluded from the build.
+On Android the difference is the two LiteRT libraries, and
+`libduet_media_native.so` is the same file in both builds: the detector is
+compiled either way and finds no runtime to open. On iOS the choice is made at
+compile time, so `object_detector.cpp` is left out of the build as well.
 
 An Android app bundle delivers one ABI, so a phone downloads the arm64
-column; across all three ABIs the runtime is 13.4 MB. On iOS the saving
+column; across all three ABIs the runtime is 17.8 MB. On iOS the saving
 lands in the app binary itself, because the pod is statically linked.
 
 Ship an Android app bundle (`flutter build appbundle`) so Play delivers
@@ -274,7 +264,7 @@ frames from a camera session, so import it *alongside* `camera.dart`.
 Importing only `camera.dart` keeps autocomplete and the API docs to the
 half you are working in; it has no effect on what ships. What removes
 the TFLite runtime is *omitting `duet_media_detection` from your
-dependencies* — worth 4.27 MB on Android, 4.49 MB on iOS. See
+dependencies* — worth 5.87 MB on Android, 4.49 MB on iOS. See
 [Detection runtime](#detection-runtime-litert--tensorflow-lite).
 
 The two go together in practice: an app that imports only `camera.dart`
@@ -1097,7 +1087,7 @@ Two separate costs, often confused:
 
 | | What it is | Where it comes from | Size |
 |---|---|---|---|
-| **Runtime** | The TFLite interpreter every model runs on | `duet_media_detection`, if you depend on it | 4.27 MB (Android) / 4.49 MB (iOS) |
+| **Runtime** | The TFLite interpreter every model runs on | `duet_media_detection`, if you depend on it | 5.87 MB (Android) / 4.49 MB (iOS) |
 | **Model** | The weights — EfficientDet-Lite0 etc. | You, at a file path | your choice (~4.5 MB for Lite0 int8) |
 
 Neither is bundled by default, and they are independent: without
@@ -1148,8 +1138,7 @@ input-area scaling, not measurements. Related knobs on
 `DuetFrameAnalysisConfig`: `detectionThreshold` (score floor),
 `maxDetections` (1–64 boxes per frame, default 16),
 `analysisLoadTarget` (auto-tunes cadence to a CPU budget), and
-`preferredDelegate` (the auto ladder is XNNPACK → CPU; NNAPI measured
-~10× slower than XNNPACK on Tensor G2 and is opt-in only).
+`preferredDelegate` (`'cpu'` skips XNNPACK, anything else uses it).
 
 ## Architecture
 
@@ -1163,7 +1152,7 @@ rest are resolved for you.
 | `duet_media_android` | Camera2 sessions, recording engines, GL compositor, foreground service, and the C++ core | `libduet_media_native.so`, ~470 KB/ABI |
 | `duet_media_ios` | AVFoundation sessions, writer, the same C++ core | linked into your app binary, ~1 MB |
 | `duet_media_macos` | AVFoundation, the TFLite-free subset of the C++ core | linked into your app binary |
-| **`duet_media_detection`** | **Optional.** The detection runtime, and nothing else — no Dart API, no native sources of its own | **the TFLite runtime, 4.27 MB (Android) / 4.49 MB (iOS)** |
+| **`duet_media_detection`** | **Optional.** The detection runtime, and nothing else — no Dart API, no native sources of its own | **the TFLite runtime, 5.87 MB (Android) / 4.49 MB (iOS)** |
 
 Only the two bold packages go in your `pubspec.yaml`. The three platform
 implementations are pulled in automatically by `duet_media`; adding them
@@ -1180,7 +1169,7 @@ never a channel round-trip.
 ### Why the runtime is a separate package
 
 The C++ core is small; the TensorFlow Lite runtime it drives is not.
-Splitting them lets a camera-only app skip **4.27 MB per ABI on Android
+Splitting them lets a camera-only app skip **5.87 MB per ABI on Android
 and 4.49 MB on iOS** while keeping motion, human and low-light analysis,
 which do not touch TFLite at all.
 
@@ -1212,7 +1201,7 @@ The detection **model** has never been bundled by this plugin, in any
 configuration — see [Model asset setup](#model-asset-setup). It is
 loaded from a file path you provide, so its size is yours to choose
 (EfficientDet-Lite0 int8 is ~4.5 MB) and it can be downloaded on first
-use rather than shipped. The 4.3-4.5 MB above is the *runtime*, a
+use rather than shipped. The size above is the *runtime*, a
 separate cost that every model shares.
 
 [license_badge]: https://img.shields.io/badge/license-MIT-blue.svg

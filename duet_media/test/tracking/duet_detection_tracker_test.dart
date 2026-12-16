@@ -74,9 +74,7 @@ void main() {
     test('same position but different class is a different object', () {
       final tracker = DuetDetectionTracker();
       tracker.update([box(0.1, 0.1)]);
-      final f = tracker.update(
-        [box(0.1, 0.1, object: DuetDetectedObject.dog)],
-      );
+      final f = tracker.update([box(0.1, 0.1, object: DuetDetectedObject.dog)]);
       // The dog gets a NEW id; the person track coasts.
       expect(f.tracked.single.trackId, 2);
       expect(f.events.whereType<DuetObjectEntered>(), hasLength(1));
@@ -136,14 +134,8 @@ void main() {
     });
 
     test('iou math sanity', () {
-      expect(
-        DuetDetectionTracker.iou(box(0, 0), box(0, 0)),
-        closeTo(1, 1e-9),
-      );
-      expect(
-        DuetDetectionTracker.iou(box(0, 0), box(0.5, 0.5)),
-        0,
-      );
+      expect(DuetDetectionTracker.iou(box(0, 0), box(0, 0)), closeTo(1, 1e-9));
+      expect(DuetDetectionTracker.iou(box(0, 0), box(0.5, 0.5)), 0);
       // Half-overlap along one axis: inter 0.1*0.2, union 2*0.04-0.02.
       expect(
         DuetDetectionTracker.iou(box(0, 0), box(0.1, 0)),

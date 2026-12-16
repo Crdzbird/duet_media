@@ -84,18 +84,13 @@ Future<void> runBenchmark({
 
   try {
     final initMs = await timed(
-      () async => media.initialize(
-        mode: SingleCameraMode(cameraId: back.id),
-      ),
+      () => media.initialize(mode: SingleCameraMode(cameraId: back.id)),
     );
     b
       ..writeln('init_single_ms=$initMs')
       ..writeln('start_preview_ms=${await timed(media.startPreview)}');
     await media.startFrameAnalysis(
-      const DuetFrameAnalysisConfig(
-        skipFrames: 1,
-        enableHumanDetection: true,
-      ),
+      const DuetFrameAnalysisConfig(skipFrames: 1, enableHumanDetection: true),
     );
     await sample('motion_human_skip1');
     await media.stopFrameAnalysis();
@@ -133,7 +128,7 @@ Future<void> runBenchmark({
       }
       // Delegate A/B (P2.2): the auto ladder above vs each pinned rung,
       // same scene, so `dg=` + `analyze=` decide the ladder order.
-      for (final delegate in ['nnapi', 'xnnpack', 'cpu']) {
+      for (final delegate in ['xnnpack', 'cpu']) {
         await media.startFrameAnalysis(
           DuetFrameAnalysisConfig(
             modelPath: m,
@@ -257,20 +252,18 @@ Future<void> runBenchmark({
     await media.dispose();
     if (capabilities.supportsDualCamera && front != null && model != null) {
       final m = model;
-      b.writeln(
-        'init_dual_ms=${await timed(() async => media.initialize(
-          mode: DualCameraMode(
-            frontCameraId: front.id,
-            backCameraId: back.id,
-          ),
+      final initDualMs = await timed(
+        () => media.initialize(
+          mode: DualCameraMode(frontCameraId: front.id, backCameraId: back.id),
           primaryResolution: const DuetResolutionConfig(
             preset: DuetResolutionPreset.hd720,
           ),
           secondaryResolution: const DuetResolutionConfig(
             preset: DuetResolutionPreset.hd720,
           ),
-        ))}',
+        ),
       );
+      b.writeln('init_dual_ms=$initDualMs');
       await media.startPreview();
       await media.startFrameAnalysis(
         DuetFrameAnalysisConfig(
@@ -296,9 +289,7 @@ Future<void> runBenchmark({
           );
           await Future<void>.delayed(const Duration(seconds: 6));
           await media.stopRecording();
-          final event = await ready.future.timeout(
-            const Duration(seconds: 10),
-          );
+          final event = await ready.future.timeout(const Duration(seconds: 10));
           final bytes = File(event.filePath).lengthSync();
           b.writeln(
             'rec_composite_pip bytes=$bytes '

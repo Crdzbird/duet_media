@@ -18,9 +18,9 @@ on:
 
 jobs:
   build:
-    uses: VeryGoodOpenSource/very_good_workflows/.github/workflows/flutter_package.yml@v1
+    uses: VeryGoodOpenSource/very_good_workflows/.github/workflows/flutter_package.yml@v2
     with:
-      flutter_version: 3.50.0
+      flutter_version: 3.50.2
       run_bloc_lint: false
       working_directory: duet_media_android
 

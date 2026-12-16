@@ -60,9 +60,8 @@ void main() {
     await states.close();
   });
 
-  Future<void> init() => controller.initialize(
-    mode: const SingleCameraMode(cameraId: 'back0'),
-  );
+  Future<void> init() =>
+      controller.initialize(mode: const SingleCameraMode(cameraId: 'back0'));
 
   test('soft recovery: a disconnect re-arms the preview', () async {
     await init();
@@ -146,10 +145,7 @@ void main() {
     )..start();
 
     events.add(
-      const CaptureError(
-        message: 'gone',
-        code: DuetErrorCode.cameraError,
-      ),
+      const CaptureError(message: 'gone', code: DuetErrorCode.cameraError),
     );
     await Future<void>.delayed(const Duration(milliseconds: 100));
 

@@ -41,7 +41,7 @@ final class DuetCameraPerfStats extends Equatable {
   /// microseconds (EMA).
   final double nativeAnalysisUs;
 
-  /// Delegate the detector runs on ('nnapi'/'xnnpack'/'cpu'; 'none' when
+  /// Delegate the detector runs on ('xnnpack'/'cpu'; 'none' when
   /// no model is loaded, null when the platform did not report).
   final String? activeDelegate;
 

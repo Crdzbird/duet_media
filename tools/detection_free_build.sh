@@ -50,20 +50,20 @@ APK="$EXAMPLE/build/app/outputs/flutter-apk/app-release.apk"
 [ -f "$APK" ] || { echo "FAIL: no APK at $APK" >&2; exit 1; }
 
 listing="$(unzip -l "$APK")"
-tflite="$(printf '%s\n' "$listing" | grep -c tensorflowlite || true)"
+tflite="$(printf '%s\n' "$listing" | grep -ciE 'tensorflowlite|litert' || true)"
 # Positive control: without this, a broken/empty APK or a typo'd pattern
 # would pass the assertion above by finding nothing at all.
 ours="$(printf '%s\n' "$listing" | grep -c libduet_media_native.so || true)"
 
 echo
 echo "detection-free APK: $APK"
-echo "  tensorflowlite entries   = $tflite (expected 0)"
+echo "  LiteRT library entries   = $tflite (expected 0)"
 echo "  libduet_media_native.so  = $ours (expected >= 1)"
 
 status=0
 if [ "$tflite" -ne 0 ]; then
     echo "FAIL: the TFLite runtime is in an APK built without duet_media_detection" >&2
-    printf '%s\n' "$listing" | grep tensorflowlite >&2
+    printf '%s\n' "$listing" | grep -iE 'tensorflowlite|litert' >&2
     status=1
 fi
 if [ "$ours" -lt 1 ]; then

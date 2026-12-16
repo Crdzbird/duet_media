@@ -771,21 +771,21 @@ class _DuetMediaFlutterApiHandler implements DuetMediaFlutterApi {
   final MethodChannelDuetMedia _owner;
 
   @override
-  void onCaptureEvent(ApiCaptureEvent event) {
+  Future<void> onCaptureEvent(ApiCaptureEvent event) async {
     final model = event.toModel();
     // Unknown event types are logged and dropped in toModel().
     if (model != null) _owner._handleCaptureEvent(model);
   }
 
   @override
-  void onAnalysisResult(ApiAnalysisResult result) =>
+  Future<void> onAnalysisResult(ApiAnalysisResult result) async =>
       _owner._handleAnalysisResult(result.toModel());
 
   @override
-  void onStreamFrame(ApiStreamFrame frame) =>
+  Future<void> onStreamFrame(ApiStreamFrame frame) async =>
       _owner._handleStreamFrame(frame.toModel());
 
   @override
-  void onDeviceOrientationChanged(int displayRotationDegrees) =>
+  Future<void> onDeviceOrientationChanged(int displayRotationDegrees) async =>
       _owner._handleDeviceRotation(displayRotationDegrees);
 }

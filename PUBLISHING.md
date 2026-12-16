@@ -54,7 +54,7 @@ Current local score (`pana duet_media_platform_interface`): 150/160.
       `duet_media_platform_interface/` and `duet_media/`.
 - [ ] `tools/check_native_sync.sh` and `tools/native_tests/run_tests.sh`.
 - [ ] Both packaging configurations still hold:
-      `tools/detection_free_build.sh` (Android APK, 0 `tensorflowlite`
+      `tools/detection_free_build.sh` (Android APK, 0 LiteRT
       entries) and `tools/detection_free_ios.sh` (iOS binary, 0 TFLite
       symbols). CI runs both, but a release should not be the first
       place a regression is noticed.

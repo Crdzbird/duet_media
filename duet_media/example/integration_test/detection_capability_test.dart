@@ -25,25 +25,28 @@ void main() {
 
   const expected = bool.fromEnvironment('EXPECT_OBJECT_DETECTION');
 
-  testWidgets('reports whether the detection runtime is in this build',
-      (tester) async {
+  testWidgets('reports whether the detection runtime is in this build', (
+    tester,
+  ) async {
     final media = DuetMedia();
     final caps = await media.queryDeviceCapabilities();
 
     // The runner script greps this line, and a failed expect() below is
     // easier to read next to the value that produced it.
     // ignore: avoid_print
-    print('supportsObjectDetection=${caps.supportsObjectDetection} '
-        'expected=$expected');
+    print(
+      'supportsObjectDetection=${caps.supportsObjectDetection} '
+      'expected=$expected',
+    );
 
     expect(
       caps.supportsObjectDetection,
       expected,
       reason: expected
           ? 'this build depends on duet_media_detection, so the TFLite '
-              'runtime should be packaged and resolvable'
+                'runtime should be packaged and resolvable'
           : 'this build omits duet_media_detection, so there is no '
-              'libtensorflowlite_jni.so for the native layer to dlopen',
+                'libLiteRt.so for the native layer to dlopen',
     );
 
     // The camera half must be unaffected either way — that is the promise

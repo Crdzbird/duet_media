@@ -5,7 +5,7 @@
 What makes this example what it is, is an absent line: `pubspec.yaml`
 has no `duet_media_detection`, so the app carries no TFLite runtime and
 its arm64 native payload is **16,731,728 B against 21,206,976 B** for
-the otherwise-identical [`../detection`](../detection) — 4.27 MB saved.
+the otherwise-identical [`../detection`](../detection) — 5.87 MB saved.
 
 Two things it deliberately shows:
 

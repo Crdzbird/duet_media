@@ -8,9 +8,7 @@ class DuetMediaIOS extends MethodChannelDuetMedia {
   /// Creates a [DuetMediaIOS].
   DuetMediaIOS()
     : super(
-        hostApi: DuetMediaHostApi(
-          messageChannelSuffix: 'ios',
-        ),
+        hostApi: DuetMediaHostApi(messageChannelSuffix: 'ios'),
         messageChannelSuffix: 'ios',
       );
 

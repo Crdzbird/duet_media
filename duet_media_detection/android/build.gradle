@@ -1,21 +1,10 @@
 // Provider package (roadmap Part 3): contains no plugin logic and no
 // native sources of its own. Its only purpose is the dependency below —
-// depending on this package is what puts libtensorflowlite_jni.so in the
+// depending on this package is what puts libLiteRt.so in the
 // APK. duet_media_android resolves those symbols at runtime (dlopen), so
 // an app that omits this package builds and runs without them.
 group 'ni.devotion.duet_media_detection'
 version '1.0-SNAPSHOT'
-
-buildscript {
-    repositories {
-        google()
-        mavenCentral()
-    }
-    dependencies {
-        classpath 'com.android.tools.build:gradle:8.1.0'
-        classpath 'org.jetbrains.kotlin:kotlin-gradle-plugin:1.9.0'
-    }
-}
 
 rootProject.allprojects {
     repositories {
@@ -25,35 +14,35 @@ rootProject.allprojects {
 }
 
 apply plugin: 'com.android.library'
-apply plugin: 'kotlin-android'
+
+// An app that already packages LiteRT for another plugin can align the
+// version by setting `ext.litertVersion` from its `subprojects { }` block.
+if (!project.hasProperty('litertVersion')) {
+    ext.litertVersion = '2.4.2'
+}
 
 android {
     if (project.android.hasProperty("namespace")) {
         namespace 'ni.devotion.duet_media_detection'
     }
-    compileSdk 35
+    compileSdk 36
     compileOptions {
-        sourceCompatibility JavaVersion.VERSION_1_8
-        targetCompatibility JavaVersion.VERSION_1_8
-    }
-    // Must match compileOptions, or AGP fails the build with an
-    // inconsistent JVM-target error (Kotlin otherwise defaults to the
-    // toolchain's JDK).
-    kotlinOptions {
-        jvmTarget = '1.8'
-    }
-    sourceSets {
-        main.java.srcDirs += 'src/main/kotlin'
+        sourceCompatibility JavaVersion.VERSION_17
+        targetCompatibility JavaVersion.VERSION_17
     }
     defaultConfig {
-        minSdkVersion 21
+        minSdkVersion 24
     }
 
     dependencies {
-        // The runtime itself. Kept in step with duet_media_android's
-        // header version (`litertVersion` there): the headers compiled
-        // against and the symbols resolved at runtime must come from the
-        // same release line.
-        implementation 'com.google.ai.edge.litert:litert:1.4.2'
+        // The runtime itself. The headers duet_media_android compiles
+        // against come from the same release: update both together.
+        implementation "com.google.ai.edge.litert:litert:${project.ext.litertVersion}"
+    }
+}
+
+kotlin {
+    compilerOptions {
+        jvmTarget = org.jetbrains.kotlin.gradle.dsl.JvmTarget.JVM_17
     }
 }

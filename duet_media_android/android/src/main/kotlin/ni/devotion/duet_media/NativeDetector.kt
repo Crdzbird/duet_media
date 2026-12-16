@@ -85,7 +85,7 @@ class NativeDetector : AutoCloseable {
      */
     fun lastError(): String = nLastError(handle)
 
-    /** Delegate the loaded model runs on: nnapi / xnnpack / cpu / none. */
+    /** Delegate the loaded model runs on: xnnpack / cpu / none. */
     fun delegateName(): String = nDelegateName(handle)
 
     /**

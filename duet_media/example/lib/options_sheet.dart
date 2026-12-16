@@ -324,9 +324,7 @@ class _OptionsSheetState extends State<_OptionsSheet> {
             icon: Icon(_autoCaptureOn ? Icons.stop : Icons.burst_mode),
             label: Text(_autoCaptureOn ? 'Stop auto-capture' : 'Start'),
           ),
-          const _Note(
-            'Photos arrive on the same photoStream as manual ones.',
-          ),
+          const _Note('Photos arrive on the same photoStream as manual ones.'),
 
           const _Section('Recording'),
           _IntSlider(
@@ -462,9 +460,9 @@ class _Section extends StatelessWidget {
         if (subtitle != null)
           Text(
             subtitle!,
-            style: Theme.of(context).textTheme.bodySmall?.copyWith(
-              fontFamily: 'monospace',
-            ),
+            style: Theme.of(
+              context,
+            ).textTheme.bodySmall?.copyWith(fontFamily: 'monospace'),
           ),
       ],
     ),
@@ -558,10 +556,7 @@ class _IntSlider extends StatelessWidget {
           onChanged: (v) => onChanged(v.round()),
         ),
       ),
-      SizedBox(
-        width: 46,
-        child: Text('$value', textAlign: TextAlign.end),
-      ),
+      SizedBox(width: 46, child: Text('$value', textAlign: TextAlign.end)),
     ],
   );
 }

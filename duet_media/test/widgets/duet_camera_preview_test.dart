@@ -31,10 +31,7 @@ void main() {
       () => mockPlatform.setZoom(any(), cameraId: any(named: 'cameraId')),
     ).thenAnswer((_) async {});
     when(
-      () => mockPlatform.setFocusPoint(
-        any(),
-        cameraId: any(named: 'cameraId'),
-      ),
+      () => mockPlatform.setFocusPoint(any(), cameraId: any(named: 'cameraId')),
     ).thenAnswer((_) async {});
     when(
       () => mockPlatform.setExposurePoint(
@@ -43,16 +40,11 @@ void main() {
       ),
     ).thenAnswer((_) async {});
     when(
-      () => mockPlatform.setFocusMode(
-        any(),
-        cameraId: any(named: 'cameraId'),
-      ),
+      () => mockPlatform.setFocusMode(any(), cameraId: any(named: 'cameraId')),
     ).thenAnswer((_) async {});
     when(
-      () => mockPlatform.setExposureMode(
-        any(),
-        cameraId: any(named: 'cameraId'),
-      ),
+      () =>
+          mockPlatform.setExposureMode(any(), cameraId: any(named: 'cameraId')),
     ).thenAnswer((_) async {});
   });
 
@@ -63,9 +55,7 @@ void main() {
 
   Widget host(Widget child) => MaterialApp(
     home: Scaffold(
-      body: Center(
-        child: SizedBox(width: 400, height: 300, child: child),
-      ),
+      body: Center(child: SizedBox(width: 400, height: 300, child: child)),
     ),
   );
 
@@ -92,10 +82,8 @@ void main() {
       await tester.pumpAndSettle();
 
       verify(
-        () => mockPlatform.setFocusPoint(
-          any(),
-          cameraId: any(named: 'cameraId'),
-        ),
+        () =>
+            mockPlatform.setFocusPoint(any(), cameraId: any(named: 'cameraId')),
       ).called(1);
       verify(
         () => mockPlatform.setFocusMode(
@@ -158,10 +146,8 @@ void main() {
       expect(locked, isFalse);
       // Focus point sent twice: once by the long-press, once by the tap.
       verify(
-        () => mockPlatform.setFocusPoint(
-          any(),
-          cameraId: any(named: 'cameraId'),
-        ),
+        () =>
+            mockPlatform.setFocusPoint(any(), cameraId: any(named: 'cameraId')),
       ).called(2);
     });
 
@@ -186,10 +172,8 @@ void main() {
 
       expect(lockChanges, 0);
       verifyNever(
-        () => mockPlatform.setFocusMode(
-          any(),
-          cameraId: any(named: 'cameraId'),
-        ),
+        () =>
+            mockPlatform.setFocusMode(any(), cameraId: any(named: 'cameraId')),
       );
     });
   });
@@ -338,9 +322,7 @@ void main() {
           ),
         ),
       );
-      await tester.tapAt(
-        tester.getCenter(find.byType(DuetCameraPreview)),
-      );
+      await tester.tapAt(tester.getCenter(find.byType(DuetCameraPreview)));
       final ringFinder = find.descendant(
         of: find.byType(DuetCameraPreview),
         matching: find.byType(ScaleTransition),

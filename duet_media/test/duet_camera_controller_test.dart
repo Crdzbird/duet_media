@@ -81,9 +81,8 @@ void main() {
     await rotations.close();
   });
 
-  Future<void> init() => controller.initialize(
-    mode: const SingleCameraMode(cameraId: 'back0'),
-  );
+  Future<void> init() =>
+      controller.initialize(mode: const SingleCameraMode(cameraId: 'back0'));
 
   group('start (N10)', () {
     setUp(() {
@@ -259,19 +258,14 @@ void main() {
         () => platform.setTorch(any(), cameraId: any(named: 'cameraId')),
       ).thenAnswer((_) async {});
       when(
-        () => platform.setExposureOffset(
-          any(),
-          cameraId: any(named: 'cameraId'),
-        ),
+        () =>
+            platform.setExposureOffset(any(), cameraId: any(named: 'cameraId')),
       ).thenAnswer((_) async {});
       when(
         () => platform.setFocusMode(any(), cameraId: any(named: 'cameraId')),
       ).thenAnswer((_) async {});
       when(
-        () => platform.setExposureMode(
-          any(),
-          cameraId: any(named: 'cameraId'),
-        ),
+        () => platform.setExposureMode(any(), cameraId: any(named: 'cameraId')),
       ).thenAnswer((_) async {});
 
       await init();
@@ -298,10 +292,7 @@ void main() {
       ).thenThrow(Exception('no torch'));
 
       await init();
-      await expectLater(
-        controller.setTorch(enabled: true),
-        throwsException,
-      );
+      await expectLater(controller.setTorch(enabled: true), throwsException);
       expect(controller.value.torchEnabled, isFalse);
     });
 

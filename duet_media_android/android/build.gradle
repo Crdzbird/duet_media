@@ -1,6 +1,5 @@
 plugins {
     id "com.android.library"
-    id "kotlin-android"
 }
 
 group 'ni.devotion.duet_media'
@@ -13,71 +12,23 @@ allprojects {
     }
 }
 
-// LiteRT (the maintained TensorFlow Lite runtime distribution) supplies the
-// TFLite C API this plugin's native detector links against — replacing the
-// per-ABI .so files and C headers that used to be vendored into this repo
-// (roadmap P2.1). The `litertNative` configuration resolves the AAR so its
-// headers/ and jni/ payload can be unpacked for the CMake build; the
-// `implementation` dependency below is what actually packages the runtime
-// into consuming APKs.
-// Overridable by consumers: an app that must align this with its own
-// TFLite dependency can set `project.ext.litertVersion` from its
-// `subprojects { }` block, which is evaluated before this file.
-if (!project.hasProperty('litertVersion')) {
-    ext.litertVersion = '1.4.2'
-}
-
-configurations {
-    litertNative
-}
-
-dependencies {
-    litertNative "com.google.ai.edge.litert:litert:${project.ext.litertVersion}@aar"
-}
-
-def litertUnpackDir = layout.buildDirectory.dir('litert')
-
-// Unpacks headers/ + jni/ from the resolved AAR. CMake reads both from
-// LITERT_DIR (see CMakeLists.txt); the native build tasks depend on this.
-def unpackLiteRt = tasks.register('unpackLiteRt', Copy) {
-    from { zipTree(configurations.litertNative.singleFile) }
-    include 'headers/**'
-    include 'jni/**'
-    into litertUnpackDir
-}
-
 android {
     if (project.android.hasProperty("namespace")) {
         namespace 'ni.devotion.duet_media'
     }
 
-    compileSdk 35
+    compileSdk 36
 
     compileOptions {
-        sourceCompatibility JavaVersion.VERSION_1_8
-        targetCompatibility JavaVersion.VERSION_1_8
-    }
-
-    kotlinOptions {
-        jvmTarget = '1.8'
-    }
-
-    sourceSets {
-        main.java.srcDirs += 'src/main/kotlin'
-        test.java.srcDirs += 'src/test/kotlin'
+        sourceCompatibility JavaVersion.VERSION_17
+        targetCompatibility JavaVersion.VERSION_17
     }
 
     defaultConfig {
-        minSdkVersion 21
+        minSdkVersion 24
         // JNI surface (NativeDetector + RegisterNatives) must survive the
         // consuming app's R8 pass — see consumer-rules.pro.
         consumerProguardFiles 'consumer-rules.pro'
-
-        externalNativeBuild {
-            cmake {
-                arguments "-DLITERT_DIR=${litertUnpackDir.get().asFile.absolutePath}"
-            }
-        }
     }
 
     externalNativeBuild {
@@ -87,26 +38,17 @@ android {
     }
 
     dependencies {
-        // The TFLite RUNTIME deliberately is not a dependency here
-        // (roadmap Part 3). object_detector.cpp resolves its symbols with
-        // dlopen at model-load time, so this package needs the AAR only
-        // for HEADERS — supplied by `unpackLiteRt` below and consumed by
-        // CMake via -DLITERT_DIR. An app opts into the runtime by
-        // depending on duet_media_detection, which carries it; without
-        // that, detection reports itself unavailable and the app ships
-        // ~4.3 MB/ABI smaller.
+        // The LiteRT runtime is not a dependency here on purpose. The native
+        // library resolves it with dlopen when a model loads, and an app adds
+        // it by depending on duet_media_detection. Without that, detection
+        // reports itself unavailable and the app ships about 6 MB less per
+        // ABI. The C headers are in src/main/cpp/third_party/litert.
         // EXIF GPS enrichment for gallery saves (F3.4).
-        implementation 'androidx.exifinterface:exifinterface:1.3.7'
-        testImplementation 'org.jetbrains.kotlin:kotlin-test'
-        testImplementation 'org.mockito:mockito-core:5.0.0'
-    }
-
-    // The AAR must be unpacked before CMake configures (it reads the
-    // headers) and before it builds (it links the .so).
-    tasks.matching {
-        it.name.startsWith('configureCMake') || it.name.startsWith('buildCMake')
-    }.configureEach {
-        dependsOn unpackLiteRt
+        implementation 'androidx.exifinterface:exifinterface:1.4.2'
+        testImplementation 'org.jetbrains.kotlin:kotlin-test-junit5'
+        testImplementation 'org.junit.jupiter:junit-jupiter:5.13.4'
+        testRuntimeOnly 'org.junit.platform:junit-platform-launcher'
+        testImplementation 'org.mockito:mockito-core:5.25.0'
     }
 
     testOptions {
@@ -119,5 +61,11 @@ android {
                showStandardStreams = true
             }
         }
+    }
+}
+
+kotlin {
+    compilerOptions {
+        jvmTarget = org.jetbrains.kotlin.gradle.dsl.JvmTarget.JVM_17
     }
 }

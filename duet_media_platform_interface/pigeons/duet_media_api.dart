@@ -13,28 +13,13 @@ import 'package:pigeon/pigeon.dart';
 // ---------------------------------------------------------------------------
 // Enums
 // ---------------------------------------------------------------------------
-enum ApiLensDirection {
-  front,
-  back,
-  external_,
-}
+enum ApiLensDirection { front, back, external_ }
 
-enum ApiResolutionPreset {
-  sd480,
-  hd720,
-  fhd1080,
-  uhd2160,
-}
+enum ApiResolutionPreset { sd480, hd720, fhd1080, uhd2160 }
 
-enum ApiCameraModeType {
-  single,
-  dual,
-}
+enum ApiCameraModeType { single, dual }
 
-enum ApiAutoCaptureType {
-  timed,
-  frameInterval,
-}
+enum ApiAutoCaptureType { timed, frameInterval }
 
 /// Actions to run automatically when object detection fires (debounced).
 /// Any combination may be enabled; each action targets the camera whose
@@ -91,10 +76,7 @@ class ApiDetectionActionConfig {
 /// class has an entry, that entry's [actions] replace the config-level
 /// default for the event.
 class ApiClassActionOverride {
-  ApiClassActionOverride({
-    required this.classId,
-    required this.actions,
-  });
+  ApiClassActionOverride({required this.classId, required this.actions});
 
   /// Raw model class id (COCO 90-slot index) this override applies to.
   final int classId;
@@ -172,11 +154,7 @@ class ApiBackgroundRecordingConfig {
 /// In single mode, analysis runs only when the active camera's lens matches
 /// ([both] always matches). In dual mode, each selected stream gets its own
 /// analyzer instance.
-enum ApiDetectionCamera {
-  back,
-  front,
-  both,
-}
+enum ApiDetectionCamera { back, front, both }
 
 // ---------------------------------------------------------------------------
 // Data classes
@@ -379,11 +357,7 @@ class ApiTextureIds {
 }
 
 class ApiAutoCaptureConfig {
-  ApiAutoCaptureConfig({
-    required this.type,
-    this.intervalMs,
-    this.frameCount,
-  });
+  ApiAutoCaptureConfig({required this.type, this.intervalMs, this.frameCount});
 
   final ApiAutoCaptureType type;
   final int? intervalMs;
@@ -565,10 +539,9 @@ class ApiFrameAnalysisConfig {
   /// this suppresses single-frame misclassifications.
   final int? consecutiveHits;
 
-  /// Acceleration preference for the detector: null/'auto' tries the
-  /// platform ladder (Android: NNAPI -> XNNPACK -> CPU), 'nnapi',
-  /// 'xnnpack' or 'cpu' pin a rung (still falling back to CPU when the
-  /// rung rejects the model). The rung actually chosen is reported via
+  /// Acceleration preference for the detector: 'cpu' skips XNNPACK, any
+  /// other value tries XNNPACK and falls back to the CPU when it rejects
+  /// the model. The one in use is reported via
   /// ApiCameraPerfStats.activeDelegate.
   final String? preferredDelegate;
 
@@ -739,7 +712,7 @@ class ApiCameraPerfStats {
   /// Worker-thread analysis cost — motion + human + model (EMA, µs).
   final double nativeAnalysisUs;
 
-  /// Delegate the detector runs on ('nnapi'/'xnnpack'/'cpu'; 'none' when
+  /// Delegate the detector runs on ('xnnpack'/'cpu'; 'none' when
   /// no model is loaded).
   final String? activeDelegate;
 
@@ -794,7 +767,7 @@ abstract class DuetMediaHostApi {
   /// Async so camera-characteristics enumeration can run off the platform
   /// main thread — a synchronous handler would block it for tens of ms and
   /// drop preview frames when queried while previewing.
-  @async
+  @asyncCallback
   ApiDeviceCapabilities queryDeviceCapabilities();
 
   /// [previewEnabled] false builds an analysis-only session: the capture
@@ -802,7 +775,7 @@ abstract class DuetMediaHostApi {
   /// only the analysis stream (roadmap P5.6). Android single-camera
   /// only — iOS feeds preview and analysis from one video output, so
   /// there is nothing to switch off there.
-  @async
+  @asyncCallback
   ApiTextureIds initialize(
     ApiCameraMode mode,
     ApiResolutionConfig? primaryResolution,
@@ -810,7 +783,7 @@ abstract class DuetMediaHostApi {
     bool? previewEnabled,
   );
 
-  @async
+  @asyncCallback
   void startPreview();
 
   /// Switches a single-camera session to [cameraId] in place: the texture,
@@ -820,13 +793,13 @@ abstract class DuetMediaHostApi {
   /// Rejected with `unsupported` while recording and in dual mode (a dual
   /// session already runs both cameras), and with `no_camera` for an
   /// unknown id.
-  @async
+  @asyncCallback
   void switchCamera(String cameraId);
 
   /// Rolling analysis-path measurements per analyzing camera (empty while
   /// no frame analysis runs). Cheap lock-free snapshots — poll at ~1 Hz
   /// for perf overlays and the benchmark harness.
-  @async
+  @asyncCallback
   List<ApiCameraPerfStats> getPerfStats();
 
   /// [videoBitrate] is bits/second (null = platform default); recording
@@ -851,7 +824,7 @@ abstract class DuetMediaHostApi {
   /// backgrounded via an Android foreground service; null (default)
   /// stops with the app. iOS ignores it — see
   /// [ApiBackgroundRecordingConfig].
-  @async
+  @asyncCallback
   void startRecording(
     String? outputDirectory,
     int? videoBitrate,
@@ -864,23 +837,23 @@ abstract class DuetMediaHostApi {
     ApiBackgroundRecordingConfig? background,
   );
 
-  @async
+  @asyncCallback
   void pauseRecording();
 
-  @async
+  @asyncCallback
   void resumeRecording();
 
-  @async
+  @asyncCallback
   void stopRecording();
 
-  @async
+  @asyncCallback
   void stopPreview();
 
-  @async
+  @asyncCallback
   void disposeCamera();
 
   /// [jpegQuality] is 1–100 (null = platform default).
-  @async
+  @asyncCallback
   /// [flashMode] is 'off', 'auto' or 'always' (null keeps off) — one-shot
   /// flash for this still only, independent of the torch state.
   String takePicture(String? cameraId, int? jpegQuality, String? flashMode);
@@ -894,17 +867,17 @@ abstract class DuetMediaHostApi {
   /// Results are delivered via [DuetMediaFlutterApi.onAnalysisResult]
   /// without sending pixel data across the channel. Async because it loads
   /// the TFLite model from [ApiFrameAnalysisConfig.modelPath].
-  @async
+  @asyncCallback
   void startFrameAnalysis(ApiFrameAnalysisConfig config);
 
   /// Stops native-side frame analysis.
-  @async
+  @asyncCallback
   void stopFrameAnalysis();
 
   /// Suspends or resumes frame analysis without discarding the loaded
   /// model or analyzer state (roadmap P5.5). A suspended analyzer drops
   /// frames at the cheapest possible gate; resuming is immediate.
-  @async
+  @asyncCallback
   void setAnalysisSuspended(bool suspended);
 
   /// Copies a finished capture into the device gallery (F3.4):
@@ -916,7 +889,7 @@ abstract class DuetMediaHostApi {
   /// attached at the PhotoKit level for videos too. Returns the gallery
   /// identifier (content URI / PHAsset localIdentifier). The source
   /// file is left in place.
-  @async
+  @asyncCallback
   String saveToGallery(
     String filePath,
     String? album,
@@ -932,7 +905,7 @@ abstract class DuetMediaHostApi {
   /// `model_load_failed`. Rejects with `no_analysis` when no analyzer is
   /// active. The consecutive-hit filter resets — class ids change meaning
   /// with the model.
-  @async
+  @asyncCallback
   void setDetectionModel(String modelPath);
 
   /// Starts streaming JPEG frames to [DuetMediaFlutterApi.onStreamFrame],
@@ -940,17 +913,17 @@ abstract class DuetMediaHostApi {
   /// running stream changes its settings by calling this again. On
   /// Android a change that needs a different camera output size
   /// reconfigures the capture session once; Apple platforms never do.
-  @async
+  @asyncCallback
   void startStreaming(ApiStreamConfig config);
 
   /// Stops frame streaming (manual or detection-triggered).
-  @async
+  @asyncCallback
   void stopStreaming();
 
   /// Turns the torch on/off. [cameraId] selects the camera in dual mode
   /// (null = the camera that has a torch, typically back). No-op with an
   /// error event if the camera has no flash unit.
-  @async
+  @asyncCallback
   void setTorch(bool enabled, String? cameraId);
 
   /// Sets the zoom level (1.0 = no zoom) clamped to the camera's supported
@@ -959,37 +932,37 @@ abstract class DuetMediaHostApi {
   /// (iOS ramps natively; Android steps the repeating request) instead
   /// of jumping. Null/0 keeps the instant behavior. The future resolves
   /// when the ramp has STARTED, not when it lands.
-  @async
+  @asyncCallback
   void setZoom(double zoom, String? cameraId, int? rampDurationMs);
 
   /// Sets the exposure-compensation offset in EV stops, clamped (and on
   /// Android quantized to the compensation step) to the camera's
   /// supported range — see ApiCameraDescription.min/maxExposureOffset.
   /// 0.0 resets to default exposure.
-  @async
+  @asyncCallback
   void setExposureOffset(double offset, String? cameraId);
 
   /// Locks ('locked') or releases ('auto') the focus at its current lens
   /// position. Locking holds focus through scene changes until released
   /// or a new focus point is set.
-  @async
+  @asyncCallback
   void setFocusMode(String mode, String? cameraId);
 
   /// Locks ('locked') or releases ('auto') the auto-exposure at its
   /// current values.
-  @async
+  @asyncCallback
   void setExposureMode(String mode, String? cameraId);
 
   /// Sets the auto-focus/metering point in normalized preview coordinates
   /// (0.0–1.0, x right, y down, relative to the upright preview). Null
   /// coordinates reset to continuous auto-focus. [cameraId] selects the
   /// camera in dual mode (null = primary).
-  @async
+  @asyncCallback
   void setFocusPoint(double? x, double? y, String? cameraId);
 
   /// Sets the auto-exposure metering point (same coordinate contract as
   /// [setFocusPoint]); null coordinates reset to default metering.
-  @async
+  @asyncCallback
   void setExposurePoint(double? x, double? y, String? cameraId);
 }
 
@@ -999,14 +972,17 @@ abstract class DuetMediaHostApi {
 
 @FlutterApi()
 abstract class DuetMediaFlutterApi {
+  @asyncCallback
   void onCaptureEvent(ApiCaptureEvent event);
 
   /// Called from native with motion/human detection results.
   /// No pixel data — only small result struct.
+  @asyncCallback
   void onAnalysisResult(ApiAnalysisResult result);
 
   /// Called from native with a JPEG-compressed camera frame while
   /// streaming is active (manual or detection-triggered).
+  @asyncCallback
   void onStreamFrame(ApiStreamFrame frame);
 
   /// Called from native when the display rotation changes (0/90/180/270),
@@ -1014,5 +990,6 @@ abstract class DuetMediaFlutterApi {
   /// keep previews upright across device rotation:
   /// back camera: (sensorOrientation - rotation + 360) % 360,
   /// front camera: (sensorOrientation + rotation) % 360 (then mirrored).
+  @asyncCallback
   void onDeviceOrientationChanged(int displayRotationDegrees);
 }

@@ -10,7 +10,7 @@
 # check exists to catch.
 #
 # On Android the reported value comes from dlopen'ing
-# libtensorflowlite_jni.so, so this exercises the real mechanism: the JNI
+# libLiteRt.so, so this exercises the real mechanism: the JNI
 # entry point, the runtime binding, and the pigeon plumbing to Dart.
 #
 # No camera permission and no session — safe on a locked device.

@@ -169,11 +169,7 @@ class _RecordingHostApi extends DuetMediaHostApi {
   }
 
   @override
-  Future<void> setExposurePoint(
-    double? x,
-    double? y,
-    String? cameraId,
-  ) async {
+  Future<void> setExposurePoint(double? x, double? y, String? cameraId) async {
     exposureArgs = [x, y, cameraId];
     _record('setExposurePoint');
   }
@@ -493,9 +489,7 @@ void main() {
     });
 
     test('previewEnabled defaults true and is forwarded when false', () async {
-      await platform.initialize(
-        mode: const SingleCameraMode(cameraId: '0'),
-      );
+      await platform.initialize(mode: const SingleCameraMode(cameraId: '0'));
       expect(hostApi.previewEnabledArg, isTrue);
       await platform.initialize(
         mode: const SingleCameraMode(cameraId: '0'),
@@ -759,10 +753,15 @@ void main() {
   group('startRecording', () {
     test('passes audioEnabled true, h264, mediaRecorder by default', () async {
       await platform.startRecording();
-      expect(
-        hostApi.recordingArgs,
-        [null, null, null, true, 'h264', 'mediaRecorder', null],
-      );
+      expect(hostApi.recordingArgs, [
+        null,
+        null,
+        null,
+        true,
+        'h264',
+        'mediaRecorder',
+        null,
+      ]);
     });
 
     test('passes all arguments through', () async {
@@ -781,10 +780,15 @@ void main() {
           frontIsMain: true,
         ),
       );
-      expect(
-        hostApi.recordingArgs,
-        ['/videos', 1000000, 30000, false, 'hevc', 'mediaCodec', 8.0],
-      );
+      expect(hostApi.recordingArgs, [
+        '/videos',
+        1000000,
+        30000,
+        false,
+        'hevc',
+        'mediaCodec',
+        8.0,
+      ]);
       final composite = hostApi.compositeArg!;
       expect(composite.layout, 'sideBySide');
       expect(composite.pipPosition, 'topLeft');
@@ -1088,10 +1092,7 @@ void main() {
       final sub = platform.captureEventStream.listen(events.add);
       addTearDown(sub.cancel);
       await sendCaptureEvent(
-        ApiCaptureEvent(
-          type: 'stateChanged',
-          stateName: 'recording',
-        ),
+        ApiCaptureEvent(type: 'stateChanged', stateName: 'recording'),
       );
       expect(platform.state, const DuetRecording());
 
@@ -1322,10 +1323,7 @@ void main() {
         events.first,
         const CaptureInfo(message: 'Thermal moderate — analysis skip x2'),
       );
-      expect(
-        (events.last as CaptureError).code,
-        DuetErrorCode.malformedEvent,
-      );
+      expect((events.last as CaptureError).code, DuetErrorCode.malformedEvent);
     });
 
     test('unknown event types are dropped, not surfaced as errors', () async {

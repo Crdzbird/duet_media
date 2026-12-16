@@ -3,7 +3,7 @@
 
 // Runtime binding for the TFLite C API on Android (roadmap D4).
 //
-// Linking libtensorflowlite_jni.so puts a DT_NEEDED on it, which is what
+// Linking the LiteRT library puts a DT_NEEDED on it, which is what
 // forces every app to ship the ~4.3 MB runtime whether or not it runs a
 // model. Resolving the same functions with dlopen/dlsym at model-load
 // time removes that dependency: libduet_media_native.so then loads with
@@ -26,7 +26,7 @@
 
 namespace duet_tfl {
 
-/// Loads libtensorflowlite_jni.so and resolves the API on first call.
+/// Loads the LiteRT library and resolves the API on first call.
 /// Returns false when the runtime is absent — the caller then reports
 /// the same "TFLite is not linked" state a detection-free build has.
 /// Idempotent and safe to call from any thread; resolution happens once
@@ -64,14 +64,6 @@ int32_t TensorDim(const TfLiteTensor* tensor, int32_t dim_index);
 int32_t TensorNumDims(const TfLiteTensor* tensor);
 TfLiteType TensorType(const TfLiteTensor* tensor);
 
-// NNAPI delegate (opt-in only; measured ~10x slower than XNNPACK on
-// Tensor G2). Wrapped for the same reason as the rest: a direct call
-// would re-introduce the link-time dependency this layer exists to
-// remove.
-TfLiteNnapiDelegateOptions NnapiDelegateOptionsDefault();
-TfLiteDelegate* NnapiDelegateCreate(const TfLiteNnapiDelegateOptions* options);
-void NnapiDelegateDelete(TfLiteDelegate* delegate);
-
 }  // namespace duet_tfl
 
 // Redirect the C API names at the call sites. Defined after the real
@@ -97,9 +89,6 @@ void NnapiDelegateDelete(TfLiteDelegate* delegate);
 #define TfLiteTensorDim ::duet_tfl::TensorDim
 #define TfLiteTensorNumDims ::duet_tfl::TensorNumDims
 #define TfLiteTensorType ::duet_tfl::TensorType
-#define TfLiteNnapiDelegateOptionsDefault ::duet_tfl::NnapiDelegateOptionsDefault
-#define TfLiteNnapiDelegateCreate ::duet_tfl::NnapiDelegateCreate
-#define TfLiteNnapiDelegateDelete ::duet_tfl::NnapiDelegateDelete
 
 #endif  // __ANDROID__ && GUARD_NEST_TFLITE
 

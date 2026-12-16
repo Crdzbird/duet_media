@@ -1,3 +1,20 @@
+# 0.7.0
+
+Dependency and toolchain release. The Dart API is the same as in 0.6.0.
+
+- **Breaking:** needs Flutter 3.44 or newer (Dart 3.12) and Android minSdk 24.
+- Android detection runs on LiteRT 2.4.2 (was 1.4.2). Motion, human and low
+  light analysis do not use it. An app that packages a LiteRT 1.x runtime for
+  another plugin still works.
+- `preferredDelegate: 'nnapi'` is no longer available and behaves like null.
+  LiteRT 2.x does not ship NNAPI, and it measured about ten times slower than
+  XNNPACK here.
+- `integration_test/detection_runtime_test.dart` in the example loads a model
+  and checks that it runs. `tools/device_tests.sh` runs any of the device tests
+  on a phone or an emulator.
+- The example apps build with the built-in Kotlin of Android Gradle Plugin 9,
+  compileSdk 37, and macOS 12.
+
 # 0.6.0
 
 - Every recorded file carries the microphone sound: both files of a dual

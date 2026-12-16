@@ -54,9 +54,6 @@ void main() {
     await sendCaptureEvent(ApiCaptureEvent(type: 'cameraAvailable'));
     await pumpEventQueue();
 
-    expect(
-      (events.single as CaptureError).code,
-      DuetErrorCode.malformedEvent,
-    );
+    expect((events.single as CaptureError).code, DuetErrorCode.malformedEvent);
   });
 }

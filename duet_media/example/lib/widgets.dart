@@ -103,16 +103,8 @@ class DualModeToggle extends StatelessWidget {
     return Row(
       mainAxisSize: MainAxisSize.min,
       children: [
-        Text(
-          'Dual',
-          style: TextStyle(
-            color: enabled ? null : Colors.white38,
-          ),
-        ),
-        Switch(
-          value: isDualMode,
-          onChanged: enabled ? onChanged : null,
-        ),
+        Text('Dual', style: TextStyle(color: enabled ? null : Colors.white38)),
+        Switch(value: isDualMode, onChanged: enabled ? onChanged : null),
       ],
     );
   }
