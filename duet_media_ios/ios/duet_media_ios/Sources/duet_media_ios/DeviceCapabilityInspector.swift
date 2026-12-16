@@ -72,7 +72,9 @@ enum DeviceCapabilityInspector {
             ))
         }
 
+        let lenses = Set(cameras.map(\.lensDirection))
         let supportsDual = AVCaptureMultiCamSession.isMultiCamSupported
+            && lenses.isSuperset(of: [.front, .back])
         let maxSingle = maxResolutionPreset(
             for: devices.first(where: { $0.position == .back }) ?? devices.first
         )
@@ -98,7 +100,7 @@ enum DeviceCapabilityInspector {
             // implements), 1 otherwise. Devices may manage a third input
             // under the cost budget; until that is measured on hardware
             // (roadmap N1), claiming it would be a guess.
-            maxConcurrentCameras: supportsDual ? 2 : 1,
+            maxConcurrentCameras: supportsDual ? 2 : min(1, Int64(cameras.count)),
             concurrentCameraSets: []
         )
     }

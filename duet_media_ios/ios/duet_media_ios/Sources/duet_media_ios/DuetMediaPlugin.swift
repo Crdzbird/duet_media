@@ -60,10 +60,28 @@ public class DuetMediaPlugin: NSObject, FlutterPlugin, DuetMediaHostApi {
             guard let self = self, let coordinator = self.coordinator else {
                 return
             }
-            self.cameraQueue.async {
-                coordinator.finalizeRecordingForBackground()
+            self.finishInBackground { done in
+                self.cameraQueue.async {
+                    coordinator.finalizeRecordingForBackground(completion: done)
+                }
             }
         }
+    }
+
+    /// Runs [work] with extra time from iOS, which otherwise suspends the app
+    /// moments after it left the foreground, possibly before the file is
+    /// closed. [work] calls its argument when it is done.
+    private func finishInBackground(_ work: (@escaping () -> Void) -> Void) {
+        var task = UIBackgroundTaskIdentifier.invalid
+        let end = {
+            guard task != .invalid else { return }
+            UIApplication.shared.endBackgroundTask(task)
+            task = .invalid
+        }
+        task = UIApplication.shared.beginBackgroundTask(
+            withName: "duet_media.finishRecording", expirationHandler: end
+        )
+        work { DispatchQueue.main.async(execute: end) }
     }
 
     // MARK: - Display rotation reporting

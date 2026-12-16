@@ -1,3 +1,12 @@
+# 0.8.0
+
+- The time limit of a recording no longer counts pauses.
+- The timeout of an old camera switch can no longer fail a newer one, and a
+  camera that the session refuses leaves the previous one running.
+- A photo that fails before it is processed is answered with the error.
+- `suspendWhenIdle` takes effect when analysis starts suspended.
+- Analysis and streaming default to the active camera of a single session.
+
 # 0.7.0
 
 - **Breaking:** needs Flutter 3.44 or newer.

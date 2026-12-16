@@ -430,6 +430,10 @@ protocol CameraSessionProtocol: AnyObject {
     /// Stops recording and finalizes the video files.
     func stopRecording()
 
+    /// Stops a recording, whoever started it, and calls [completion] once its
+    /// files are finished. The value is false when nothing was recording.
+    func finishRecording(completion: @escaping (Bool) -> Void)
+
     /// Stops the camera preview (stops the AVCaptureSession).
     func stopPreview()
 

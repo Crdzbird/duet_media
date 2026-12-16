@@ -19,6 +19,12 @@ OUT="${TMPDIR:-/tmp}/duet_media_swift_tests"
 
 diff "$IOS/LiveFrameGeometry.swift" "$MAC/LiveFrameGeometry.swift"
 diff "$IOS/LiveFrameImage.swift" "$MAC/LiveFrameImage.swift"
+diff "$IOS/PhotoCaptureDelegate.swift" "$MAC/PhotoCaptureDelegate.swift"
+diff "$IOS/RecordingAutoStop.swift" "$MAC/RecordingAutoStop.swift"
+diff "$IOS/PendingCameraSwitch.swift" "$MAC/PendingCameraSwitch.swift"
+diff "$IOS/DuetMediaApi.g.swift" "$MAC/DuetMediaApi.g.swift"
+diff <(sed 's/^@preconcurrency import Flutter$/IMPORT/' "$IOS/FlutterCameraTexture.swift") \
+     <(sed 's/^@preconcurrency import FlutterMacOS$/IMPORT/' "$MAC/FlutterCameraTexture.swift")
 diff <(sed 's/^@preconcurrency import Flutter$/IMPORT/' "$IOS/FrameStreamer.swift") \
      <(sed 's/^@preconcurrency import FlutterMacOS$/IMPORT/' "$MAC/FrameStreamer.swift")
 
@@ -26,6 +32,16 @@ swiftc -O "$IOS/LiveFrameGeometry.swift" "$IOS/LiveFrameImage.swift" \
     "$ROOT/tools/swift_tests/main.swift" \
     -o "$OUT"
 "$OUT"
+
+swiftc "$IOS/RecordingAutoStop.swift" \
+    "$ROOT/tools/swift_tests/recording_auto_stop/main.swift" \
+    -o "$OUT.auto_stop"
+"$OUT.auto_stop"
+
+swiftc "$IOS/PendingCameraSwitch.swift" \
+    "$ROOT/tools/swift_tests/camera_switch/main.swift" \
+    -o "$OUT.camera_switch"
+"$OUT.camera_switch"
 
 SDK="$(xcrun --show-sdk-path --sdk macosx)"
 swiftc -target "$(uname -m)-apple-ios17.0-macabi" -sdk "$SDK" \

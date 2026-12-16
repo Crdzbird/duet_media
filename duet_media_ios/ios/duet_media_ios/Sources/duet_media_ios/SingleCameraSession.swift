@@ -79,13 +79,10 @@ final class SingleCameraSession: NSObject, CameraSessionProtocol {
     private var _autoCaptureFrameCounter: Int = 0
     private var _autoCaptureFrameInterval: Int?
 
-    /// Pending switchCamera completion, resolved by the first video frame
-    /// delivered AFTER the input swap — resolving at commit time would let
-    /// the UI flip its mirror/rotation transform while the texture still
-    /// shows the old camera's last frame (a split-second upside-down
-    /// flash: the sensors differ by 180°). Armed on sessionQueue, consumed
-    /// on the video capture queue — hence the capture-state lock.
-    private var _pendingSwitchCompletion: ((Result<Void, Error>) -> Void)?
+    /// Resolved by the first video frame after the input swap. Resolving at
+    /// commit time would let the UI change its mirroring and rotation while
+    /// the texture still shows the last frame of the old camera.
+    private let pendingSwitch = PendingCameraSwitch()
 
     /// In-flight photo captures keyed by their settings' uniqueID.
     /// `AVCapturePhotoOutput` does not retain capture delegates, so each
@@ -104,20 +101,10 @@ final class SingleCameraSession: NSObject, CameraSessionProtocol {
         set { withCaptureState { _frameAnalyzer = newValue } }
     }
 
-    // Detection-triggered recording, all state confined to sessionQueue.
-    /// Pending auto-stop for the active recording. A single slot is enough
-    /// because only one recording runs at a time: it holds either a manual
-    /// recording's max-duration stop or a detection recording's sliding
-    /// auto-stop (each detection event cancels + reschedules it). Manual
-    /// stopRecording cancels whichever is pending.
-    private var recordingAutoStopWorkItem: DispatchWorkItem?
-    /// Whether the active recording was started by a detection event. Only
-    /// such recordings are auto-stopped; manual ones are never touched.
-    private var isDetectionTriggeredRecording = false
-    /// Hard cap deadline for a detection-started recording, derived from the
-    /// action config's maxRecordingDurationMs at recording start. Sliding
-    /// extensions are clamped so they never schedule past it. Nil = uncapped.
-    private var detectionRecordingCapDeadline: DispatchTime?
+    /// Stops a recording with a time limit. Confined to `sessionQueue`.
+    private lazy var autoStop = RecordingAutoStop(queue: sessionQueue) {
+        [weak self] in self?.stopRecordingOnSessionQueue()
+    }
     /// Session-level gate for detection auto-photos, accessed only on
     /// sessionQueue. Used only when the action config sets photoIntervalMs;
     /// otherwise every debounced detection event captures (default behavior).
@@ -270,9 +257,7 @@ final class SingleCameraSession: NSObject, CameraSessionProtocol {
             // recording (manual or detection) runs at a time. The stop goes
             // through the normal stopRecording path so videoFileReady fires.
             if let maxMs = maxDurationMs {
-                scheduleRecordingAutoStopOnSessionQueue(
-                    at: .now() + .milliseconds(Int(maxMs))
-                )
+                autoStop.schedule(afterMs: maxMs)
             }
         } catch {
             sendError(
@@ -287,6 +272,7 @@ final class SingleCameraSession: NSObject, CameraSessionProtocol {
         sessionQueue.async { [weak self] in
             guard let self = self, self.isRecording else { return }
             self.mediaWriter?.pause()
+            self.autoStop.pause()
             self.sendStateChanged("paused")
         }
     }
@@ -295,6 +281,7 @@ final class SingleCameraSession: NSObject, CameraSessionProtocol {
         sessionQueue.async { [weak self] in
             guard let self = self, self.isRecording else { return }
             self.mediaWriter?.resume()
+            self.autoStop.resume()
             self.sendStateChanged("recording")
         }
     }
@@ -305,17 +292,31 @@ final class SingleCameraSession: NSObject, CameraSessionProtocol {
         }
     }
 
+    func finishRecording(completion: @escaping (Bool) -> Void) {
+        sessionQueue.async { [weak self] in
+            guard let self, self.isRecording else {
+                completion(false)
+                return
+            }
+            self.stopRecordingOnSessionQueue { completion(true) }
+        }
+    }
+
     /// Must run on `sessionQueue` — serialized with startRecording and the
     /// detection auto-stop so the isRecording guard cannot race them.
-    private func stopRecordingOnSessionQueue() {
-        guard isRecording else { return }
+    private func stopRecordingOnSessionQueue(completion: (() -> Void)? = nil) {
+        guard isRecording else {
+            completion?()
+            return
+        }
         isRecording = false
         // The recording is ending (manually or via the detection auto-stop
         // itself), so any pending auto-stop no longer applies.
-        cancelRecordingAutoStopOnSessionQueue()
+        autoStop.reset()
         let camId = cameraId
         let api = flutterApi
         mediaWriter?.finishWriting { url, hasAudio, error in
+            defer { completion?() }
             Self.sendStateChangedViaApi(api, state: "previewing")
             if let url = url {
                 Self.sendCaptureEventViaApi(api, event: ApiCaptureEvent(
@@ -389,40 +390,29 @@ final class SingleCameraSession: NSObject, CameraSessionProtocol {
                 return
             }
 
+            // Swap only the video input inside one configuration block —
+            // outputs, connections to the texture, and the audio input all
+            // survive, so the preview continues without re-initialization.
+            self.captureSession.beginConfiguration()
+            guard self.replaceVideoInputOnSessionQueue(with: newInput) else {
+                if let device = self.videoDevice {
+                    self.configureVideoConnectionOnSessionQueue(for: device)
+                }
+                self.captureSession.commitConfiguration()
+                completion(.failure(Self.switchError(
+                    "The session refused camera \(cameraId), the previous one stays")))
+                return
+            }
             // Lens-specific consumers stop: analysis results are stamped
             // with the old lens/camera id and streamed frames are tagged
             // with it. (Both already run on sessionQueue here.)
             self.stopFrameAnalysisOnSessionQueue()
             self.stopStreamerOnSessionQueue()
-
-            // Swap only the video input inside one configuration block —
-            // outputs, connections to the texture, and the audio input all
-            // survive, so the preview continues without re-initialization.
-            self.captureSession.beginConfiguration()
-            for input in self.captureSession.inputs {
-                if let deviceInput = input as? AVCaptureDeviceInput,
-                   deviceInput.device.hasMediaType(.video) {
-                    self.captureSession.removeInput(deviceInput)
-                }
-            }
-            if self.captureSession.canAddInput(newInput) {
-                self.captureSession.addInput(newInput)
-            }
             self.cameraId = cameraId
             self.videoDevice = newDevice
-            // The video connection re-forms for the new input: re-assert
-            // the lens-appropriate mirroring and stabilization.
-            if let connection = self.videoDataOutput.connection(with: .video) {
-                if connection.isVideoMirroringSupported {
-                    connection.automaticallyAdjustsVideoMirroring = false
-                    connection.isVideoMirrored = newDevice.position == .front
-                }
-                if connection.isVideoStabilizationSupported {
-                    connection.preferredVideoStabilizationMode =
-                        preferredStabilization
-                }
-            }
+            self.configureVideoConnectionOnSessionQueue(for: newDevice)
             self.captureSession.commitConfiguration()
+            self.applyTargetFps(to: newDevice)
 
             // Torch is a per-device setting: re-apply the stored preference
             // (a no-op when the new camera has no torch).
@@ -433,27 +423,64 @@ final class SingleCameraSession: NSObject, CameraSessionProtocol {
                 // captureOutput after the swap) so callers can swap their
                 // mirror/rotation transform on completion without ever
                 // transforming a stale old-camera frame.
-                self.withCaptureState { self._pendingSwitchCompletion = completion }
+                let pending = self.pendingSwitch.begin(completion)
+                pending.superseded?(.failure(Self.switchError(
+                    "Camera switch superseded by a newer switch")))
                 self.sessionQueue.asyncAfter(
                     deadline: .now() + .seconds(4)
                 ) { [weak self] in
-                    guard let self = self else { return }
-                    let pending = self.withCaptureState {
-                        () -> ((Result<Void, Error>) -> Void)? in
-                        let p = self._pendingSwitchCompletion
-                        self._pendingSwitchCompletion = nil
-                        return p
-                    }
-                    pending?(.failure(PigeonError(
-                        code: "session_error",
-                        message: "Camera switch timed out",
-                        details: nil)))
+                    self?.pendingSwitch.take(number: pending.number)?(
+                        .failure(Self.switchError("Camera switch timed out")))
                 }
             } else {
                 // Not running: no frames will flow — resolve now.
                 completion(.success(()))
             }
         }
+    }
+
+    /// Must run on `sessionQueue`, inside a configuration block. Puts
+    /// [newInput] in place of the current camera. A camera that does not
+    /// support the current preset gets the generic high preset instead of being
+    /// refused. When the session still refuses it, everything goes back to how
+    /// it was and the result is false.
+    private func replaceVideoInputOnSessionQueue(
+        with newInput: AVCaptureDeviceInput
+    ) -> Bool {
+        let previousPreset = captureSession.sessionPreset
+        let previousInputs = captureSession.inputs
+            .compactMap { $0 as? AVCaptureDeviceInput }
+            .filter { $0.device.hasMediaType(.video) }
+        previousInputs.forEach(captureSession.removeInput)
+        if !captureSession.canAddInput(newInput) {
+            captureSession.sessionPreset = .high
+        }
+        if captureSession.canAddInput(newInput) {
+            captureSession.addInput(newInput)
+            return true
+        }
+        captureSession.sessionPreset = previousPreset
+        for input in previousInputs where captureSession.canAddInput(input) {
+            captureSession.addInput(input)
+        }
+        return false
+    }
+
+    /// Must run on `sessionQueue`. The video connection forms again whenever
+    /// the input changes, which resets its mirroring and stabilization.
+    private func configureVideoConnectionOnSessionQueue(for device: AVCaptureDevice) {
+        guard let connection = videoDataOutput.connection(with: .video) else { return }
+        if connection.isVideoMirroringSupported {
+            connection.automaticallyAdjustsVideoMirroring = false
+            connection.isVideoMirrored = device.position == .front
+        }
+        if connection.isVideoStabilizationSupported {
+            connection.preferredVideoStabilizationMode = preferredStabilization
+        }
+    }
+
+    private static func switchError(_ message: String) -> PigeonError {
+        PigeonError(code: "session_error", message: message, details: nil)
     }
 
     func takePicture(
@@ -674,7 +701,13 @@ final class SingleCameraSession: NSObject, CameraSessionProtocol {
         // Honor the camera target: when this session's lens is not selected,
         // analysis stays off. Manual frame streaming is independent of the
         // analyzer and keeps working either way.
-        guard analysisTargets(lensDirection, camera: config.camera ?? .back) else {
+        guard analysisTargets(lensDirection, camera: config.camera ?? .both) else {
+            sendError(
+                message: "Analysis of another camera was requested, but the "
+                    + "session runs \(cameraId)",
+                code: "analysis_camera_unavailable",
+                cameraId: cameraId
+            )
             return
         }
         // Fresh analysis, fresh photo cadence gate.
@@ -714,7 +747,9 @@ final class SingleCameraSession: NSObject, CameraSessionProtocol {
     }
 
     func setAnalysisSuspended(_ suspended: Bool) {
-        frameAnalyzer?.suspended = suspended
+        sessionQueue.async { [weak self] in
+            self?.frameAnalyzer?.suspended = suspended
+        }
     }
 
     func stopFrameAnalysis() {
@@ -739,7 +774,7 @@ final class SingleCameraSession: NSObject, CameraSessionProtocol {
         // Honor the manual camera target: a single session owns exactly one
         // lens, so a mismatching target (`.both` always matches) cannot be
         // served — report it instead of silently streaming the wrong camera.
-        guard analysisTargets(lensDirection, camera: config.camera ?? .back) else {
+        guard analysisTargets(lensDirection, camera: config.camera ?? .both) else {
             sendError(
                 message: "Requested stream camera is not the active camera "
                     + "(\(cameraId)) of this single-camera session",
@@ -774,17 +809,9 @@ final class SingleCameraSession: NSObject, CameraSessionProtocol {
         // teardown, so no videoFileReady fires.
         sessionQueue.sync {
             previewIntended = false
-            let pendingSwitch = withCaptureState {
-                () -> ((Result<Void, Error>) -> Void)? in
-                let pending = _pendingSwitchCompletion
-                _pendingSwitchCompletion = nil
-                return pending
-            }
-            pendingSwitch?(.failure(PigeonError(
-                code: "session_error", message: "Session released",
-                details: nil)))
+            pendingSwitch.take()?(.failure(Self.switchError("Session released")))
             stopAutoCaptureOnSessionQueue()
-            cancelRecordingAutoStopOnSessionQueue()
+            autoStop.reset()
             if isRecording {
                 isRecording = false
                 mediaWriter?.cancelWriting()
@@ -1118,71 +1145,18 @@ final class SingleCameraSession: NSObject, CameraSessionProtocol {
                 audioEnabled: nil
             )
             // startRecording reports failures itself; only flag success.
-            isDetectionTriggeredRecording = isRecording
-            if isDetectionTriggeredRecording {
-                detectionRecordingCapDeadline = maxDurationMs.map {
-                    .now() + .milliseconds(Int($0))
-                }
-            }
+            guard isRecording else { return }
+            autoStop.beginDetectionRecording(capMs: maxDurationMs)
         }
-        guard isDetectionTriggeredRecording else { return }
-        scheduleRecordingAutoStopOnSessionQueue(afterMs: durationMs)
-    }
-
-    /// Must run on `sessionQueue`. Cancels any pending recording auto-stop
-    /// and reschedules it at min(now + [afterMs], hard cap). The auto-stop
-    /// goes through the normal stopRecording path so videoFileReady fires.
-    /// A nil [afterMs] with no cap records until stopRecording(); a nil
-    /// [afterMs] with a cap set schedules the cap directly.
-    private func scheduleRecordingAutoStopOnSessionQueue(afterMs: Int64?) {
-        recordingAutoStopWorkItem?.cancel()
-        recordingAutoStopWorkItem = nil
-        let sliding = afterMs.map { DispatchTime.now() + .milliseconds(Int($0)) }
-        let deadline: DispatchTime?
-        switch (sliding, detectionRecordingCapDeadline) {
-        case let (slide?, cap?): deadline = min(slide, cap)
-        case let (slide?, nil): deadline = slide
-        case let (nil, cap?): deadline = cap
-        case (nil, nil): deadline = nil
-        }
-        guard let deadline = deadline else { return }
-        scheduleRecordingAutoStopOnSessionQueue(at: deadline)
-    }
-
-    /// Must run on `sessionQueue`. Replaces the pending auto-stop with one
-    /// firing at [deadline]. Shared by the manual max-duration stop and the
-    /// detection sliding window — a single slot suffices because only one
-    /// recording runs at a time.
-    private func scheduleRecordingAutoStopOnSessionQueue(at deadline: DispatchTime) {
-        recordingAutoStopWorkItem?.cancel()
-        let item = DispatchWorkItem { [weak self] in
-            guard let self = self else { return }
-            self.recordingAutoStopWorkItem = nil
-            self.isDetectionTriggeredRecording = false
-            self.detectionRecordingCapDeadline = nil
-            self.stopRecordingOnSessionQueue()
-        }
-        recordingAutoStopWorkItem = item
-        sessionQueue.asyncAfter(deadline: deadline, execute: item)
-    }
-
-    /// Must run on `sessionQueue`.
-    private func cancelRecordingAutoStopOnSessionQueue() {
-        recordingAutoStopWorkItem?.cancel()
-        recordingAutoStopWorkItem = nil
-        isDetectionTriggeredRecording = false
-        detectionRecordingCapDeadline = nil
+        guard autoStop.isDetectionRecording else { return }
+        autoStop.extendDetectionRecording(windowMs: durationMs)
     }
 
     /// Must run on `sessionQueue`. Cancels the pending auto-stop and stops a
     /// detection-started recording through the normal stopRecording path.
     /// Manually-started recordings are untouched.
     private func finishDetectionRecordingOnSessionQueue() {
-        recordingAutoStopWorkItem?.cancel()
-        recordingAutoStopWorkItem = nil
-        guard isDetectionTriggeredRecording else { return }
-        isDetectionTriggeredRecording = false
-        detectionRecordingCapDeadline = nil
+        guard autoStop.isDetectionRecording else { return }
         stopRecordingOnSessionQueue()
     }
 
@@ -1499,13 +1473,7 @@ extension SingleCameraSession: AVCaptureVideoDataOutputSampleBufferDelegate, AVC
                 // A pending camera switch resolves on the first frame the
                 // NEW camera delivers into the texture (the plugin hops the
                 // Pigeon reply to the platform thread).
-                let pendingSwitch = withCaptureState {
-                    () -> ((Result<Void, Error>) -> Void)? in
-                    let pending = _pendingSwitchCompletion
-                    _pendingSwitchCompletion = nil
-                    return pending
-                }
-                pendingSwitch?(.success(()))
+                pendingSwitch.take()?(.success(()))
 
                 // Frame analysis (runs on the video queue)
                 analyzer?.analyzeBGRAPixelBuffer(pixelBuffer)

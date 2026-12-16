@@ -66,7 +66,7 @@ Pod::UI.puts "duet_media_ios: object detection " \
 Pod::Spec.new do |s|
   s.name             = 'duet_media_ios'
   # Keep in sync with ../pubspec.yaml `version`.
-  s.version          = '0.7.0'
+  s.version          = '0.8.0'
   s.summary          = 'An iOS implementation of the duet_media plugin.'
   s.description      = <<-DESC
   iOS (AVFoundation) implementation of the duet_media plugin:
