@@ -1,7 +1,7 @@
 name: duet_media_android
 description: >-
   Android (Camera2) implementation of duet_media: concurrent front+back capture, recording engines, TFLite analysis via JNI, and JPEG streaming.
-version: 0.8.0
+version: 0.9.0
 homepage: https://github.com/Crdzbird/duet_media
 repository: https://github.com/Crdzbird/duet_media
 
@@ -19,7 +19,7 @@ flutter:
         dartPluginClass: DuetMediaAndroid
 
 dependencies:
-  duet_media_platform_interface: ^0.8.0
+  duet_media_platform_interface: ^0.9.0
   flutter:
     sdk: flutter
 

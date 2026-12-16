@@ -19,7 +19,6 @@ import android.view.Surface
 import androidx.annotation.RequiresApi
 import io.flutter.view.TextureRegistry
 import java.io.File
-import java.io.FileOutputStream
 import java.text.SimpleDateFormat
 import java.util.*
 
@@ -380,9 +379,9 @@ class DualCameraSession(
     }
 
     /**
-     * Resolves the pending capture with [image] from camera [camId]:
-     * writes the JPEG, emits photoCaptured, completes the caller and
-     * closes the image.
+     * Resolves the pending capture with [image] from camera [camId]: copies
+     * the JPEG out, so the image can be closed, and has it written and
+     * announced.
      */
     private fun deliverPhoto(image: Image, camId: String) {
         cancelPhotoWatchdog()
@@ -397,9 +396,7 @@ class DualCameraSession(
                 val buffer = image.planes[0].buffer
                 val bytes = ByteArray(buffer.remaining())
                 buffer.get(bytes)
-                FileOutputStream(File(path)).use { it.write(bytes) }
-                sessionManager.sendPhotoCaptured(path, camId)
-                callback(Result.success(path))
+                sessionManager.storePhoto(bytes, path, camId, callback)
             }
         } catch (e: Exception) {
             callback?.invoke(Result.failure(e))

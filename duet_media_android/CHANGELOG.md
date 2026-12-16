@@ -1,3 +1,13 @@
+# 0.9.0
+
+- Saving to the gallery has its own thread. A photo taken during a 200 MB save
+  took 511 ms and now takes 190 ms.
+- Switching the camera while analysis runs takes 212 ms instead of 352 ms: the
+  camera that is being closed is no longer configured once more.
+- The preview returns before the thumbnail of a recording is made, and photo
+  files are written off the camera thread. Events still arrive in the same
+  order, the file of a recording before the state that follows it.
+
 # 0.8.0
 
 - A recording that a detection started and that failed to start no longer keeps
