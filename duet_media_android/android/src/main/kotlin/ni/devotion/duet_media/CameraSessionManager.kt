@@ -87,7 +87,7 @@ class CameraSessionManager(
         thermalStatus = status
         activeSession?.onThermalStatusChanged(status)
         // Mirror LADDER-RUNG transitions to Dart, not every raw status
-        // change — none<->light is not actionable for apps.
+        // change - none<->light is not actionable for apps.
         val description = ThermalLadder.describe(status)
         if (description != ThermalLadder.describe(previous)) {
             sendCaptureEvent(
@@ -142,7 +142,7 @@ class CameraSessionManager(
     /**
      * Creates texture entries on the current thread (must be main thread).
      *
-     * Tears any previous session down asynchronously (P3.1 — the old
+     * Tears any previous session down asynchronously (P3.1 - the old
      * synchronous path joined the session thread for up to ~2.3 s on the
      * caller), then creates fresh producers on the main thread and fires
      * [onReady] there. Dispatch [initializeSession] to a background
@@ -150,7 +150,7 @@ class CameraSessionManager(
      */
     fun prepareTextures(isDual: Boolean, onReady: () -> Unit) {
         dispose {
-            // dispose() completes on the main thread — the TextureRegistry
+            // dispose() completes on the main thread - the TextureRegistry
             // contract for createSurfaceProducer.
             primarySurfaceProducer =
                 textureRegistry.createSurfaceProducer().apply {
@@ -271,8 +271,10 @@ class CameraSessionManager(
         }
         try {
             session.startRecording(
-                outputDirectory, videoBitrate, maxDurationMs, audioEnabled,
-                videoCodec, engine, timelapseSpeed, composite,
+                RecordingRequest(
+                    outputDirectory, videoBitrate, maxDurationMs, audioEnabled,
+                    videoCodec, engine, timelapseSpeed, composite,
+                ),
             )
         } catch (e: Exception) {
             stopBackgroundService()
@@ -358,7 +360,8 @@ class CameraSessionManager(
             onResult(Result.failure(IllegalStateException("No active session")))
             return
         }
-        session.takePicture(cameraId, jpegQuality, flashMode, onResult)
+        val options = StillCapture.Options(jpegQuality = jpegQuality, flashMode = flashMode)
+        session.takePicture(cameraId, options, onResult)
     }
 
     fun startAutoCapture(config: ApiAutoCaptureConfig) {
@@ -371,7 +374,7 @@ class CameraSessionManager(
 
     /**
      * Starts frame analysis. [onReady] resolves once the session has
-     * configured (including the synchronous TFLite model load — see
+     * configured (including the synchronous TFLite model load - see
      * [CameraSession.startFrameAnalysis]); with no active session the call
      * is the historical no-op and resolves success immediately.
      */
@@ -421,63 +424,23 @@ class CameraSessionManager(
     }
 
     // -------------------------------------------------------------------------
-    // Capture controls — forwarded to the active session, which dispatches
+    // Capture controls - forwarded to the active session, which dispatches
     // through its camera-handler confinement. Callbacks may be invoked from
     // the camera thread; the plugin hops back to main before Pigeon.
     // -------------------------------------------------------------------------
 
-    fun setTorch(enabled: Boolean, cameraId: String?, onResult: (Result<Unit>) -> Unit) {
-        withSession(onResult) { it.setTorch(enabled, cameraId, onResult) }
-    }
-
-    fun setExposureOffset(
-        offset: Double,
+    /** Changes a control of a camera; see [CameraSession.control]. */
+    internal fun control(
         cameraId: String?,
         onResult: (Result<Unit>) -> Unit,
+        change: (CameraControls) -> Result<Unit>,
     ) {
-        withSession(onResult) { it.setExposureOffset(offset, cameraId, onResult) }
-    }
-
-    fun setFocusMode(mode: String, cameraId: String?, onResult: (Result<Unit>) -> Unit) {
-        withSession(onResult) { it.setFocusMode(mode, cameraId, onResult) }
-    }
-
-    fun setExposureMode(mode: String, cameraId: String?, onResult: (Result<Unit>) -> Unit) {
-        withSession(onResult) { it.setExposureMode(mode, cameraId, onResult) }
+        withSession(onResult) { it.control(cameraId, onResult, change) }
     }
 
     /** Config fps as Int, ignoring non-positive values. */
     private fun fpsOf(config: ApiResolutionConfig?): Int? =
         config?.fps?.toInt()?.takeIf { it > 0 }
-
-    fun setZoom(
-        zoom: Double,
-        cameraId: String?,
-        rampDurationMs: Long?,
-        onResult: (Result<Unit>) -> Unit,
-    ) {
-        withSession(onResult) {
-            it.setZoom(zoom, cameraId, rampDurationMs, onResult)
-        }
-    }
-
-    fun setFocusPoint(
-        x: Double?,
-        y: Double?,
-        cameraId: String?,
-        onResult: (Result<Unit>) -> Unit,
-    ) {
-        withSession(onResult) { it.setFocusPoint(x, y, cameraId, onResult) }
-    }
-
-    fun setExposurePoint(
-        x: Double?,
-        y: Double?,
-        cameraId: String?,
-        onResult: (Result<Unit>) -> Unit,
-    ) {
-        withSession(onResult) { it.setExposurePoint(x, y, cameraId, onResult) }
-    }
 
     /** Runs [block] with the active session, or fails [onResult] without one. */
     private inline fun withSession(
@@ -499,8 +462,8 @@ class CameraSessionManager(
     /**
      * Tears the active session down asynchronously and releases the
      * surface producers once it has finished (P3.1). [onDone] fires on
-     * the MAIN thread after both — session resources freed, producers
-     * released — so callers can chain re-initialization without ever
+     * the MAIN thread after both - session resources freed, producers
+     * released - so callers can chain re-initialization without ever
      * blocking.
      */
     fun dispose(onDone: () -> Unit = {}) {
@@ -514,7 +477,7 @@ class CameraSessionManager(
         primarySurfaceProducer = null
         secondarySurfaceProducer = null
         // TextureRegistry APIs (SurfaceProducer.release) are @UiThread-only
-        // — Android 16 enforces it. Producer release waits for the session
+        // - Android 16 enforces it. Producer release waits for the session
         // teardown completion: only then has all frame production stopped
         // targeting these surfaces. prepareTextures re-running first is
         // safe because it creates fresh producers rather than reusing
@@ -533,7 +496,7 @@ class CameraSessionManager(
         }
     }
 
-    /** Runs [block] on the main thread — inline when already there. */
+    /** Runs [block] on the main thread - inline when already there. */
     private fun runOnMain(block: () -> Unit) {
         if (Looper.myLooper() == Looper.getMainLooper()) {
             block()
@@ -543,7 +506,7 @@ class CameraSessionManager(
     }
 
     // -------------------------------------------------------------------------
-    // Event helpers — used by camera sessions to send events to Dart
+    // Event helpers - used by camera sessions to send events to Dart
     // -------------------------------------------------------------------------
 
     private val events = EventLane { event ->
@@ -668,16 +631,16 @@ class CameraSessionManager(
         val producer = primarySurfaceProducer!!
         producer.setSize(resolution.width, resolution.height)
 
-        activeSession = SingleCameraSession(
-            context = applicationContext,
-            initialCameraId = cameraId,
-            surfaceProducer = producer,
-            resolution = resolution,
-            sessionManager = this,
-            targetFps = fpsOf(primaryResolution),
-            stabilizationMode = primaryResolution?.stabilization,
-            previewEnabled = previewEnabled,
-        )
+        activeSession = SingleCameraSession(applicationContext, this, cameraId) { id ->
+            CameraSetup(
+                profile = CameraProfile(applicationContext, id),
+                surfaceProducer = producer,
+                resolution = resolution,
+                fps = fpsOf(primaryResolution),
+                stabilization = primaryResolution?.stabilization,
+                showsPreview = previewEnabled,
+            )
+        }
         // Sessions start at status 0; a device already hot at init applies
         // its ladder rung before any analyzer or streamer exists.
         activeSession?.onThermalStatusChanged(thermalStatus)
@@ -732,18 +695,22 @@ class CameraSessionManager(
         secondaryProducer.setSize(secondarySize.width, secondarySize.height)
 
         activeSession = DualCameraSession(
-            context = applicationContext,
-            primaryCameraId = backId,
-            secondaryCameraId = frontId,
-            primarySurfaceProducer = primaryProducer,
-            secondarySurfaceProducer = secondaryProducer,
-            primaryResolution = primarySize,
-            secondaryResolution = secondarySize,
-            sessionManager = this,
-            primaryTargetFps = fpsOf(primaryResolution),
-            primaryStabilization = primaryResolution?.stabilization,
-            secondaryTargetFps = fpsOf(secondaryResolution),
-            secondaryStabilization = secondaryResolution?.stabilization,
+            applicationContext,
+            this,
+            backSetup = CameraSetup(
+                profile = CameraProfile(applicationContext, backId),
+                surfaceProducer = primaryProducer,
+                resolution = primarySize,
+                fps = fpsOf(primaryResolution),
+                stabilization = primaryResolution?.stabilization,
+            ),
+            frontSetup = CameraSetup(
+                profile = CameraProfile(applicationContext, frontId, ApiLensDirection.FRONT),
+                surfaceProducer = secondaryProducer,
+                resolution = secondarySize,
+                fps = fpsOf(secondaryResolution),
+                stabilization = secondaryResolution?.stabilization,
+            ),
         )
         // Sessions start at status 0; a device already hot at init applies
         // its ladder rung before any analyzer or streamer exists.
@@ -788,7 +755,7 @@ class CameraSessionManager(
         }
 
         /**
-         * The smaller (by pixel area) of two presets — used to clamp the
+         * The smaller (by pixel area) of two presets - used to clamp the
          * dual-camera streams to the device's concurrent-camera limit while
          * honoring a lower user-requested preset.
          */

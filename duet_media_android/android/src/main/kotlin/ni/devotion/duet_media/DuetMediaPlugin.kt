@@ -37,7 +37,7 @@ class DuetMediaPlugin : FlutterPlugin, DuetMediaHostApi {
     private var displayManager: DisplayManager? = null
     private var lastRotationDegrees = -1
 
-    // Registered with the main-thread handler, so emits run on main —
+    // Registered with the main-thread handler, so emits run on main -
     // required for FlutterApi calls.
     private val displayListener = object : DisplayManager.DisplayListener {
         override fun onDisplayAdded(displayId: Int) {}
@@ -49,7 +49,7 @@ class DuetMediaPlugin : FlutterPlugin, DuetMediaHostApi {
 
     /**
      * Reports the default display's rotation (0/90/180/270) to Dart so
-     * previews can stay upright across device rotation. Deduplicated —
+     * previews can stay upright across device rotation. Deduplicated -
      * onDisplayChanged also fires for non-rotation changes.
      */
     private fun emitDisplayRotation() {
@@ -113,7 +113,7 @@ class DuetMediaPlugin : FlutterPlugin, DuetMediaHostApi {
     }
 
     // -------------------------------------------------------------------------
-    // DuetMediaHostApi — synchronous (lightweight, safe on main thread)
+    // DuetMediaHostApi - synchronous (lightweight, safe on main thread)
     // -------------------------------------------------------------------------
 
     override fun getPlatformName(): String {
@@ -133,7 +133,7 @@ class DuetMediaPlugin : FlutterPlugin, DuetMediaHostApi {
         }
         // Characteristics enumeration takes tens of milliseconds on some
         // devices; off the platform thread so a query during preview never
-        // drops frames. The reply hops back to main — Pigeon channel
+        // drops frames. The reply hops back to main - Pigeon channel
         // replies are platform-thread-only.
         executor.execute {
             val result = try {
@@ -160,7 +160,7 @@ class DuetMediaPlugin : FlutterPlugin, DuetMediaHostApi {
     }
 
     // -------------------------------------------------------------------------
-    // DuetMediaHostApi — async (dispatched to background executor)
+    // DuetMediaHostApi - async (dispatched to background executor)
     // -------------------------------------------------------------------------
 
     override fun initialize(
@@ -193,7 +193,7 @@ class DuetMediaPlugin : FlutterPlugin, DuetMediaHostApi {
             )
             return
         }
-        // Any previous session tears down asynchronously first (P3.1 — the
+        // Any previous session tears down asynchronously first (P3.1 - the
         // old path joined its camera thread here, blocking main up to
         // ~2.3 s on mode switches); fresh textures are then created on the
         // main thread and camera setup runs in the background.
@@ -246,7 +246,7 @@ class DuetMediaPlugin : FlutterPlugin, DuetMediaHostApi {
             return
         }
         // The session resolves the result on its camera thread; hop back to
-        // main — Pigeon channel replies are platform-thread-only.
+        // main - Pigeon channel replies are platform-thread-only.
         manager.switchCamera(cameraId) { result ->
             mainHandler.post { callback(result) }
         }
@@ -321,7 +321,7 @@ class DuetMediaPlugin : FlutterPlugin, DuetMediaHostApi {
             )
             return
         }
-        // Resolves once teardown has fully completed (P3.1) — a stronger
+        // Resolves once teardown has fully completed (P3.1) - a stronger
         // contract than the old queued-the-work acknowledgment, so Dart
         // callers awaiting dispose() can re-initialize immediately after.
         manager.dispose {
@@ -359,7 +359,7 @@ class DuetMediaPlugin : FlutterPlugin, DuetMediaHostApi {
         callback: (Result<Unit>) -> Unit,
     ) {
         // Unlike the other fire-and-forget hops, this one resolves only once
-        // the session reports configuration complete — the TFLite model load
+        // the session reports configuration complete - the TFLite model load
         // runs synchronously on the camera thread inside the hop, so load
         // failures surface in the Dart future (the model_load_failed event
         // still fires for event-channel listeners).
@@ -429,7 +429,7 @@ class DuetMediaPlugin : FlutterPlugin, DuetMediaHostApi {
     }
 
     // -------------------------------------------------------------------------
-    // DuetMediaHostApi — capture controls (torch / zoom / focus / exposure).
+    // DuetMediaHostApi - capture controls (torch / zoom / focus / exposure).
     // Same delivery pattern as takePicture: dispatched off the main thread,
     // resolved from the camera handler thread by the session, and the Pigeon
     // callback is always posted back to main.
@@ -441,7 +441,7 @@ class DuetMediaPlugin : FlutterPlugin, DuetMediaHostApi {
         callback: (Result<Unit>) -> Unit,
     ) {
         dispatchWithResult(callback) { manager, onResult ->
-            manager.setTorch(enabled, cameraId, onResult)
+            manager.control(cameraId, onResult) { it.setTorch(enabled) }
         }
     }
 
@@ -452,7 +452,7 @@ class DuetMediaPlugin : FlutterPlugin, DuetMediaHostApi {
         callback: (Result<Unit>) -> Unit,
     ) {
         dispatchWithResult(callback) { manager, onResult ->
-            manager.setZoom(zoom, cameraId, rampDurationMs, onResult)
+            manager.control(cameraId, onResult) { it.setZoom(zoom, rampDurationMs) }
         }
     }
 
@@ -462,7 +462,7 @@ class DuetMediaPlugin : FlutterPlugin, DuetMediaHostApi {
         callback: (Result<Unit>) -> Unit,
     ) {
         dispatchWithResult(callback) { manager, onResult ->
-            manager.setExposureOffset(offset, cameraId, onResult)
+            manager.control(cameraId, onResult) { it.setExposureOffset(offset) }
         }
     }
 
@@ -472,7 +472,7 @@ class DuetMediaPlugin : FlutterPlugin, DuetMediaHostApi {
         callback: (Result<Unit>) -> Unit,
     ) {
         dispatchWithResult(callback) { manager, onResult ->
-            manager.setFocusMode(mode, cameraId, onResult)
+            manager.control(cameraId, onResult) { it.setFocusMode(mode) }
         }
     }
 
@@ -482,7 +482,7 @@ class DuetMediaPlugin : FlutterPlugin, DuetMediaHostApi {
         callback: (Result<Unit>) -> Unit,
     ) {
         dispatchWithResult(callback) { manager, onResult ->
-            manager.setExposureMode(mode, cameraId, onResult)
+            manager.control(cameraId, onResult) { it.setExposureMode(mode) }
         }
     }
 
@@ -493,7 +493,7 @@ class DuetMediaPlugin : FlutterPlugin, DuetMediaHostApi {
         callback: (Result<Unit>) -> Unit,
     ) {
         dispatchWithResult(callback) { manager, onResult ->
-            manager.setFocusPoint(x, y, cameraId, onResult)
+            manager.control(cameraId, onResult) { it.setFocusPoint(x, y) }
         }
     }
 
@@ -504,7 +504,7 @@ class DuetMediaPlugin : FlutterPlugin, DuetMediaHostApi {
         callback: (Result<Unit>) -> Unit,
     ) {
         dispatchWithResult(callback) { manager, onResult ->
-            manager.setExposurePoint(x, y, cameraId, onResult)
+            manager.control(cameraId, onResult) { it.setExposurePoint(x, y) }
         }
     }
 
@@ -516,7 +516,7 @@ class DuetMediaPlugin : FlutterPlugin, DuetMediaHostApi {
      * Dispatch for host methods whose completion is reported by the session
      * itself (capture controls, frame-analysis start): [block] runs on the
      * background executor and hands the manager a result callback that may
-     * fire from any thread — typically the camera handler. The Pigeon
+     * fire from any thread - typically the camera handler. The Pigeon
      * [callback] is always posted back to the main thread, matching how
      * [takePicture] delivers its result.
      */
