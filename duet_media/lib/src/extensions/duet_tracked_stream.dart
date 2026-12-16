@@ -18,8 +18,19 @@ extension DuetTrackedStream on Stream<DuetTrackedFrame> {
       expand((frame) => frame.events.whereType<DuetObjectExited>());
 
   /// Zone occupancy and crossing events; see [DuetZoneMonitor.bind].
+  ///
+  /// Zones are drawn on the upright preview, so pass the rotation and mirroring
+  /// the preview uses. Keep a [DuetZoneMonitor] instead when the device can
+  /// turn while the stream runs.
   Stream<DuetZoneFrame> inZones(
     List<DuetDetectionZone> zones, {
     DuetZoneAnchor anchor = DuetZoneAnchor.bottomCenter,
-  }) => DuetZoneMonitor(zones: zones, anchor: anchor).bind(this);
+    int rotationDegrees = 0,
+    bool mirrored = false,
+  }) => DuetZoneMonitor(
+    zones: zones,
+    anchor: anchor,
+    rotationDegrees: rotationDegrees,
+    mirrored: mirrored,
+  ).bind(this);
 }

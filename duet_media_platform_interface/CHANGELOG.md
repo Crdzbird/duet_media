@@ -1,3 +1,9 @@
+# 0.8.0
+
+- **Breaking:** `DuetFrameAnalysisConfig.camera` and `DuetStreamConfig.camera`
+  are nullable and null by default, and `copyWith(camera:)` takes a getter.
+- `DuetErrorCode.analysisCameraUnavailable`.
+
 # 0.7.0
 
 - **Breaking:** needs Flutter 3.44 or newer, and equatable 3.

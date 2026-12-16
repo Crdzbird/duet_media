@@ -1,3 +1,18 @@
+# 0.8.0
+
+Correctness release.
+
+- **Breaking:** `DuetFrameAnalysisConfig.camera` and `DuetStreamConfig.camera`
+  are null by default, which means the active camera. Analysis of a front camera
+  used to do nothing unless the camera was named. In `copyWith`, `camera` now
+  takes a getter: `camera: () => DuetDetectionCamera.both`.
+- Asking a single camera session to analyze the other camera sends
+  `DuetErrorCode.analysisCameraUnavailable` instead of nothing.
+- Detection zones can follow the preview: `DuetZoneMonitor` and `inZones` take
+  `rotationDegrees` and `mirrored`. Without them, a zone drawn on an upright
+  phone was compared with boxes in sensor orientation, and watched the wrong
+  part of the image. The security camera recipe is corrected.
+
 # 0.7.0
 
 Dependency and toolchain release. The Dart API is the same as in 0.6.0.

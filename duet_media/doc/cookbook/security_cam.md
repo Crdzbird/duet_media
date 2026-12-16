@@ -34,10 +34,14 @@ detection-triggered recordings and manual ones alike.
 
 ## Only the driveway counts
 
-Zones are pure Dart — combine the tracker with a polygon monitor:
+Zones are pure Dart: combine the tracker with a polygon monitor. Draw the zone
+as you see the preview, and tell the monitor how the preview turns the camera
+image. Detection boxes arrive in sensor orientation, so without the rotation a
+phone held upright would watch a strip at the side instead of the bottom:
 
 ```dart
 final monitor = DuetZoneMonitor(
+  rotationDegrees: back.sensorOrientation, // 90 on most phones, held upright
   zones: [
     DuetDetectionZone.rect(
       name: 'driveway',
@@ -46,12 +50,17 @@ final monitor = DuetZoneMonitor(
   ],
 );
 final tracked = DuetDetectionTracker().bind(
-  controller.media.analysisStream,
+  controller.media.analysisStream.forCamera(back.id),
 );
 monitor.bind(tracked).listen((frame) {
   for (final event in frame.events) {
     if (event is DuetZoneEntered) notify('Person in the driveway');
   }
+});
+
+// When the device can turn while it watches:
+controller.media.deviceRotationStream.listen((degrees) {
+  monitor.rotationDegrees = (back.sensorOrientation - degrees) % 360;
 });
 ```
 

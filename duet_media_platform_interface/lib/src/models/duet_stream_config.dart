@@ -12,7 +12,7 @@ final class DuetStreamConfig extends Equatable {
     this.jpegQuality = 70,
     this.maxWidth = 640,
     this.duration,
-    this.camera = DuetDetectionCamera.back,
+    this.camera,
     this.live,
   }) : assert(fps > 0, 'fps must be positive'),
        assert(
@@ -41,11 +41,14 @@ final class DuetStreamConfig extends Equatable {
   /// When set, each new detection extends the window by this much.
   final Duration? duration;
 
-  /// For MANUAL streaming: which camera(s) to stream. In dual mode
-  /// [DuetDetectionCamera.both] streams both cameras concurrently —
-  /// tell frames apart via `DuetStreamFrame.cameraId`. Ignored for
-  /// detection-triggered streams, which follow the detecting camera.
-  final DuetDetectionCamera camera;
+  /// Cameras that manual streaming streams.
+  ///
+  /// Null, the default, is the active camera of a single camera session,
+  /// whichever way it faces, and the back camera in dual mode.
+  /// In dual mode [DuetDetectionCamera.both] streams both at once; tell the
+  /// frames apart with `DuetStreamFrame.cameraId`. Streams started by a
+  /// detection ignore this and follow the camera that detected.
+  final DuetDetectionCamera? camera;
 
   /// Size, aspect ratio and quality of the live frames.
   ///

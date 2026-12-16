@@ -1,7 +1,7 @@
 name: duet_media_platform_interface
 description: >-
   Common platform interface for the duet_media plugin: the contract for dual-camera capture, on-device detection, and frame streaming.
-version: 0.7.0
+version: 0.8.0
 homepage: https://github.com/Crdzbird/duet_media
 repository: https://github.com/Crdzbird/duet_media
 
