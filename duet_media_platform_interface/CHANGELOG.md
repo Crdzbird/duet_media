@@ -1,3 +1,7 @@
+# 0.9.0
+
+- No changes. The version follows the other packages.
+
 # 0.8.0
 
 - **Breaking:** `DuetFrameAnalysisConfig.camera` and `DuetStreamConfig.camera`

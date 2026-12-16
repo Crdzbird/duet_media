@@ -29,6 +29,9 @@ class DuetMediaPlugin : FlutterPlugin, DuetMediaHostApi {
     private var applicationContext: Context? = null
 
     private val executor = Executors.newSingleThreadExecutor()
+
+    /** Copies files for the gallery, so a long copy never holds up the camera. */
+    private val galleryExecutor = Executors.newSingleThreadExecutor()
     private val mainHandler = Handler(Looper.getMainLooper())
 
     private var displayManager: DisplayManager? = null
@@ -106,6 +109,7 @@ class DuetMediaPlugin : FlutterPlugin, DuetMediaHostApi {
         // single-thread executor; without shutdown every attach/detach
         // cycle leaks one live non-daemon thread.
         executor.shutdown()
+        galleryExecutor.shutdown()
     }
 
     // -------------------------------------------------------------------------
@@ -384,8 +388,7 @@ class DuetMediaPlugin : FlutterPlugin, DuetMediaHostApi {
             )
             return
         }
-        // File copy + MediaStore I/O off the platform thread.
-        executor.execute {
+        galleryExecutor.execute {
             val result = try {
                 Result.success(
                     GallerySaver.save(ctx, filePath, album, latitude, longitude),

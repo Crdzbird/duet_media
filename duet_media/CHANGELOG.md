@@ -1,3 +1,13 @@
+# 0.9.0
+
+Latency release. The API is the same as in 0.8.0. On Android, a photo no longer
+waits for a video that is being saved, a camera switch is faster while analysis
+runs, and the preview comes back sooner when a recording stops. Measurements are
+in `baselines/latency-0.9.md`.
+
+- `integration_test/latency_test.dart` in the example prints the times, so two
+  versions can be compared on one device.
+
 # 0.8.0
 
 Correctness release.

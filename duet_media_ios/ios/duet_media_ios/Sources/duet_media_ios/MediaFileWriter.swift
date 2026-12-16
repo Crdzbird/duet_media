@@ -158,7 +158,7 @@ final class MediaFileWriter {
             // A latched write failure — or a writer that never reached
             // `.writing` (failed, or no buffer ever arrived) — cannot produce
             // a playable file: cancel, drop the partial file, and report.
-            if self.writeFailed || writer.status != .writing {
+            if self.writeFailed || !self.sessionStarted || writer.status != .writing {
                 let error = self.writeError ?? writer.error
                 writer.cancelWriting()
                 if let url = url {
@@ -266,6 +266,13 @@ final class MediaFileWriter {
             audioInput = nil
         }
 
+        // Opens the file and the encoders now. Doing it on the first frame held
+        // that frame up, and a failure only showed when the recording stopped.
+        guard writer.startWriting() else {
+            try? FileManager.default.removeItem(at: url)
+            throw writer.error ?? CocoaError(.fileWriteUnknown)
+        }
+
         assetWriter = writer
         videoInput = vInput
         isWriting = true
@@ -283,10 +290,6 @@ final class MediaFileWriter {
 
         if !sessionStarted {
             let pts = CMSampleBufferGetPresentationTimeStamp(sampleBuffer)
-            guard writer.startWriting() else {
-                latchWriteFailureLocked(writer.error)
-                return
-            }
             writer.startSession(atSourceTime: pts)
             sessionStarted = true
         }
