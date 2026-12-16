@@ -349,7 +349,7 @@ void main() {
       expect(api.modelPath, isNull);
       expect(api.detectionThreshold, 0.5);
       expect(api.debounceMs, 3000);
-      expect(api.camera, ApiDetectionCamera.back);
+      expect(api.camera, isNull);
       expect(api.allowedClassIds, isEmpty);
       expect(api.consecutiveHits, 1);
       expect(api.lowLightThreshold, 0.15);
@@ -608,7 +608,7 @@ void main() {
       expect(api.fps, 5);
       expect(api.jpegQuality, 70);
       expect(api.maxWidth, 640);
-      expect(api.camera, ApiDetectionCamera.back);
+      expect(api.camera, isNull);
     });
 
     test('maps camera enum and explicit duration', () async {

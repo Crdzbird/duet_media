@@ -158,6 +158,58 @@ void main() {
       expect(frames.last.events.whereType<DuetZoneEntered>().single.trackId, 1);
     });
   });
+
+  group('a rotated or mirrored preview', () {
+    final feet = box(0.75, 0.4);
+
+    List<String> occupied(DuetZoneMonitor monitor) => [
+      for (final entry
+          in monitor.update(frame([td(1, feet)])).occupancy.entries)
+        if (entry.value.isNotEmpty) entry.key,
+    ];
+
+    test('a box at the right of the sensor is at the bottom when upright', () {
+      expect(occupied(DuetZoneMonitor(zones: [lowerHalf])), ['lower']);
+      final upright = DuetZoneMonitor(
+        rotationDegrees: 90,
+        zones: [
+          DuetDetectionZone.rect(
+            name: 'bottom edge',
+            rect: const Rect.fromLTRB(0, 0.9, 1, 1),
+          ),
+        ],
+      );
+      expect(occupied(upright), ['bottom edge']);
+    });
+
+    test('mirroring swaps left and right', () {
+      DuetZoneMonitor left({required bool mirrored}) => DuetZoneMonitor(
+        mirrored: mirrored,
+        zones: [
+          DuetDetectionZone.rect(
+            name: 'left',
+            rect: const Rect.fromLTRB(0, 0, 0.5, 1),
+          ),
+        ],
+      );
+      expect(occupied(left(mirrored: false)), isEmpty);
+      expect(occupied(left(mirrored: true)), ['left']);
+    });
+
+    test('the rotation can change while the monitor runs', () {
+      final monitor = DuetZoneMonitor(
+        zones: [
+          DuetDetectionZone.rect(
+            name: 'bottom edge',
+            rect: const Rect.fromLTRB(0, 0.9, 1, 1),
+          ),
+        ],
+      );
+      expect(occupied(monitor), isEmpty);
+      monitor.rotationDegrees = 90;
+      expect(occupied(monitor), ['bottom edge']);
+    });
+  });
 }
 
 /// Builds tracker exit events for tests without exposing internals.

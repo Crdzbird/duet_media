@@ -1,6 +1,7 @@
 import 'dart:async';
 import 'dart:ui';
 
+import 'package:duet_media/src/extensions/duet_detection_box_geometry.dart';
 import 'package:duet_media/src/tracking/duet_detection_tracker.dart';
 import 'package:duet_media/src/tracking/shared_mapped_stream.dart';
 import 'package:duet_media_platform_interface/duet_media_platform_interface.dart'
@@ -17,10 +18,11 @@ enum DuetZoneAnchor {
   bottomCenter,
 }
 
-/// A named region of interest in the analyzed frame, as a polygon of
-/// normalized upright-preview coordinates (the same space
-/// [DuetDetectionBox] uses, so zones drawn over `DuetCameraPreview` line
-/// up with detections for free).
+/// A named region of interest, as a polygon of normalized coordinates.
+///
+/// Draw it as the user sees the preview: `(0, 0)` is the top left corner of the
+/// upright image. A [DuetDetectionBox] is in sensor orientation instead, so
+/// give `DuetZoneMonitor` the rotation and mirroring of the preview.
 class DuetDetectionZone {
   /// Creates a zone from a polygon (3+ vertices, implicitly closed).
   DuetDetectionZone({required this.name, required this.polygon})
@@ -58,7 +60,8 @@ class DuetDetectionZone {
     return inside;
   }
 
-  /// Whether [box]'s [anchor] point lies inside the zone.
+  /// Whether [box]'s [anchor] point lies inside the zone. Both must be in the
+  /// same orientation, see `DuetDetectionBoxGeometry.toUpright`.
   bool containsBox(
     DuetDetectionBox box, {
     DuetZoneAnchor anchor = DuetZoneAnchor.bottomCenter,
@@ -129,12 +132,15 @@ class DuetZoneFrame {
 ///
 /// ```dart
 /// final tracker = DuetDetectionTracker();
-/// final zones = DuetZoneMonitor(zones: [
-///   DuetDetectionZone.rect(
-///     name: 'driveway',
-///     rect: const Rect.fromLTRB(0, 0.5, 1, 1),
-///   ),
-/// ]);
+/// final zones = DuetZoneMonitor(
+///   rotationDegrees: 90,
+///   zones: [
+///     DuetDetectionZone.rect(
+///       name: 'driveway',
+///       rect: const Rect.fromLTRB(0, 0.5, 1, 1),
+///     ),
+///   ],
+/// );
 /// zones.bind(tracker.bind(perCameraAnalysisStream)).listen((frame) {
 ///   for (final e in frame.events) {
 ///     if (e is DuetZoneEntered) {
@@ -153,9 +159,15 @@ class DuetZoneMonitor {
   DuetZoneMonitor({
     required this.zones,
     this.anchor = DuetZoneAnchor.bottomCenter,
+    this.rotationDegrees = 0,
+    this.mirrored = false,
   }) : assert(
          zones.map((z) => z.name).toSet().length == zones.length,
          'zone names must be unique',
+       ),
+       assert(
+         rotationDegrees % 90 == 0,
+         'rotationDegrees must be a multiple of 90',
        );
 
   /// The monitored zones.
@@ -163,6 +175,13 @@ class DuetZoneMonitor {
 
   /// Anchor used for the in-zone test.
   final DuetZoneAnchor anchor;
+
+  /// Clockwise rotation the preview applies to the camera image. It is set
+  /// again when the device turns, so this can change while the monitor runs.
+  int rotationDegrees;
+
+  /// Whether the preview is mirrored, as it usually is for a front camera.
+  bool mirrored;
 
   /// zone name -> track ids currently inside.
   final Map<String, Set<int>> _inside = {};
@@ -179,7 +198,11 @@ class DuetZoneMonitor {
       final inside = _inside.putIfAbsent(zone.name, () => <int>{});
       final nowInside = <int>{};
       for (final t in frame.tracked) {
-        if (zone.containsBox(t.box, anchor: anchor)) {
+        final upright = t.box.toUpright(
+          rotationDegrees: rotationDegrees,
+          mirrored: mirrored,
+        );
+        if (zone.containsBox(upright, anchor: anchor)) {
           nowInside.add(t.trackId);
           occupancy[zone.name]!.add(t);
           if (!inside.contains(t.trackId)) {
