@@ -1,3 +1,9 @@
+# 0.7.0
+
+- **Breaking:** needs Flutter 3.44 or newer.
+- Pigeon 31.
+- The podspec version matches the package version.
+
 # 0.6.0
 
 - `videoFileReady` reports `hasAudio`, as on iOS, and the writer uses the

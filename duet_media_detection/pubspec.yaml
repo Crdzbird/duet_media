@@ -1,12 +1,12 @@
 name: duet_media_detection
 description: Adds the on-device detection runtime (TFLite/LiteRT) to an app using duet_media.
-version: 0.6.0
+version: 0.7.0
 publish_to: none
 repository: https://github.com/Crdzbird/duet_media
 
 environment:
-  sdk: ^3.11.0
-  flutter: '>=3.35.0'
+  sdk: ^3.12.0
+  flutter: '>=3.44.0'
 
 dependencies:
   flutter:
@@ -15,7 +15,7 @@ dependencies:
 dev_dependencies:
   flutter_test:
     sdk: flutter
-  very_good_analysis: ^10.2.0
+  very_good_analysis: ^11.1.0
 
 # Deliberately NOT `implements: duet_media`. This package provides no
 # platform implementation — it exists only to bring the detection

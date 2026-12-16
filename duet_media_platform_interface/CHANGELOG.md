@@ -1,3 +1,10 @@
+# 0.7.0
+
+- **Breaking:** needs Flutter 3.44 or newer, and equatable 3.
+- Pigeon 31. The async methods keep the callback form on the native side, so a
+  platform implementation does not need coroutines or Swift concurrency.
+- `preferredDelegate` documents that `'nnapi'` behaves like null.
+
 # 0.6.0
 
 - `VideoFileReady.hasAudio`: true when the finished file holds the

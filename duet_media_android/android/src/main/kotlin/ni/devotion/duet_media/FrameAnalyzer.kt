@@ -19,7 +19,7 @@ data class AnalyzerPerfStats(
     val stagingCopyUs: Double,
     /** Worker-thread native analysis (motion+human+model), microseconds (EMA). */
     val nativeAnalysisUs: Double,
-    /** Delegate the detector runs on: nnapi / xnnpack / cpu / none. */
+    /** Delegate the detector runs on: xnnpack / cpu / none. */
     val activeDelegate: String,
     /**
      * The analysis skip currently in effect: the configured skipFrames when
@@ -254,7 +254,6 @@ class FrameAnalyzer(
         // Delegate ladder preference (P2.2): auto is XNNPACK -> CPU; a
         // named rung pins it (with CPU as the only fallback).
         delegatePref = when (config.preferredDelegate) {
-            "nnapi" -> 1
             "xnnpack" -> 2
             "cpu" -> 3
             else -> 0

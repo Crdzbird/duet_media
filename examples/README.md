@@ -9,7 +9,7 @@ Three apps, deliberately different shapes.
 | [`../duet_media/example/`](../duet_media/example) | `duet_media.dart` | Yes | — |
 
 The first two are a matched pair: the same plugin, the same imports, one
-dependency apart. Everything else — the 4.27 MB, the capability flag,
+dependency apart. Everything else — the 5.87 MB, the capability flag,
 what still works and what stops — follows from that one line. The third
 is the full kitchen sink (dual camera, compositing, recording engines,
 timelapse, streaming, the benchmark harness) and is the one pub.dev
@@ -66,21 +66,20 @@ cd detection && flutter run
 Both apps built release, `--target-platform android-arm64`:
 
 ```
-camera_only  lib/arm64-v8a  16,731,728 B   (no libtensorflowlite_jni.so)
-detection    lib/arm64-v8a  21,206,976 B   (+ libtensorflowlite_jni.so, 4,475,248 B)
+camera_only  libLiteRt.so and liblitert_jni.so: absent
+detection    libLiteRt.so 5,935,696 B, liblitert_jni.so 220,808 B
 ```
 
-`libduet_media_native.so` is **byte-identical** in both (430,008 B) —
+`libduet_media_native.so` is **byte-identical** in both (414,688 B) —
 the plugin's own C++, object detector included, is compiled either way.
 On Android the runtime is bound with `dlopen` at model-load time, so the
-opt-in moves the runtime and nothing else. iOS saves a little more
-(4.49 MB) because its opt-in is compile-time and drops
-`object_detector.cpp` too.
+opt-in moves the runtime and nothing else. iOS saves 4.49 MB; its
+opt-in is made at compile time and drops `object_detector.cpp` too.
 
 To reproduce, or to see the flag flip on a device:
 
 ```bash
-../tools/detection_free_build.sh        # Android APK: 0 tensorflowlite entries
+../tools/detection_free_build.sh        # Android APK: 0 LiteRT entries
 ../tools/detection_free_ios.sh          # iOS binary: 0 TFLite symbols
 ../tools/detection_capability_check.sh  # device: the flag follows the pubspec
 ```

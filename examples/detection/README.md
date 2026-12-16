@@ -5,7 +5,7 @@
 The integration is one pubspec entry — `duet_media_detection` — and
 nothing is imported from it, because it has no Dart API. Compare with
 [`../camera_only`](../camera_only), which is the same app minus that
-line and 4.27 MB.
+line and 5.87 MB.
 
 Shows:
 

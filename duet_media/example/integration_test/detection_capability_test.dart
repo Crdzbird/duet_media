@@ -43,7 +43,7 @@ void main() {
           ? 'this build depends on duet_media_detection, so the TFLite '
               'runtime should be packaged and resolvable'
           : 'this build omits duet_media_detection, so there is no '
-              'libtensorflowlite_jni.so for the native layer to dlopen',
+              'libLiteRt.so for the native layer to dlopen',
     );
 
     // The camera half must be unaffected either way — that is the promise

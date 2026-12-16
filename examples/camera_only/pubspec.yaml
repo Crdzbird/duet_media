@@ -6,20 +6,20 @@ publish_to: none
 version: 1.0.0+1
 
 environment:
-  sdk: ^3.11.0
+  sdk: ^3.12.0
 
 dependencies:
   duet_media:
     path: ../../duet_media
   flutter:
     sdk: flutter
-  material_ui: ^1.11.0
-  permission_handler: ^12.0.1
+  material_ui: ^1.14.0
+  permission_handler: ^13.1.1
 
   # NOTE: duet_media_detection is deliberately ABSENT.
   #
   # That single omission is what this example demonstrates. Without it the
-  # TFLite runtime is not packaged, and the app ships 4.41 MB lighter per
+  # TFLite runtime is not packaged, and the app ships 5.87 MB lighter per
   # ABI on Android / 4.49 MB on iOS. Everything below still works:
   # preview, photos, recording, camera controls, and motion/human/
   # low-light frame analysis, none of which touch TFLite.
@@ -30,7 +30,7 @@ dependencies:
 dev_dependencies:
   flutter_test:
     sdk: flutter
-  very_good_analysis: ^10.2.0
+  very_good_analysis: ^11.1.0
 
 flutter:
   uses-material-design: true

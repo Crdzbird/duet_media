@@ -1,3 +1,11 @@
+# 0.7.0
+
+- LiteRT 2.4.2 on Android (was 1.4.2). The app packages `libLiteRt.so` instead
+  of `libtensorflowlite_jni.so`.
+- `ext.litertVersion` set by the app now changes the runtime that is packaged.
+  Before, it changed only the headers the plugin compiled against.
+- **Breaking:** minSdk 24 and Flutter 3.44 or newer.
+
 # 0.6.0
 
 - **Gained an iOS side**: a podspec carrying the `TensorFlowLiteC`

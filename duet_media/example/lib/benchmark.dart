@@ -84,7 +84,7 @@ Future<void> runBenchmark({
 
   try {
     final initMs = await timed(
-      () async => media.initialize(
+      () => media.initialize(
         mode: SingleCameraMode(cameraId: back.id),
       ),
     );
@@ -133,7 +133,7 @@ Future<void> runBenchmark({
       }
       // Delegate A/B (P2.2): the auto ladder above vs each pinned rung,
       // same scene, so `dg=` + `analyze=` decide the ladder order.
-      for (final delegate in ['nnapi', 'xnnpack', 'cpu']) {
+      for (final delegate in ['xnnpack', 'cpu']) {
         await media.startFrameAnalysis(
           DuetFrameAnalysisConfig(
             modelPath: m,
@@ -258,7 +258,7 @@ Future<void> runBenchmark({
     if (capabilities.supportsDualCamera && front != null && model != null) {
       final m = model;
       b.writeln(
-        'init_dual_ms=${await timed(() async => media.initialize(
+        'init_dual_ms=${await timed(() => media.initialize(
           mode: DualCameraMode(
             frontCameraId: front.id,
             backCameraId: back.id,

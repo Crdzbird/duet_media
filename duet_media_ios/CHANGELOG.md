@@ -1,3 +1,11 @@
+# 0.7.0
+
+- **Breaking:** needs Flutter 3.44 or newer.
+- Pigeon 31.
+- Removes a second, outdated copy of `bridge.h` that the C++ sources compiled
+  against.
+- The podspec version matches the package version.
+
 # 0.6.0
 
 - Dual camera recordings put the microphone into both files. The front

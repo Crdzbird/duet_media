@@ -8,7 +8,7 @@
 Pod::Spec.new do |s|
   s.name             = 'duet_media_detection'
   # Keep in sync with ../pubspec.yaml `version`.
-  s.version          = '0.1.0'
+  s.version          = '0.7.0'
   s.summary          = 'Adds the on-device detection runtime to duet_media.'
   s.description      = <<-DESC
   Carries the TensorFlow Lite runtime for apps that use duet_media's

@@ -181,9 +181,8 @@ FFI_PLUGIN_EXPORT int32_t detector_object_detection_available(void);
 /// when TFLite is not linked on this platform). The swap is atomic: a
 /// previously loaded model keeps running when the new load fails, so
 /// callers may hot-swap mid-analysis.
-/// `delegate_preference` picks the acceleration rung: 0 = auto ladder
-/// (Android: NNAPI -> XNNPACK -> CPU; other platforms: XNNPACK -> CPU),
-/// 1 = NNAPI only-then-CPU, 2 = XNNPACK only-then-CPU, 3 = plain CPU.
+/// `delegate_preference` picks the acceleration rung: 3 = plain CPU, any
+/// other value = XNNPACK, then CPU when XNNPACK rejects the model.
 /// The rung actually chosen is readable via detector_delegate_name().
 /// `num_threads` caps the interpreter's thread pool: <= 0 auto-selects
 /// min(4, cores/2) (floor 2), and 1-8 pins it. Fewer threads is the
@@ -196,8 +195,8 @@ FFI_PLUGIN_EXPORT int32_t detector_load_model(
     int32_t num_threads
 );
 
-/// Name of the delegate the loaded model runs on: "nnapi", "xnnpack" or
-/// "cpu"; "none" when no model is loaded (or TFLite is not linked).
+/// Name of the delegate the loaded model runs on: "xnnpack" or "cpu";
+/// "none" when no model is loaded (or TFLite is not linked).
 /// Same buffer/threading contract as detector_last_error().
 FFI_PLUGIN_EXPORT const char* detector_delegate_name(
     const DetectorContext* ctx

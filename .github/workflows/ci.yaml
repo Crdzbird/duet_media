@@ -8,7 +8,7 @@ on:
 # Pinned to the release the four package workflows pin, so a new stable
 # cannot fail every job at once. Raise it here and there together.
 env:
-  FLUTTER_VERSION: 3.50.0
+  FLUTTER_VERSION: 3.50.2
 
 jobs:
   platform_interface:
@@ -17,7 +17,7 @@ jobs:
       run:
         working-directory: duet_media_platform_interface
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
       - uses: subosito/flutter-action@v2
         with:
           channel: stable
@@ -33,7 +33,7 @@ jobs:
       run:
         working-directory: duet_media
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
       - uses: subosito/flutter-action@v2
         with:
           channel: stable
@@ -45,7 +45,7 @@ jobs:
   native_core:
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
       - name: Native copies in sync
         run: ./tools/check_native_sync.sh
       - name: Native unit tests (ASan/UBSan)
@@ -57,11 +57,11 @@ jobs:
       run:
         working-directory: duet_media/example
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-java@v4
+      - uses: actions/checkout@v7
+      - uses: actions/setup-java@v6
         with:
           distribution: temurin
-          java-version: '17'
+          java-version: '21'
       - uses: subosito/flutter-action@v2
         with:
           channel: stable
@@ -81,11 +81,11 @@ jobs:
   detection_free_build:
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-java@v4
+      - uses: actions/checkout@v7
+      - uses: actions/setup-java@v6
         with:
           distribution: temurin
-          java-version: '17'
+          java-version: '21'
       - uses: subosito/flutter-action@v2
         with:
           channel: stable
@@ -98,11 +98,11 @@ jobs:
   release_jni:
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-java@v4
+      - uses: actions/checkout@v7
+      - uses: actions/setup-java@v6
         with:
           distribution: temurin
-          java-version: '17'
+          java-version: '21'
       - uses: subosito/flutter-action@v2
         with:
           channel: stable
@@ -115,7 +115,7 @@ jobs:
       run:
         working-directory: duet_media/example
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
       - uses: subosito/flutter-action@v2
         with:
           channel: stable
@@ -132,7 +132,7 @@ jobs:
       run:
         working-directory: duet_media/example
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
       - uses: subosito/flutter-action@v2
         with:
           channel: stable
@@ -150,7 +150,7 @@ jobs:
   detection_free_ios:
     runs-on: macos-latest
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
       - uses: subosito/flutter-action@v2
         with:
           channel: stable
@@ -169,7 +169,7 @@ jobs:
     if: false # enable once a self-hosted device runner exists
     runs-on: [self-hosted, android-device]
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
       - run: ./tools/hardware_smoke.sh
       # supportsObjectDetection has to DISAGREE between the two builds
       # (roadmap D6). Needs a device: the Android value comes from
