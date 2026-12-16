@@ -104,13 +104,7 @@ final class CameraSessionCoordinator {
             videoCodec: videoCodec,
             timelapseSpeed: timelapseSpeed
         )
-        isRecording = true
     }
-
-    /// True between startRecording and stopRecording, so a backgrounding
-    /// can tell "finalize this" from "nothing to do". Confined to the
-    /// plugin's camera queue like every other coordinator call.
-    private(set) var isRecording = false
 
     /// Finalizes a recording because the app is backgrounding (iOS only).
     ///
@@ -121,23 +115,27 @@ final class CameraSessionCoordinator {
     /// clip, so the recording is closed while it is still valid. The usual
     /// `videoFileReady` follows; the info event explains why it stopped.
     ///
-    /// Returns true when a recording was actually finalized.
-    @discardableResult
-    func finalizeRecordingForBackground() -> Bool {
-        guard isRecording else { return false }
-        activeSession?.stopRecording()
-        isRecording = false
-        let event = ApiCaptureEvent(
-            type: "info",
-            message: "Recording finalized because the app entered the "
-                + "background: iOS suspends camera capture and cannot "
-                + "continue recording.",
-            code: "recording_finalized_in_background"
-        )
-        DispatchQueue.main.async { [weak self] in
-            self?.flutterApi.onCaptureEvent(event: event) { _ in }
+    /// The session knows whether a recording runs, also one that a detection
+    /// started or that already stopped by itself. [completion] runs when the
+    /// files are finished, or at once when nothing was recording.
+    func finalizeRecordingForBackground(completion: @escaping () -> Void) {
+        guard let session = activeSession else {
+            completion()
+            return
         }
-        return true
+        let api = flutterApi
+        session.finishRecording { wasRecording in
+            defer { completion() }
+            guard wasRecording else { return }
+            let event = ApiCaptureEvent(
+                type: "info",
+                message: "Recording finalized because the app entered the "
+                    + "background: iOS suspends camera capture and cannot "
+                    + "continue recording.",
+                code: "recording_finalized_in_background"
+            )
+            DispatchQueue.main.async { api.onCaptureEvent(event: event) { _ in } }
+        }
     }
 
     /// Suspends/resumes analysis without unloading the model (P5.5).
@@ -154,7 +152,6 @@ final class CameraSessionCoordinator {
     }
 
     func stopRecording() {
-        isRecording = false
         activeSession?.stopRecording()
     }
 

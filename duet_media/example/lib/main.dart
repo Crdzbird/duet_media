@@ -59,7 +59,7 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
   final Map<String, DuetStreamFrame> _lastFrames = {};
   String? _frontCameraId;
   String? _backCameraId;
-  DuetDetectionCamera _detectionCamera = DuetDetectionCamera.back;
+  DuetDetectionCamera? _detectionCamera;
   // Detection actions are freely combinable; streaming-only by default.
   bool _actionPhoto = false;
   bool _actionRecord = false;
@@ -674,6 +674,7 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
             enabled: !value.isAnalyzing,
             tooltip: 'Detection camera',
             icon: Icon(switch (_detectionCamera) {
+              null => Icons.photo_camera,
               DuetDetectionCamera.back => Icons.camera_rear,
               DuetDetectionCamera.front => Icons.camera_front,
               DuetDetectionCamera.both => Icons.cameraswitch,

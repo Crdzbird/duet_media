@@ -147,6 +147,10 @@ abstract final class DuetErrorCode {
   /// load (both platforms). Analysis continues motion-only.
   static const modelLoadFailed = 'model_load_failed';
 
+  /// The camera requested by `DuetFrameAnalysisConfig.camera` is not part of
+  /// the active session, so nothing is analyzed (all platforms).
+  static const analysisCameraUnavailable = 'analysis_camera_unavailable';
+
   /// The camera requested by `DuetStreamConfig.camera` is not part of the
   /// active session (both platforms).
   static const streamCameraUnavailable = 'stream_camera_unavailable';

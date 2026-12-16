@@ -183,38 +183,17 @@ class SingleCameraSession(
     // alone gates otherwise — at most one photo per debounced event).
     private var lastAutoPhotoMs = 0L
 
-    // True while a recording started BY DETECTION is in flight. Set before the
-    // async session rebuild lands so back-to-back events cannot double-start,
-    // and cleared by stopRecording. Manual recordings never set it and are
-    // therefore never auto-stopped.
-    private var isDetectionRecording = false
+    private val autoStopRunnable = Runnable { stopRecording() }
 
-    // Auto-stop timer slot shared by detection-triggered recordings (sliding
-    // window + hard cap) and manual recordings with maxDurationMs. Lives on
-    // cameraHandler; only one recording — manual OR detection — exists at a
-    // time, so the single slot is never contended. Detection events reschedule
-    // it (extending the window, clamped to the cap) and stopRecording cancels
-    // it.
-    private val recordingAutoStopRunnable = Runnable { stopRecording() }
-
-    // Start time (elapsedRealtime) of the current detection-triggered
-    // recording; anchors the maxRecordingDurationMs hard cap so window
-    // extensions can never push the auto-stop past start + cap. Shifted
-    // forward by the paused duration on resume so the cap measures recorded
-    // time, not wall time.
-    private var detectionRecordingStartMs = 0L
-
-    // Pause-aware auto-stop bookkeeping (all camera-thread-confined):
-    // pausing a recording must also freeze its auto-stop timer, or a paused
-    // recording is killed when the window elapses on the wall clock.
-    // [recordingAutoStopAtMs] is the deadline of the currently-armed timer
-    // (null when none); on pause the timer is cancelled and the remaining
-    // time held in [pausedAutoStopRemainingMs]; on resume it is re-armed
-    // with that remainder. [pausedAtMs] timestamps the pause so resume can
-    // shift the detection hard-cap anchor.
-    private var recordingAutoStopAtMs: Long? = null
-    private var pausedAutoStopRemainingMs: Long? = null
-    private var pausedAtMs = 0L
+    /**
+     * Stops a recording with a time limit. Confined to the camera thread, and
+     * cleared by [recordingEnded] on every path that ends a recording.
+     */
+    private val autoStop = RecordingAutoStop(
+        now = SystemClock::elapsedRealtime,
+        arm = { cameraHandler.postDelayed(autoStopRunnable, it) },
+        disarm = { cameraHandler.removeCallbacks(autoStopRunnable) },
+    )
 
     // Persistent JPEG capture target on the live session (no per-shot session
     // teardown). A single in-flight capture at a time; concurrent requests are
@@ -491,8 +470,17 @@ class SingleCameraSession(
                     }
                     openInFlight = false
                     cameraDevice = camera
-                    setupPhotoReader()
-                    createPreviewSession()
+                    try {
+                        setupPhotoReader()
+                        createPreviewSession()
+                    } catch (e: Exception) {
+                        failPendingSwitch("session_error", "Failed to start the preview")
+                        sessionManager.sendError(
+                            "session_error",
+                            "Failed to start the preview: ${e.message}",
+                            cameraId,
+                        )
+                    }
                 }
 
                 override fun onDisconnected(camera: CameraDevice) {
@@ -604,24 +592,14 @@ class SingleCameraSession(
         closeRetiredYuvPipelines()
 
         stopAutoCapture()
-        cancelRecordingAutoStop()
-        isDetectionRecording = false
+        autoStop.reset()
         detectionActions = null
         detectionClassActions = emptyMap()
         detectionStreamConfig = null
 
         photoReader?.close()
         photoReader = null
-        cancelPhotoWatchdog()
-        // Resolve (not drop) any in-flight takePicture so its Dart future
-        // never hangs.
-        pendingPhoto?.let { callback ->
-            pendingPhoto = null
-            pendingPhotoPath = null
-            pendingPhotoTimestamp = null
-            dropEarlyPhoto()
-            callback(Result.failure(IllegalStateException("Camera lost: $errorMessage")))
-        }
+        failPendingPhoto("Camera lost: $errorMessage")
 
         // Error FIRST (the cause), then the terminal state — see the KDoc.
         sessionManager.sendError(errorCode, errorMessage, cameraId, reason)
@@ -646,7 +624,7 @@ class SingleCameraSession(
             )
             runOnCameraThread {
                 if (!isRecording && !recordingStartPending) {
-                    sessionManager.onRecordingEnded()
+                    recordingEnded()
                 }
             }
             return
@@ -670,7 +648,7 @@ class SingleCameraSession(
     ) {
         val device = cameraDevice ?: run {
             sessionManager.sendError("no_camera", "Camera not opened", cameraId)
-            sessionManager.onRecordingEnded()
+            recordingEnded()
             return
         }
         if (isRecording || recordingStartPending) {
@@ -724,7 +702,7 @@ class SingleCameraSession(
             // detection path uses (the detection path always passes null here
             // and arms it itself), so VideoFileReady fires through the normal
             // stopRecording path and a manual stop cancels it.
-            maxDurationMs?.let { scheduleRecordingAutoStop(it) }
+            maxDurationMs?.let { autoStop.schedule(it) }
         } catch (e: Exception) {
             // A throwing prepare()/session build must not leak the prepared
             // recorder or leave stale output state behind.
@@ -734,7 +712,7 @@ class SingleCameraSession(
             recordingEngine = null
             currentOutputPath = null
             sessionManager.sendError("recording_error", "Failed to start recording: ${e.message}", cameraId)
-            sessionManager.onRecordingEnded()
+            recordingEnded()
         }
     }
 
@@ -743,16 +721,8 @@ class SingleCameraSession(
             if (!isRecording || isPaused) return@runOnCameraThread
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.N) {
                 recordingEngine?.pause()
-                // Freeze the auto-stop: capture the remaining time, then
-                // cancel the wall-clock timer so the paused recording is not
-                // killed when the window elapses. isPaused is set first so
-                // scheduleRecordingAutoStop holds (not arms) from here on.
-                pausedAtMs = SystemClock.elapsedRealtime()
-                pausedAutoStopRemainingMs = recordingAutoStopAtMs
-                    ?.let { (it - pausedAtMs).coerceAtLeast(0L) }
                 isPaused = true
-                cameraHandler.removeCallbacks(recordingAutoStopRunnable)
-                recordingAutoStopAtMs = null
+                autoStop.pause()
                 sessionManager.sendStateChanged("paused")
             } else {
                 sessionManager.sendError("unsupported", "Pause requires API 24+", cameraId)
@@ -766,14 +736,7 @@ class SingleCameraSession(
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.N) {
                 recordingEngine?.resume()
                 isPaused = false
-                // Shift the detection hard-cap anchor by the paused duration
-                // so the cap measures recorded time, then re-arm the auto-stop
-                // with the remainder captured at pause (manual maxDurationMs
-                // and detection windows alike).
-                val pausedDurationMs = SystemClock.elapsedRealtime() - pausedAtMs
-                if (isDetectionRecording) detectionRecordingStartMs += pausedDurationMs
-                pausedAutoStopRemainingMs?.let { scheduleRecordingAutoStop(it) }
-                pausedAutoStopRemainingMs = null
+                autoStop.resume()
                 sessionManager.sendStateChanged("recording")
             }
         }
@@ -790,8 +753,7 @@ class SingleCameraSession(
         // Manual stop and detection auto-stop both land here: cancel any
         // pending (or pause-held) auto-stop and clear the detection marker
         // either way.
-        cancelRecordingAutoStop()
-        isDetectionRecording = false
+        autoStop.reset()
         if (!isRecording) {
             // A start may still be configuring its capture session; mark it
             // aborted so onConfigured tears it down instead of starting a
@@ -805,7 +767,7 @@ class SingleCameraSession(
         recordingEngine = null
         isRecording = false
         isPaused = false
-        sessionManager.onRecordingEnded()
+        recordingEnded()
 
         if (recorderStopped) {
             currentOutputPath?.let { path ->
@@ -833,6 +795,7 @@ class SingleCameraSession(
             invalidateInFlightOpen()
             failPendingSwitch("session_error", "Preview stopped during camera switch")
             if (!isRecording && !recordingStartPending) invalidateInFlightSessions()
+            failPendingPhoto("Preview stopped during the capture")
             captureSession?.close()
             captureSession = null
             repeatingBuilder = null
@@ -1066,19 +1029,20 @@ class SingleCameraSession(
         stopAnalyzer(frameAnalyzer)
         frameAnalyzer = null
 
-        // Analysis only runs when this camera's lens matches the configured
-        // target (default back; `both` always matches). On a mismatch the
-        // analyzer is simply not created — streaming is unaffected because a
-        // streamer creates the shared YUV reader itself when started. This
-        // is a documented no-op, so the caller still resolves success.
         val lens = lensDirection()
-        val targetMatches = when (config.camera ?: ApiDetectionCamera.BACK) {
+        val targetMatches = when (config.camera ?: ApiDetectionCamera.BOTH) {
             ApiDetectionCamera.BOTH -> true
             ApiDetectionCamera.BACK -> lens == ApiLensDirection.BACK
             ApiDetectionCamera.FRONT -> lens == ApiLensDirection.FRONT
         }
         if (!targetMatches) {
             releaseYuvPipelineIfIdle()
+            sessionManager.sendError(
+                "analysis_camera_unavailable",
+                "Analysis of the ${config.camera?.name?.lowercase()} camera was " +
+                    "requested, but the session runs the other one",
+                cameraId,
+            )
             return Result.success(Unit)
         }
 
@@ -1191,7 +1155,7 @@ class SingleCameraSession(
             // is a hard limit independent of further detections. The timer is never
             // cancelled unconditionally here: a manual recording's maxDurationMs
             // auto-stop shares the slot and must survive analysis teardown.
-            if (isDetectionRecording && detectionActions?.recordingDurationMs != null) {
+            if (autoStop.isDetectionRecording && detectionActions?.recordingDurationMs != null) {
                 stopRecording()
             }
             detectionActions = null
@@ -1209,7 +1173,7 @@ class SingleCameraSession(
             // camera, so a mismatching target (and != BOTH) is reported
             // instead of silently streaming the wrong lens.
             val lens = lensDirection()
-            val matches = when (config.camera ?: ApiDetectionCamera.BACK) {
+            val matches = when (config.camera ?: ApiDetectionCamera.BOTH) {
                 ApiDetectionCamera.BOTH -> true
                 ApiDetectionCamera.BACK -> lens == ApiLensDirection.BACK
                 ApiDetectionCamera.FRONT -> lens == ApiLensDirection.FRONT
@@ -1301,6 +1265,7 @@ class SingleCameraSession(
             // irrelevant — its onConfigured lands after this teardown.
             invalidateInFlightOpen()
             invalidateInFlightSessions()
+            failPendingPhoto("Camera switched during the capture")
             captureSession?.close()
             captureSession = null
             repeatingBuilder = null
@@ -1645,8 +1610,7 @@ class SingleCameraSession(
         released = true
         invalidateInFlightOpen()
         stopAutoCapture()
-        cancelRecordingAutoStop()
-        isDetectionRecording = false
+        autoStop.reset()
         detectionActions = null
         detectionClassActions = emptyMap()
         detectionStreamConfig = null
@@ -1664,7 +1628,7 @@ class SingleCameraSession(
             }
             recordingEngine = null
             isRecording = false
-            sessionManager.onRecordingEnded()
+            recordingEnded()
         }
         abandonPendingRecordingStart()
         captureSession?.close()
@@ -1672,11 +1636,7 @@ class SingleCameraSession(
         repeatingBuilder = null
         photoReader?.close()
         photoReader = null
-        cancelPhotoWatchdog()
-        pendingPhoto = null
-        pendingPhotoPath = null
-        pendingPhotoTimestamp = null
-        dropEarlyPhoto()
+        failPendingPhoto("Camera session released")
         failPendingSwitch("session_error", "Session released")
         invalidateInFlightSessions()
         cameraDevice?.close()
@@ -1740,17 +1700,13 @@ class SingleCameraSession(
         }
 
         if (actions.startRecording == true) {
-            if (isDetectionRecording) {
-                // Recording we started: each new detection extends the window
-                // (clamped to the hard cap).
-                scheduleDetectionRecordingAutoStop(actions)
-            } else if (!isRecording) {
-                isDetectionRecording = true
-                detectionRecordingStartMs = SystemClock.elapsedRealtime()
-                // audioEnabled = null keeps audio on for detection-triggered
-                // recordings (the action config carries no audio toggle).
-                startRecording(actions.videoOutputDirectory, actions.videoBitrate, null, null)
-                scheduleDetectionRecordingAutoStop(actions)
+            if (autoStop.isDetectionRecording) {
+                autoStop.extendDetectionRecording(
+                    windowMs = actions.recordingDurationMs,
+                    capMs = actions.maxRecordingDurationMs,
+                )
+            } else if (!isRecording && !recordingStartPending) {
+                startDetectionRecording(actions)
             }
             // A recording started manually is left alone — never auto-stopped.
         }
@@ -1770,46 +1726,70 @@ class SingleCameraSession(
     }
 
     /**
-     * (Re)arms the shared recording auto-stop slot on [cameraHandler] to fire
-     * in [delayMs]. Used directly by manual recordings (maxDurationMs) and via
-     * [scheduleDetectionRecordingAutoStop] by detection recordings. A null
-     * delay arms nothing (any stale timer is still cancelled). While the
-     * recording is paused the delay is held as the resume remainder instead
-     * of arming a wall-clock timer — a detection event landing mid-pause
-     * must not schedule a stop that kills the paused recording.
+     * Starts a recording for a detection and arms its limits, unless the start
+     * failed at once. It has sound only when the app may use the microphone: a
+     * detection cannot ask for the permission, and a recording without sound is
+     * better than none.
      */
-    private fun scheduleRecordingAutoStop(delayMs: Long?) {
-        cameraHandler.removeCallbacks(recordingAutoStopRunnable)
-        if (isPaused) {
-            recordingAutoStopAtMs = null
-            pausedAutoStopRemainingMs = delayMs
-            return
-        }
-        recordingAutoStopAtMs = delayMs?.let { SystemClock.elapsedRealtime() + it }
-        delayMs?.let { cameraHandler.postDelayed(recordingAutoStopRunnable, it) }
-    }
-
-    /** Cancels any armed or pause-held recording auto-stop. */
-    private fun cancelRecordingAutoStop() {
-        cameraHandler.removeCallbacks(recordingAutoStopRunnable)
-        recordingAutoStopAtMs = null
-        pausedAutoStopRemainingMs = null
+    private fun startDetectionRecording(actions: ApiDetectionActionConfig) {
+        autoStop.beginDetectionRecording()
+        startRecording(
+            actions.videoOutputDirectory,
+            actions.videoBitrate,
+            null,
+            if (context.canRecordSound()) null else false,
+        )
+        if (!autoStop.isDetectionRecording) return
+        autoStop.extendDetectionRecording(
+            windowMs = actions.recordingDurationMs,
+            capMs = actions.maxRecordingDurationMs,
+        )
     }
 
     /**
-     * (Re)arms the auto-stop for a detection-triggered recording. Each call
-     * extends the sliding [ApiDetectionActionConfig.recordingDurationMs]
-     * window, clamped so the stop can never land later than
-     * `start + maxRecordingDurationMs` (the hard cap). With only the cap set
-     * the cap itself is armed; with neither, no timer (record until
-     * stopRecording()).
+     * Fails the photo in flight, if any. Call it whenever its capture session
+     * goes away: the image will never arrive, and until the slot is free every
+     * new photo is rejected.
      */
-    private fun scheduleDetectionRecordingAutoStop(actions: ApiDetectionActionConfig) {
-        val now = SystemClock.elapsedRealtime()
-        val windowEnd = actions.recordingDurationMs?.let { now + it }
-        val capEnd = actions.maxRecordingDurationMs?.let { detectionRecordingStartMs + it }
-        val stopAt = listOfNotNull(windowEnd, capEnd).minOrNull()
-        scheduleRecordingAutoStop(stopAt?.let { (it - now).coerceAtLeast(0L) })
+    private fun failPendingPhoto(message: String) {
+        cancelPhotoWatchdog()
+        val callback = pendingPhoto ?: return
+        pendingPhoto = null
+        pendingPhotoPath = null
+        pendingPhotoTimestamp = null
+        dropEarlyPhoto()
+        callback(Result.failure(IllegalStateException(message)))
+    }
+
+    /**
+     * Ends a recording whose capture session could not be configured. What was
+     * already filmed is finished and announced before the error; a recording
+     * that never started leaves no file.
+     */
+    private fun failRecording(message: String) {
+        val engine = recordingEngine
+        val file = currentOutputPath?.let(::File)
+        val playable = isRecording && engine?.stopAndRelease() == true
+        if (!isRecording) engine?.abandonAndRelease()
+        recordingEngine = null
+        currentOutputPath = null
+        recordingStartPending = false
+        recordingStartAborted = false
+        isRecording = false
+        isPaused = false
+        if (playable) {
+            file?.let { sessionManager.sendVideoFileReady(it.path, cameraId) }
+        } else {
+            file?.delete()
+        }
+        sessionManager.sendError("session_error", message, cameraId)
+        recordingEnded()
+    }
+
+    /** Runs when a recording is over, or when one that was starting never will. */
+    private fun recordingEnded() {
+        autoStop.reset()
+        sessionManager.onRecordingEnded()
     }
 
     /**
@@ -2021,13 +2001,12 @@ class SingleCameraSession(
         if (!recordingStartPending || isRecording) return
         recordingStartPending = false
         recordingStartAborted = false
-        isDetectionRecording = false
-        cancelRecordingAutoStop()
+        autoStop.reset()
         recordingEngine?.abandonAndRelease()
         recordingEngine = null
         currentOutputPath?.let { File(it).delete() }
         currentOutputPath = null
-        sessionManager.onRecordingEnded()
+        recordingEnded()
     }
 
     private fun createPreviewSession() {
@@ -2270,12 +2249,11 @@ class SingleCameraSession(
                         // file, and restore the preview.
                         recordingStartPending = false
                         recordingStartAborted = false
-                        cancelRecordingAutoStop()
                         recordingEngine?.abandonAndRelease()
                         recordingEngine = null
                         currentOutputPath?.let { File(it).delete() }
                         currentOutputPath = null
-                        sessionManager.onRecordingEnded()
+                        recordingEnded()
                         createPreviewSession()
                         return
                     }
@@ -2332,21 +2310,7 @@ class SingleCameraSession(
                         if (cameraDevice !== device) abandonPendingRecordingStart()
                         return
                     }
-                    // Fresh start: the prepared recorder never started.
-                    // Mid-recording rebuild: the live recording is dead with
-                    // the session — either way release the recorder, clear
-                    // the recording state, and rebuild the preview so the
-                    // app is not left with a dead preview.
-                    recordingStartPending = false
-                    recordingStartAborted = false
-                    isRecording = false
-                    isPaused = false
-                    cancelRecordingAutoStop()
-                    recordingEngine?.abandonAndRelease()
-                    recordingEngine = null
-                    currentOutputPath = null
-                    sessionManager.sendError("session_error", "Failed to configure recording session", cameraId)
-                    sessionManager.onRecordingEnded()
+                    failRecording("Failed to configure recording session")
                     createPreviewSession()
                 }
             },

@@ -1,3 +1,21 @@
+# 0.8.0
+
+- The time limit of a recording no longer counts pauses.
+- The timeout of an old camera switch can no longer fail a newer one, and a
+  switch that another one replaces is answered.
+- A camera that the session refuses leaves the previous one running. A camera
+  that does not support the current preset falls back to the high preset.
+- `supportsDualCamera` is true only when the device has a front and a back
+  camera. It used to describe the chip alone, so the simulator, which has no
+  camera, reported dual camera support.
+- The configured frame rate is applied again after a camera switch.
+- Starting or stopping analysis in dual mode no longer ends a manual stream.
+- A photo that fails before it is processed is answered with the error.
+- A recording started by a detection is also finished when the app goes to the
+  background, and iOS is asked for the time to close the file.
+- `suspendWhenIdle` takes effect when analysis starts suspended.
+- Analysis and streaming default to the active camera of a single session.
+
 # 0.7.0
 
 - **Breaking:** needs Flutter 3.44 or newer.

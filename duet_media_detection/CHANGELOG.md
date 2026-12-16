@@ -1,3 +1,7 @@
+# 0.8.0
+
+- No changes. The version follows the other packages.
+
 # 0.7.0
 
 - LiteRT 2.4.2 on Android (was 1.4.2). The app packages `libLiteRt.so` instead

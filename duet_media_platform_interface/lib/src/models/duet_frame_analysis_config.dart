@@ -25,7 +25,7 @@ final class DuetFrameAnalysisConfig extends Equatable {
     this.perClassActions = const {},
     this.debounce = const Duration(seconds: 3),
     this.stream = const DuetStreamConfig(),
-    this.camera = DuetDetectionCamera.back,
+    this.camera,
     this.allowedObjects = const {},
     this.consecutiveHits = 1,
     this.lowLightThreshold = 0.15,
@@ -87,7 +87,7 @@ final class DuetFrameAnalysisConfig extends Equatable {
   factory DuetFrameAnalysisConfig.forProfile(
     DuetPowerProfile profile, {
     String? modelPath,
-    DuetDetectionCamera camera = DuetDetectionCamera.back,
+    DuetDetectionCamera? camera,
     bool enableHumanDetection = false,
     double detectionThreshold = 0.5,
     DuetDetectionActions actions = const DuetDetectionActions(),
@@ -207,8 +207,13 @@ final class DuetFrameAnalysisConfig extends Equatable {
   /// detection-triggered streams.
   final DuetStreamConfig stream;
 
-  /// Camera stream(s) to analyze.
-  final DuetDetectionCamera camera;
+  /// Camera streams to analyze.
+  ///
+  /// Null, the default, is the active camera of a single camera session,
+  /// whichever way it faces, and the back camera in dual mode.
+  /// A camera the session does not run is reported as
+  /// `DuetErrorCode.analysisCameraUnavailable`.
+  final DuetDetectionCamera? camera;
 
   /// Object categories to report/act on — the highest-scoring detection
   /// of an allowed category wins, others are ignored. Empty accepts every

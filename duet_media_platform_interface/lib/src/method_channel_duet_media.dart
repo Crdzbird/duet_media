@@ -664,7 +664,9 @@ extension on DuetFrameAnalysisConfig {
         .toList(),
     debounceMs: debounce.inMilliseconds,
     stream: stream.toApi(),
-    camera: ApiDetectionCamera.values.byName(camera.name),
+    camera: camera == null
+        ? null
+        : ApiDetectionCamera.values.byName(camera!.name),
     allowedClassIds: allowedObjects.map((o) => o.classId).toList(),
     consecutiveHits: consecutiveHits,
     preferredDelegate: preferredDelegate,
@@ -686,7 +688,9 @@ extension on DuetStreamConfig {
     jpegQuality: jpegQuality,
     maxWidth: maxWidth,
     durationMs: duration?.inMilliseconds,
-    camera: ApiDetectionCamera.values.byName(camera.name),
+    camera: camera == null
+        ? null
+        : ApiDetectionCamera.values.byName(camera!.name),
     live: live?.toApi(),
   );
 }

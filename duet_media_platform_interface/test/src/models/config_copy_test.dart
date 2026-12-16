@@ -22,7 +22,7 @@ void main() {
       jpegQuality: 50,
       maxWidth: 320,
       duration: () => null,
-      camera: DuetDetectionCamera.front,
+      camera: () => DuetDetectionCamera.front,
     );
     final resolution = const DuetResolutionConfig().copyWith(
       preset: DuetResolutionPreset.hd720,
@@ -69,7 +69,7 @@ void main() {
       perClassActions: const {},
       debounce: second,
       stream: const DuetStreamConfig(fps: 2),
-      camera: DuetDetectionCamera.both,
+      camera: () => DuetDetectionCamera.both,
       allowedObjects: const {DuetDetectedObject.person},
       consecutiveHits: 2,
       lowLightThreshold: 0.2,

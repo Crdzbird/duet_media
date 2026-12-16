@@ -116,8 +116,8 @@ below). Add one dependency to get detection back:
 
 ```yaml
 dependencies:
-  duet_media: ^0.7.0
-  duet_media_detection: ^0.7.0   # adds the TFLite runtime
+  duet_media: ^0.8.0
+  duet_media_detection: ^0.8.0   # adds the TFLite runtime
 ```
 
 Nothing else changes: same imports, same API. Without it, motion, human
@@ -935,7 +935,9 @@ final status = media.analysisStream.latestEvery(
 );
 final tracked = media.analysisStream.forCamera(back.id).tracked();
 tracked.entered.listen((e) => print(e.detection.box.object.label));
-tracked.inZones([driveway]).listen((frame) => print(frame.occupancy));
+tracked
+    .inZones([driveway], rotationDegrees: 90)
+    .listen((frame) => print(frame.occupancy));
 
 // Boxes: geometry, and the box as the user sees it.
 final upright = box.toUpright(rotationDegrees: 90, mirrored: isFront);
@@ -952,8 +954,9 @@ final elapsed = controller.recordingElapsed; // pause-aware
 ```
 
 Detection boxes are reported in sensor orientation. Use `toUpright` before
-reasoning about top, bottom, left or right as seen on screen, for example
-when testing a box against a zone drawn over the preview.
+reasoning about top, bottom, left or right as seen on screen. Zones do it for
+you: give `inZones` or `DuetZoneMonitor` the rotation and mirroring of the
+preview.
 
 Config constructors assert their documented ranges in debug builds, so a
 `jpegQuality` of 0 or a `detectionThreshold` of 1.5 fails where it is

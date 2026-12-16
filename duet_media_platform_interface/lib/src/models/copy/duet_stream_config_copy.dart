@@ -6,22 +6,22 @@ import 'package:duet_media_platform_interface/src/models/duet_stream_config.dart
 extension DuetStreamConfigCopy on DuetStreamConfig {
   /// Copies with the given fields replaced.
   ///
-  /// [duration] is nullable on the config, so it takes a getter: pass
-  /// `duration: () => null` to clear it, and omit it to keep the current
-  /// value. [live] works the same way: `live: () => null` clears it.
+  /// [duration], [camera] and [live] are nullable on the config, so they take a
+  /// getter: pass `duration: () => null` to clear it, and omit it to keep the
+  /// current value.
   DuetStreamConfig copyWith({
     int? fps,
     int? jpegQuality,
     int? maxWidth,
     Duration? Function()? duration,
-    DuetDetectionCamera? camera,
+    DuetDetectionCamera? Function()? camera,
     DuetLiveFrameSettings? Function()? live,
   }) => DuetStreamConfig(
     fps: fps ?? this.fps,
     jpegQuality: jpegQuality ?? this.jpegQuality,
     maxWidth: maxWidth ?? this.maxWidth,
     duration: duration == null ? this.duration : duration(),
-    camera: camera ?? this.camera,
+    camera: camera == null ? this.camera : camera(),
     live: live == null ? this.live : live(),
   );
 }

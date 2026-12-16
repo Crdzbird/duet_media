@@ -109,7 +109,10 @@ jobs:
           flutter-version: ${{ env.FLUTTER_VERSION }}
       - run: ./tools/release_jni_check.sh
 
-  ios_build:
+  # Everything that needs a Mac, in one job: macOS runners are scarce, and
+  # three jobs wait three times. The steps after a failure still run, so one
+  # broken platform does not hide another.
+  apple:
     runs-on: macos-latest
     defaults:
       run:
@@ -120,42 +123,25 @@ jobs:
         with:
           channel: stable
           flutter-version: ${{ env.FLUTTER_VERSION }}
+          cache: true
       - run: flutter pub get
-      - run: flutter build ios --debug --no-codesign
-
-  # macOS has its own copies of the Swift sources and the C header, and
-  # nothing else compiles them: a C ABI change that is not propagated here
-  # breaks the package without failing any other job.
-  macos_build:
-    runs-on: macos-latest
-    defaults:
-      run:
-        working-directory: duet_media/example
-    steps:
-      - uses: actions/checkout@v7
-      - uses: subosito/flutter-action@v2
-        with:
-          channel: stable
-          flutter-version: ${{ env.FLUTTER_VERSION }}
-      - run: flutter pub get
-      - run: flutter build macos --debug
-      # Host checks of the Swift live frame geometry, and that the macOS
-      # copies of the live frame sources still match the iOS ones.
-      - run: ./tools/swift_tests/run_tests.sh
+      - name: Swift host tests and source copies
+        run: ./tools/swift_tests/run_tests.sh
         working-directory: .
-
-  # The iOS half of the same guard. It asserts absent SYMBOLS rather than
-  # an absent file: TensorFlowLiteC is a static framework linked into the
-  # Runner binary, which is also why the iOS opt-in is compile-time.
-  detection_free_ios:
-    runs-on: macos-latest
-    steps:
-      - uses: actions/checkout@v7
-      - uses: subosito/flutter-action@v2
-        with:
-          channel: stable
-          flutter-version: ${{ env.FLUTTER_VERSION }}
-      - run: ./tools/detection_free_ios.sh
+      - name: iOS build
+        if: ${{ !cancelled() }}
+        run: flutter build ios --debug --no-codesign
+      # macOS has its own copies of some Swift sources and of the C header,
+      # and nothing else compiles them.
+      - name: macOS build
+        if: ${{ !cancelled() }}
+        run: flutter build macos --debug
+      # Asserts absent symbols in the binary: TensorFlowLiteC is a static
+      # framework, so the iOS opt-in is decided at compile time.
+      - name: iOS build without the detection runtime
+        if: ${{ !cancelled() }}
+        run: ./tools/detection_free_ios.sh
+        working-directory: .
 
   # Real-device smoke (roadmap F4.5): init -> preview -> photo ->
   # record (+thumbnail, gallery save) -> switch -> dispose, via
