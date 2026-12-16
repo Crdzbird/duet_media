@@ -1,7 +1,8 @@
 # 0.7.0
 
 - LiteRT 2.4.2 on Android (was 1.4.2). The app packages `libLiteRt.so` instead
-  of `libtensorflowlite_jni.so`.
+  of `libtensorflowlite_jni.so`, which adds 1.6 MB per ABI. Detections on the
+  default XNNPACK path are the same, see `baselines/litert-2.md`.
 - `ext.litertVersion` set by the app now changes the runtime that is packaged.
   Before, it changed only the headers the plugin compiled against.
 - **Breaking:** minSdk 24 and Flutter 3.44 or newer.
