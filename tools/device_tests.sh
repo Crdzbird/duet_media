@@ -53,6 +53,12 @@ cleanup() {
 }
 trap cleanup EXIT
 
+# An emulator runs two cameras at once but does not say so. Real devices ignore
+# this, because they answer the question themselves.
+case "$DEVICE" in
+  emulator-*) adb -s "$DEVICE" shell setprop log.tag.DuetForceDual DEBUG ;;
+esac
+
 status=0
 for name in "$@"; do
   name="${name%_test}_test"

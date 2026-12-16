@@ -142,7 +142,7 @@ object DeviceCapabilityChecker {
 
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
             try {
-                for (set in cameraManager.concurrentCameraIds) {
+                for (set in concurrentCameras(context)) {
                     concurrentSets.add(ApiConcurrentCameraSet(cameraIds = set.toList()))
                     if (set.size > maxConcurrent) maxConcurrent = set.size
 
