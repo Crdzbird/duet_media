@@ -43,8 +43,6 @@ abstract class MediaAnalysis extends MediaFinishedFiles {
   /// applies to both analyzers. The consecutive-hit filter resets -
   /// class ids change meaning with the model - but tracker state in
   /// overlays is unaffected (track ids persist through the swap).
-  ///
-  /// Not supported on macOS (no object detection there).
   Future<void> setDetectionModel(String modelPath) =>
       platform.setDetectionModel(modelPath);
 

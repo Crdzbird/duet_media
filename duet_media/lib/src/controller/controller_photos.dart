@@ -19,6 +19,13 @@ abstract class ControllerPhotos extends ControllerSwitch {
     return path;
   }
 
+  /// Starts automatic photo capture; see `DuetMedia.startAutoCapture`.
+  Future<void> startAutoCapture(DuetPhotoCaptureConfig config) =>
+      media.startAutoCapture(config);
+
+  /// Stops automatic photo capture.
+  Future<void> stopAutoCapture() => media.stopAutoCapture();
+
   /// Saves a finished capture to the device gallery; see
   /// `DuetMedia.saveToGallery`.
   Future<String> saveToGallery(

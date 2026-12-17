@@ -20,19 +20,12 @@ final class StreamThumbnails extends StatelessWidget {
   final DuetCameraController controller;
   final StreamFrames frames;
 
-  /// The rotation that shows [frame] upright. A front camera turns with the
-  /// display, a back camera against it.
-  int _uprightRotation(DuetStreamFrame frame, {required bool isFront}) {
-    final display = controller.value.deviceRotationDegrees;
-    return (frame.rotationDegrees + (isFront ? display : -display)) % 360;
-  }
-
   Widget _thumbnail(DuetStreamFrame frame) {
     final front = controller.value.capabilities?.frontCamera;
     final isFront = front != null && frame.cameraId == front.id;
     return StreamThumbnail(
       frame: frame,
-      rotationDegrees: _uprightRotation(frame, isFront: isFront),
+      rotationDegrees: frame.rotationDegrees,
       caption: 'LIVE ${frames.count}, ${isFront ? 'front' : 'back'}',
     );
   }

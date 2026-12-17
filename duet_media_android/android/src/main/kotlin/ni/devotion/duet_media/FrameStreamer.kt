@@ -46,7 +46,8 @@ import java.util.concurrent.atomic.AtomicLong
 class FrameStreamer(
     private val flutterApi: DuetMediaFlutterApi,
     private val cameraId: String,
-    private val rotationDegrees: Long,
+    /** The clockwise turn that makes the current frame upright. */
+    private val uprightRotation: () -> Int,
     private val timerHandler: Handler,
     private val onAutoStop: () -> Unit,
 ) {
@@ -247,7 +248,7 @@ class FrameStreamer(
             jpegBytes = jpegStream.toByteArray(),
             width = width.toLong(),
             height = height.toLong(),
-            rotationDegrees = rotationDegrees,
+            rotationDegrees = uprightRotation().toLong(),
             cameraId = cameraId,
             timestampMs = System.currentTimeMillis(),
             sourceWidth = plan.source.width.toLong(),

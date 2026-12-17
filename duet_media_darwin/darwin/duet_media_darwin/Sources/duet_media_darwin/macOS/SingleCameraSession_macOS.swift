@@ -973,13 +973,16 @@ final class SingleCameraSession: NSObject, CameraSessionProtocol {
         stopStreamerOnSessionQueue()
         // Send the upright rotation Dart should apply to each frame - always
         // 0 on macOS (upright sensors, non-rotating displays).
+        let lensDirection = lensDirection
         let streamer = FrameStreamer(
             flutterApi: flutterApi,
             cameraId: cameraId,
-            rotationDegrees: uprightRotationDegrees(
-                lensDirection: lensDirection,
-                displayRotationDegrees: displayRotationDegrees
-            )
+            uprightRotation: { [weak self] in
+                uprightRotationDegrees(
+                    lensDirection: lensDirection,
+                    displayRotationDegrees: self?.displayRotationDegrees ?? 0
+                )
+            }
         )
         streamer.configure(config: config)
         frameStreamer = streamer

@@ -1301,10 +1301,12 @@ final class DualCameraSession: NSObject, CameraSessionProtocol {
         let streamer = FrameStreamer(
             flutterApi: flutterApi,
             cameraId: lensDirection == .front ? frontCameraId : backCameraId,
-            rotationDegrees: uprightRotationDegrees(
-                lensDirection: lensDirection,
-                displayRotationDegrees: displayRotationDegrees
-            )
+            uprightRotation: { [weak self] in
+                uprightRotationDegrees(
+                    lensDirection: lensDirection,
+                    displayRotationDegrees: self?.displayRotationDegrees ?? 0
+                )
+            }
         )
         streamer.configure(config: config)
         if lensDirection == .front {
