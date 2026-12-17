@@ -15,6 +15,7 @@
 #include "model_output.h"
 #include "motion_detector.h"
 #include "resample.h"
+#include "rotation.h"
 
 #include <chrono>
 #include <cmath>
@@ -67,6 +68,39 @@ std::vector<uint8_t> bgra_frame(uint8_t b, uint8_t g, uint8_t r,
         }
     }
     return f;
+}
+
+/// A marker in a turned picture, and its box turned back, must meet where the
+/// marker was.
+void test_rotation_turns_pictures_and_boxes() {
+    constexpr int32_t kWidth = 5;
+    constexpr int32_t kHeight = 3;
+    constexpr int32_t kX = 1;
+    constexpr int32_t kY = 2;
+    std::vector<uint8_t> src(kWidth * kHeight * 3, 0);
+    src[(kY * kWidth + kX) * 3] = 255;
+    CHECK(rotation::quarter(-90) == 270);
+    CHECK(rotation::quarter(450) == 90);
+    CHECK(rotation::quarter(45) == 0);
+    const int32_t expected_x[] = {1, 0, 3, 2};
+    const int32_t expected_y[] = {2, 1, 0, 3};
+    for (int32_t i = 0; i < 4; ++i) {
+        const int32_t degrees = i * 90;
+        const int32_t width = i % 2 == 0 ? kWidth : kHeight;
+        const int32_t height = i % 2 == 0 ? kHeight : kWidth;
+        std::vector<uint8_t> dst(src.size(), 0);
+        rotation::turn_rgb(src.data(), kWidth, kHeight, degrees, dst.data());
+        const float x = static_cast<float>(expected_x[i]);
+        const float y = static_cast<float>(expected_y[i]);
+        CHECK(dst[static_cast<size_t>(y * width + x) * 3] == 255);
+        const rotation::Box box = rotation::turn_back(
+            {y / height, x / width, (y + 1) / height, (x + 1) / width},
+            degrees);
+        CHECK(std::fabs(box.xmin * kWidth - kX) < 1e-4f);
+        CHECK(std::fabs(box.ymin * kHeight - kY) < 1e-4f);
+        CHECK(std::fabs(box.xmax * kWidth - kX - 1) < 1e-4f);
+        CHECK(std::fabs(box.ymax * kHeight - kY - 1) < 1e-4f);
+    }
 }
 
 void test_model_output_accepts_every_float() {
@@ -768,6 +802,7 @@ int main(int argc, char** argv) {
         return 0;
     }
     test_model_output_accepts_every_float();
+    test_rotation_turns_pictures_and_boxes();
     test_context_lifecycle();
     test_first_frame_reports_no_motion();
     test_identical_frames_report_no_motion();

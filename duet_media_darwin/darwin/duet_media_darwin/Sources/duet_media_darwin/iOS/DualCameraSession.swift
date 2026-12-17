@@ -1103,7 +1103,13 @@ final class DualCameraSession: NSObject, CameraSessionProtocol {
             flutterApi: flutterApi,
             lensDirection: lensDirection,
             cameraId: cameraId,
-            sharedQueue: analysisQueue
+            sharedQueue: analysisQueue,
+            uprightRotation: { [weak self] in
+                uprightRotationDegrees(
+                    lensDirection: lensDirection,
+                    displayRotationDegrees: self?.displayRotationDegrees ?? 0
+                )
+            }
         ) { [weak self] actions in
             self?.handleDetectionEvent(
                 actions: actions,

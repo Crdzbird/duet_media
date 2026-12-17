@@ -86,6 +86,12 @@ class NativeDetector : AutoCloseable {
      */
     fun lastError(): String = String(nLastError(handle))
 
+    /**
+     * Sets the clockwise turn in degrees that makes the next frames upright, so
+     * the model sees them upright. Boxes keep referring to the frame itself.
+     */
+    fun setRotation(degrees: Int) = nSetRotation(handle, degrees)
+
     /** Delegate the loaded model runs on: xnnpack / cpu / none. */
     fun delegateName(): String = String(nDelegateName(handle))
 
@@ -173,6 +179,9 @@ class NativeDetector : AutoCloseable {
 
         @JvmStatic
         external fun nLastError(handle: Long): ByteArray
+
+        @JvmStatic
+        external fun nSetRotation(handle: Long, degrees: Int)
 
         @JvmStatic
         external fun nDelegateName(handle: Long): ByteArray

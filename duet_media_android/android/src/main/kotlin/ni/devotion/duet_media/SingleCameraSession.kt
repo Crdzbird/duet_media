@@ -374,6 +374,7 @@ internal class SingleCameraSession(
                 }
             },
             onModelLoadError = { manager.sendError("model_load_failed", it, unit.cameraId) },
+            uprightRotation = { unit.profile.captureOrientation(manager.displayRotationDegrees) },
         )
         analyzer.configure(config)
         unit.feed.startAnalysis(analyzer)

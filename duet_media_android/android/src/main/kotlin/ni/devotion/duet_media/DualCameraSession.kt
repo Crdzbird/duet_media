@@ -509,6 +509,7 @@ internal class DualCameraSession(
             }
         },
         onModelLoadError = { manager.sendError("model_load_failed", it, unit.cameraId) },
+        uprightRotation = { unit.profile.captureOrientation(manager.displayRotationDegrees) },
         sharedWorker = worker,
     )
 

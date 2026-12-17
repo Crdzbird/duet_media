@@ -2,6 +2,7 @@
 #include "model_output.h"
 #include "detector_context.h"
 #include "resample.h"
+#include "rotation.h"
 
 #include "tflite/core/c/c_api.h"
 // Last: it redirects the names of the C API above to the runtime found when the
@@ -53,6 +54,8 @@ struct TfState {
     // invoke. Empty for uint8 models, whose tensors are written directly.
     bool input_is_float = false;
     std::vector<uint8_t> float_staging;
+    // The scaled frame before it is turned upright. Empty without a rotation.
+    std::vector<uint8_t> sideways;
     // Tap tables are cached across frames (see resample.h): camera
     // dimensions are fixed for a session, so rebuilding ~1.3k entries of
     // float math per frame is pure waste.
@@ -102,6 +105,24 @@ uint8_t* input_buffer(DetectorContext* ctx) {
     return static_cast<uint8_t*>(data);
 }
 
+/// The size at which a frame is scaled before `ctx->rotation` turns it into the
+/// model input.
+void scaled_size(const DetectorContext* ctx, int32_t* width, int32_t* height) {
+    const auto* st = static_cast<const TfState*>(ctx->object_detector);
+    const bool on_its_side = ctx->rotation == 90 || ctx->rotation == 270;
+    *width = on_its_side ? st->input_h : st->input_w;
+    *height = on_its_side ? st->input_w : st->input_h;
+}
+
+/// Where the scaled frame goes: straight into the model input, or into a buffer
+/// that run_and_parse turns into it.
+uint8_t* scaled_buffer(DetectorContext* ctx) {
+    if (ctx->rotation == 0) return input_buffer(ctx);
+    auto* st = static_cast<TfState*>(ctx->object_detector);
+    st->sideways.resize(static_cast<size_t>(st->input_w) * st->input_h * 3);
+    return st->sideways.data();
+}
+
 /// Invokes the interpreter (the entry points have already resampled the
 /// frame directly into the input tensor) and parses the SSD post-process
 /// outputs into `out`. Shared by the grayscale, YUV and BGRA entry points.
@@ -118,6 +139,16 @@ int32_t run_and_parse(
     // everything (including stale slots); sanitize to [0,1].
     if (!(threshold >= 0.0f)) threshold = 0.0f;
     if (threshold > 1.0f) threshold = 1.0f;
+
+    int32_t scaled_w = 0;
+    int32_t scaled_h = 0;
+    scaled_size(ctx, &scaled_w, &scaled_h);
+    if (ctx->rotation != 0) {
+        uint8_t* upright = input_buffer(ctx);
+        if (upright == nullptr) return 0;
+        rotation::turn_rgb(st->sideways.data(), scaled_w, scaled_h,
+                           ctx->rotation, upright);
+    }
 
     if (st->input_is_float) {
         TfLiteTensor* input =
@@ -174,8 +205,8 @@ int32_t run_and_parse(
     // input (in_w x in_h); the original frame occupies [x0, x0+w) x [y0, y0+h)
     // of it. orig = (model * input_size - pad) / content_size, clamped to
     // [0,1] so padding-only hits cannot produce out-of-frame boxes.
-    const float in_w = static_cast<float>(st->input_w);
-    const float in_h = static_cast<float>(st->input_h);
+    const float in_w = static_cast<float>(scaled_w);
+    const float in_h = static_cast<float>(scaled_h);
     const float pad_x = static_cast<float>(lb.x0);
     const float pad_y = static_cast<float>(lb.y0);
     const float inv_w = 1.0f / static_cast<float>(lb.w);
@@ -188,10 +219,14 @@ int32_t run_and_parse(
         Detection& d = out[written++];
         d.class_id = class_id;
         d.score = scores[i];
-        d.ymin = clamp01((boxes_d[i * 4 + 0] * in_h - pad_y) * inv_h);
-        d.xmin = clamp01((boxes_d[i * 4 + 1] * in_w - pad_x) * inv_w);
-        d.ymax = clamp01((boxes_d[i * 4 + 2] * in_h - pad_y) * inv_h);
-        d.xmax = clamp01((boxes_d[i * 4 + 3] * in_w - pad_x) * inv_w);
+        const rotation::Box box = rotation::turn_back(
+            {boxes_d[i * 4 + 0], boxes_d[i * 4 + 1],
+             boxes_d[i * 4 + 2], boxes_d[i * 4 + 3]},
+            ctx->rotation);
+        d.ymin = clamp01((box.ymin * in_h - pad_y) * inv_h);
+        d.xmin = clamp01((box.xmin * in_w - pad_x) * inv_w);
+        d.ymax = clamp01((box.ymax * in_h - pad_y) * inv_h);
+        d.xmax = clamp01((box.xmax * in_w - pad_x) * inv_w);
     }
     return written;
 }
@@ -451,8 +486,9 @@ int32_t object_detector_run(
     if (row_stride < width) row_stride = width;
 
     auto* st = static_cast<TfState*>(ctx->object_detector);
-    const int32_t in_w = st->input_w;
-    const int32_t in_h = st->input_h;
+    int32_t in_w = 0;
+    int32_t in_h = 0;
+    scaled_size(ctx, &in_w, &in_h);
 
     // Letterboxed separable bilinear resize of the Y-plane into the model
     // input, expanding the single luminance channel to R=G=B (chroma
@@ -463,7 +499,7 @@ int32_t object_detector_run(
     build_axis_taps(width, lb.w, 1, st->taps_x);
     build_axis_taps(height, lb.h, 1, st->taps_y);
 
-    uint8_t* in = input_buffer(ctx);
+    uint8_t* in = scaled_buffer(ctx);
     if (in == nullptr) return 0;
     fill_letterbox_margins(in, in_w, in_h, lb);
     gn_resample::resample_gray_to_rgb(
@@ -500,8 +536,9 @@ int32_t object_detector_run_yuv(
     if (uv_row_stride < min_uv_stride) uv_row_stride = min_uv_stride;
 
     auto* st = static_cast<TfState*>(ctx->object_detector);
-    const int32_t in_w = st->input_w;
-    const int32_t in_h = st->input_h;
+    int32_t in_w = 0;
+    int32_t in_h = 0;
+    scaled_size(ctx, &in_w, &in_h);
 
     // Letterboxed bilinear resize with BT.601 YUV->RGB. Strategy is
     // interpolate-then-convert: Y is bilinearly sampled on the full-res luma
@@ -521,7 +558,7 @@ int32_t object_detector_run_yuv(
     build_axis_taps(chroma_w, lb.w, uv_pixel_stride, st->taps_cx);
     build_axis_taps(chroma_h, lb.h, 1, st->taps_cy);
 
-    uint8_t* in = input_buffer(ctx);
+    uint8_t* in = scaled_buffer(ctx);
     if (in == nullptr) return 0;
     fill_letterbox_margins(in, in_w, in_h, lb);
     gn_resample::resample_yuv_to_rgb(
@@ -549,8 +586,9 @@ int32_t object_detector_run_bgra(
     if (row_stride_bytes < width * 4) row_stride_bytes = width * 4;
 
     auto* st = static_cast<TfState*>(ctx->object_detector);
-    const int32_t in_w = st->input_w;
-    const int32_t in_h = st->input_h;
+    int32_t in_w = 0;
+    int32_t in_h = 0;
+    scaled_size(ctx, &in_w, &in_h);
 
     // Letterboxed bilinear resize with BGRA -> RGB channel swizzle, each of
     // R/G/B interpolated independently over the same 2x2 taps. The 4-byte
@@ -562,7 +600,7 @@ int32_t object_detector_run_bgra(
     build_axis_taps(width, lb.w, 4, st->taps_x);
     build_axis_taps(height, lb.h, 1, st->taps_y);
 
-    uint8_t* in = input_buffer(ctx);
+    uint8_t* in = scaled_buffer(ctx);
     if (in == nullptr) return 0;
     fill_letterbox_margins(in, in_w, in_h, lb);
     gn_resample::resample_bgra_to_rgb(
