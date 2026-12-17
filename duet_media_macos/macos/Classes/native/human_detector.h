@@ -14,3 +14,13 @@ HumanResult human_detect(
     int32_t height,
     int32_t row_stride
 );
+
+/// human_detect() on a BGRA frame, after motion_detect_bgra(). The gray value of
+/// a sample is (R + 2G + B) / 4.
+HumanResult human_detect_bgra(
+    DetectorContext* ctx,
+    const uint8_t* bgra,
+    int32_t width,
+    int32_t height,
+    int32_t bytes_per_row
+);

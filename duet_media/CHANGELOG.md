@@ -1,3 +1,13 @@
+# 0.10.0
+
+- `analysisThreads` works on Android. It had no effect before: XNNPACK always
+  ran one thread. One thread is now the documented default there, so nothing
+  changes unless you set it. `DuetPowerProfile.eco` uses one thread and
+  `performance` uses four. Measurements are in `baselines/detection-0.10.md`.
+- `DuetAnimatedDetectionOverlay` draws only when something moves or changes. It
+  used to animate after every analyzed frame, also without any box, and rebuilt
+  its widget on every tick.
+
 # 0.9.0
 
 Latency release. The API is the same as in 0.8.0. On Android, a photo no longer

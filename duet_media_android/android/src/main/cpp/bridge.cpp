@@ -194,4 +194,14 @@ FFI_PLUGIN_EXPORT HumanResult detect_human(
     return human_detect(ctx, grayscale, width, height, row_stride);
 }
 
+FFI_PLUGIN_EXPORT HumanResult detect_human_bgra(
+    DetectorContext* ctx,
+    const uint8_t* bgra,
+    int32_t width,
+    int32_t height,
+    int32_t bytes_per_row
+) {
+    return human_detect_bgra(ctx, bgra, width, height, bytes_per_row);
+}
+
 } // extern "C"

@@ -22,6 +22,16 @@
 namespace duet_tfl {
 namespace {
 
+// TfLiteXNNPackDelegateOptions, of which only the first field is in the same
+// place in every runtime: `flags` moved between TensorFlow Lite 2.17 and LiteRT
+// 1.4. The app chooses the runtime, and the runtime returns this struct by
+// value, so `reserved` makes it larger than the real one ever was: a longer
+// struct in a newer runtime then cannot write past the end of ours.
+struct XnnpackOptions {
+    int32_t num_threads;
+    alignas(8) unsigned char reserved[504];
+};
+
 // Every entry point resolved from the LiteRT library. Populated
 // once by resolve(); all null when the runtime is absent.
 struct Api {
@@ -45,6 +55,10 @@ struct Api {
     int32_t (*tensor_num_dims)(const TfLiteTensor*) = nullptr;
     TfLiteType (*tensor_type)(const TfLiteTensor*) = nullptr;
 
+    XnnpackOptions (*xnnpack_options_default)() = nullptr;
+    TfLiteDelegate* (*xnnpack_create)(const XnnpackOptions*) = nullptr;
+    void (*xnnpack_delete)(TfLiteDelegate*) = nullptr;
+
     bool ok = false;
 };
 
@@ -65,15 +79,12 @@ const Api& api() {
     // callable from any thread without its own lock.
     static const Api resolved = [] {
         Api a;
-        // RTLD_GLOBAL keeps the XNNPACK symbols, which this library resolves
-        // with dlsym(RTLD_DEFAULT), reachable afterwards.
-        //
         // LiteRT 2.x ships libLiteRt.so. The 1.x name stays as a fallback for
         // an app that already packages a 1.x runtime for another plugin: only
         // the opaque C API is used, and it is the same in both.
         void* handle = nullptr;
         for (const char* name : {"libLiteRt.so", "libtensorflowlite_jni.so"}) {
-            handle = dlopen(name, RTLD_NOW | RTLD_GLOBAL);
+            handle = dlopen(name, RTLD_NOW);
             if (handle != nullptr) break;
         }
         if (handle == nullptr) {
@@ -103,6 +114,10 @@ const Api& api() {
             bind(handle, a.tensor_dim, "TfLiteTensorDim") &&
             bind(handle, a.tensor_num_dims, "TfLiteTensorNumDims") &&
             bind(handle, a.tensor_type, "TfLiteTensorType");
+        // Not part of `ok`: without XNNPACK the model runs on the plain CPU.
+        bind(handle, a.xnnpack_options_default, "TfLiteXNNPackDelegateOptionsDefault");
+        bind(handle, a.xnnpack_create, "TfLiteXNNPackDelegateCreate");
+        bind(handle, a.xnnpack_delete, "TfLiteXNNPackDelegateDelete");
         // The handle is deliberately never dlclose()d: the interpreter
         // outlives any single load, and unloading under it would be
         // fatal. One leaked handle for the process lifetime.
@@ -175,6 +190,20 @@ int32_t TensorNumDims(const TfLiteTensor* tensor) {
 }
 TfLiteType TensorType(const TfLiteTensor* tensor) {
     return api().tensor_type(tensor);
+}
+
+TfLiteDelegate* XnnpackDelegateCreate(int32_t num_threads) {
+    const auto& a = api();
+    if (a.xnnpack_options_default == nullptr || a.xnnpack_create == nullptr ||
+        a.xnnpack_delete == nullptr) {
+        return nullptr;
+    }
+    XnnpackOptions options = a.xnnpack_options_default();
+    options.num_threads = num_threads;
+    return a.xnnpack_create(&options);
+}
+void XnnpackDelegateDelete(TfLiteDelegate* delegate) {
+    api().xnnpack_delete(delegate);
 }
 
 }  // namespace duet_tfl

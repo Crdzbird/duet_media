@@ -101,9 +101,7 @@ FFI_PLUGIN_EXPORT MotionResult detect_motion(
 /// On a NULL/invalid frame or context all three are written as 0.
 ///
 /// Fills the same per-context diff buffer as detect_motion(), so
-/// detect_human() may follow on the same context and frame (it still takes a
-/// caller-provided grayscale buffer — on iOS that extraction is gated behind
-/// enableHumanDetection so the common path never pays for it).
+/// detect_human_bgra() may follow on the same context and frame.
 ///
 /// Thread contract: same as the other detect_* calls — per-stream contexts
 /// are unsynchronized, so calls on one context must not run concurrently
@@ -138,6 +136,17 @@ FFI_PLUGIN_EXPORT HumanResult detect_human(
     int32_t width,
     int32_t height,
     int32_t row_stride
+);
+
+/// detect_human() on a 32-bit BGRA frame, after detect_motion_bgra() on the same
+/// `ctx` and frame. Reads only the 160x120 samples it needs, so the caller makes
+/// no grayscale copy. `bytes_per_row` follows detect_motion_bgra().
+FFI_PLUGIN_EXPORT HumanResult detect_human_bgra(
+    DetectorContext* ctx,
+    const uint8_t* bgra,
+    int32_t width,
+    int32_t height,
+    int32_t bytes_per_row
 );
 
 // ---------------------------------------------------------------------------
@@ -185,7 +194,7 @@ FFI_PLUGIN_EXPORT int32_t detector_object_detection_available(void);
 /// other value = XNNPACK, then CPU when XNNPACK rejects the model.
 /// The rung actually chosen is readable via detector_delegate_name().
 /// `num_threads` caps the interpreter's thread pool: <= 0 auto-selects
-/// min(4, cores/2) (floor 2), and 1-8 pins it. Fewer threads is the
+/// 1 on Android and min(4, cores/2) (floor 2) elsewhere, and 1-8 pins it. Fewer threads is the
 /// main lever against sustained heat — inference dominates this
 /// pipeline's power draw, and dual mode runs two pools at once.
 FFI_PLUGIN_EXPORT int32_t detector_load_model(

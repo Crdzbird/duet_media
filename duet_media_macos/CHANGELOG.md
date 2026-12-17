@@ -1,3 +1,9 @@
+# 0.10.0
+
+- Human detection reads the samples it needs from the camera frame. It used to
+  make a gray copy of the whole frame in Swift first.
+- The native code is built without inexact floating point.
+
 # 0.9.0
 
 - The file of a recording is opened when the recording starts, not with the first

@@ -1,3 +1,7 @@
+# 0.10.0
+
+- `DuetPowerProfile.eco` sets `analysisThreads` to 1 and `performance` to 4.
+
 # 0.9.0
 
 - No changes. The version follows the other packages.

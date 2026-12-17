@@ -449,6 +449,10 @@ class DualCameraSession(
     private var primaryRepeatingBuilder: CaptureRequest.Builder? = null
     private var secondaryRepeatingBuilder: CaptureRequest.Builder? = null
 
+    /** The analysis surface inside each repeating request. Primary thread. */
+    private var primaryAnalysisTarget: AnalysisTarget? = null
+    private var secondaryAnalysisTarget: AnalysisTarget? = null
+
     // -------------------------------------------------------------------------
     // CameraSession interface
     // -------------------------------------------------------------------------
@@ -1364,8 +1368,32 @@ class DualCameraSession(
     }
 
     override fun setAnalysisSuspended(suspended: Boolean) {
-        frameAnalyzer?.suspended = suspended
-        secondaryFrameAnalyzer?.suspended = suspended
+        runOnPrimaryThread {
+            frameAnalyzer?.suspended = suspended
+            secondaryFrameAnalyzer?.suspended = suspended
+            refreshAnalysisTarget(isPrimary = true)
+            refreshAnalysisTarget(isPrimary = false)
+        }
+    }
+
+    /** Whether the analyzer or the streamer of one camera reads frames now. */
+    private fun analysisFramesWanted(isPrimary: Boolean): Boolean {
+        val streamer = if (isPrimary) frameStreamer else secondaryFrameStreamer
+        val analyzer = if (isPrimary) frameAnalyzer else secondaryFrameAnalyzer
+        return streamer != null || analyzer?.suspended == false
+    }
+
+    private fun setAnalysisTarget(target: AnalysisTarget, isPrimary: Boolean) {
+        target.update(analysisFramesWanted(isPrimary))
+        if (isPrimary) primaryAnalysisTarget = target else secondaryAnalysisTarget = target
+    }
+
+    /** Stops a camera producing analysis frames nobody reads, and back. */
+    private fun refreshAnalysisTarget(isPrimary: Boolean) {
+        val target = if (isPrimary) primaryAnalysisTarget else secondaryAnalysisTarget
+        if (target?.update(analysisFramesWanted(isPrimary)) == true) {
+            refreshRepeatingRequest(isPrimary)
+        }
     }
 
     override fun stopFrameAnalysis() {
@@ -2252,6 +2280,7 @@ class DualCameraSession(
      * shrinks at the next stream or analysis change after the recording.
      */
     private fun ensureYuvPipeline(allowShrink: Boolean = true) {
+        refreshAnalysisTarget(isPrimary = true)
         val wanted = pipelineSizeFor(primaryCameraId, frameStreamer, effectivePrimaryResolution)
         val current = yuvPipeline
         if (current != null && current.size == wanted) return
@@ -2282,6 +2311,7 @@ class DualCameraSession(
      * secondary analyzer and streamer fields.
      */
     private fun ensureSecondaryYuvPipeline(allowShrink: Boolean = true) {
+        refreshAnalysisTarget(isPrimary = false)
         val wanted = pipelineSizeFor(
             secondaryCameraId, secondaryFrameStreamer, effectiveSecondaryResolution,
         )
@@ -2668,7 +2698,7 @@ class DualCameraSession(
                     try {
                         val builder = device.createCaptureRequest(CameraDevice.TEMPLATE_PREVIEW)
                         builder.addTarget(surface)
-                        analysisSurface?.let { builder.addTarget(it) }
+                        setAnalysisTarget(AnalysisTarget(builder, analysisSurface), isPrimary)
                         // Central control-state application: torch/zoom/
                         // regions (and the AF mode) survive every rebuild.
                         (if (isPrimary) primaryControlState else secondaryControlState)
@@ -2877,7 +2907,7 @@ class DualCameraSession(
                         val builder = device.createCaptureRequest(CameraDevice.TEMPLATE_RECORD)
                         previewSurface?.let { builder.addTarget(it) }
                         builder.addTarget(recorderSurface)
-                        analysisSurface?.let { builder.addTarget(it) }
+                        setAnalysisTarget(AnalysisTarget(builder, analysisSurface), isPrimary)
                         // Central control-state application: torch/zoom/
                         // regions (and the AF mode) survive every rebuild.
                         (if (isPrimary) primaryControlState else secondaryControlState)

@@ -1,3 +1,13 @@
+# 0.10.0
+
+- `analysisThreads` reaches XNNPACK. Null uses one thread, as before.
+- While analysis is suspended and nothing streams, the camera no longer produces
+  analysis frames. Suspending and resuming do not restart the capture session.
+- The composite recording reuses its vertex buffers instead of allocating four
+  of them per frame.
+- The native library exports only its own API, and is built without
+  inexact floating point.
+
 # 0.9.0
 
 - Saving to the gallery has its own thread. A photo taken during a 200 MB save

@@ -359,6 +359,49 @@ void test_human_detect_smoke() {
     detector_destroy(ctx);
 }
 
+void test_human_bgra_matches_gray() {
+    // A tall bright figure appears on a colored background. The frame has
+    // padded rows, and the gray copy is what callers used to build.
+    const int32_t stride = kW * 4 + 64;
+    auto scene = [&](bool figure) {
+        std::vector<uint8_t> f(static_cast<size_t>(stride) * kH, 7);
+        for (int32_t y = 0; y < kH; ++y) {
+            for (int32_t x = 0; x < kW; ++x) {
+                const bool in = figure && x > kW / 3 && x < kW / 2 && y > kH / 8;
+                uint8_t* p = &f[static_cast<size_t>(y) * stride + x * 4];
+                p[0] = in ? 220 : 30;
+                p[1] = in ? static_cast<uint8_t>(150 + y % 40) : 60;
+                p[2] = in ? 240 : 20;
+                p[3] = 255;
+            }
+        }
+        return f;
+    };
+    const auto empty = scene(false), person = scene(true);
+    std::vector<uint8_t> gray(static_cast<size_t>(kW) * kH);
+    for (int32_t y = 0; y < kH; ++y) {
+        for (int32_t x = 0; x < kW; ++x) {
+            const uint8_t* p = &person[static_cast<size_t>(y) * stride + x * 4];
+            gray[static_cast<size_t>(y) * kW + x] =
+                static_cast<uint8_t>((p[0] + 2 * p[1] + p[2]) >> 2);
+        }
+    }
+    DetectorContext* ctx = detector_create();
+    float out[3];
+    detect_motion_bgra(ctx, empty.data(), kW, kH, stride, 0.05f, 15, out);
+    CHECK(detect_human_bgra(nullptr, person.data(), kW, kH, stride)
+              .human_detected == 0);
+    detect_motion_bgra(ctx, person.data(), kW, kH, stride, 0.05f, 15, out);
+    CHECK(out[1] == 1.0f);
+    const HumanResult a = detect_human(ctx, gray.data(), kW, kH, kW);
+    const HumanResult b = detect_human_bgra(ctx, person.data(), kW, kH, stride);
+    CHECK_MSG(a.detection_count > 0, "the figure must score as a human");
+    CHECK(a.detection_count == b.detection_count);
+    CHECK_MSG(a.confidence == b.confidence, "gray %f and BGRA %f differ",
+              a.confidence, b.confidence);
+    detector_destroy(ctx);
+}
+
 void test_tflite_fallbacks_without_model() {
     // This binary is built WITHOUT GUARD_NEST_TFLITE, so the bridge must
     // fail model loads with a message and return zero detections.
@@ -713,6 +756,7 @@ int main(int argc, char** argv) {
     test_bgra_null_frame_zeroes_outputs();
     test_bgra_matches_grayscale_pipeline();
     test_human_detect_smoke();
+    test_human_bgra_matches_gray();
     test_tflite_fallbacks_without_model();
     test_tiny_and_odd_dimensions();
     test_resample_differential();
