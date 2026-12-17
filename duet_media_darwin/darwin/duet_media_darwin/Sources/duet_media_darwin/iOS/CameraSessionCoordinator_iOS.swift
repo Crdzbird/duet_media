@@ -471,7 +471,7 @@ final class CameraSessionCoordinator {
         case .hd720:
             return (1280, 720)
         case .sd480:
-            return (854, 480)
+            return (640, 480)
         }
     }
 }

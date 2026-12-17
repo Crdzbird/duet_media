@@ -41,6 +41,8 @@ final class MediaFileWriter {
     private var timelapseBasePts: CMTime?
     /// The timestamp when the latest pause began.
     private var pauseStartTime: CMTime?
+    /// Where the recorded picture and sound end, in the time of the camera.
+    private var recordedUntil: CMTime?
 
     /// The file URL being written to.
     private(set) var outputURL: URL?
@@ -113,14 +115,14 @@ final class MediaFileWriter {
         }
     }
 
-    /// Pauses recording. Buffers received while paused are discarded; the
-    /// first such buffer's timestamp is recorded so [resume] can offset the
-    /// gap and keep the track time-continuous.
+    /// Pauses recording. Buffers received while paused are discarded. The
+    /// pause begins after the last recorded frame, so [resume] closes the gap
+    /// also when the camera delivered nothing during it.
     func pause() {
         writerQueue.async { [weak self] in
             guard let self = self, self.isWriting, !self.isPaused else { return }
             self.isPaused = true
-            self.pauseStartTime = nil
+            self.pauseStartTime = self.recordedUntil
         }
     }
 
@@ -205,6 +207,7 @@ final class MediaFileWriter {
         outputURL = url
         timeOffset = .zero
         pauseStartTime = nil
+        recordedUntil = nil
         sessionStarted = false
         writeFailed = false
         writeError = nil
@@ -220,6 +223,9 @@ final class MediaFileWriter {
             AVVideoCodecKey: codec,
             AVVideoWidthKey: width,
             AVVideoHeightKey: height,
+            // A camera without the requested shape loses its edges. By default
+            // the picture would be stretched.
+            AVVideoScalingModeKey: AVVideoScalingModeResizeAspectFill,
         ]
         // Compression properties: the bitrate cap and, when the session
         // runs above the default cadence, the expected source frame
@@ -300,6 +306,7 @@ final class MediaFileWriter {
             if !input.append(adjusted) || writer.status == .failed {
                 latchWriteFailureLocked(writer.error)
             }
+            noteRecorded(sampleBuffer)
         }
     }
 
@@ -314,6 +321,17 @@ final class MediaFileWriter {
             return
         }
         audioBuffersWritten += 1
+        noteRecorded(sampleBuffer)
+    }
+
+    private func noteRecorded(_ sampleBuffer: CMSampleBuffer) {
+        let duration = CMSampleBufferGetDuration(sampleBuffer)
+        let end = CMTimeAdd(
+            CMSampleBufferGetPresentationTimeStamp(sampleBuffer),
+            duration.isNumeric && duration > .zero
+                ? duration : CMTime(value: 1, timescale: 30)
+        )
+        recordedUntil = recordedUntil.map { max($0, end) } ?? end
     }
 
     /// Must run on `writerQueue`. Latches the first write failure: later
@@ -395,6 +413,7 @@ final class MediaFileWriter {
         sessionStarted = false
         timeOffset = .zero
         pauseStartTime = nil
+        recordedUntil = nil
         timelapseSpeed = nil
         timelapseBasePts = nil
         writeFailed = false
