@@ -1,3 +1,33 @@
+# 0.13.0
+
+Fixes found while the earlier phases were made, most of them in pictures that were
+turned or stretched.
+
+- **The detection model sees every frame upright.** Cameras deliver frames turned
+  by 90 degrees or more, and the model got them like that. EfficientDet-Lite0 gave
+  a person a score of 0.0 that it gives 0.88 when the same photo is upright. Boxes
+  still refer to the sensor frame, so overlays and zones need no change. A
+  `detectionThreshold` that was lowered to make up for this can go up again.
+- **Composite videos are upright and keep the shape of each camera** (Android).
+  They were turned by 90 degrees and stretched. `pipPosition` is the corner that
+  the viewer sees, side by side puts one camera above the other in a tall video,
+  and the front camera is mirrored as in the preview.
+- `DuetStreamFrame.rotationDegrees` includes how the screen is turned, on both
+  platforms. On Android it was always the sensor orientation, so an app that added
+  the rotation of the screen itself has to stop doing that. On iOS it kept the
+  value from the start of the stream.
+- A stream drops frames while the app is busy, and counts them in
+  `droppedFrames`. Before, all of them arrived at once afterwards.
+- A recording that breaks is reported with `recording_failed`, and
+  `stopRecordingAndAwaitFile` fails at once. It used to wait for its timeout.
+- iOS: photos taken in landscape are upright, frame rates above 30 work, and a
+  recording goes on in the same file after a phone call.
+- `DuetResolutionPreset.sd480` is 640 x 480 on every platform, and in Dart.
+- `DuetCameraController` has `startAutoCapture`, `stopAutoCapture`,
+  `setAnalysisSuspended` and `getPerfStats`. `DuetCameraValue.lastVideo` holds the
+  whole `VideoFileReady`, with the poster image.
+- The example shows streamed frames with `rotationDegrees` alone.
+
 # 0.12.0
 
 - No change in the API. `DuetMedia`, `DuetCameraController`, the preview and the

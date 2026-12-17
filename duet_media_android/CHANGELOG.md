@@ -1,3 +1,17 @@
+# 0.13.0
+
+- The detection model sees frames upright.
+- Composite videos are upright and keep the shape of each camera. The video waits
+  up to 15 frames for the second camera, so it does not begin with half a picture.
+- The preview is upright on Android 9 and older.
+- Streamed frames carry the rotation that shows them upright now, not the sensor
+  orientation, and are dropped while the app is busy with earlier ones.
+- A failed encoder or a full disk ends a recording with `recording_failed`. The
+  first frame after a pause is a key frame.
+- `maxSingleResolution` is the largest size that the recorder accepts.
+- Models with another number of results or classes cannot read past the end of their
+  output. Model paths and messages with emoji work.
+
 # 0.12.0
 
 - The single and the dual camera session share the code for one camera, which

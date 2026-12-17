@@ -83,8 +83,9 @@ sensor orientation, like every streamed frame: rotate by
   resolution, and a change applies to the next frame without touching
   the session.
 
-Frames never queue behind a slow encode: an older frame still waiting is
-dropped for the newer one, and `droppedFrames` counts it.
+Frames never queue up. An older frame that still waits for the encoder is
+dropped for the newer one, and while the app has not handled the last two
+frames, new ones are dropped too. `droppedFrames` counts both.
 
 `startStreaming` replaces the active config, so calling it again changes
 a running stream.

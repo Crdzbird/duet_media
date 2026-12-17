@@ -663,10 +663,11 @@ final class SingleCameraSession: NSObject, CameraSessionProtocol {
         let analyzer = FrameAnalyzer(
             flutterApi: flutterApi,
             lensDirection: lensDirection,
-            cameraId: cameraId
-        ) { [weak self] actions in
-            self?.handleDetectionEvent(actions: actions, stream: stream)
-        }
+            cameraId: cameraId,
+            onDetectionEvent: { [weak self] actions in
+                self?.handleDetectionEvent(actions: actions, stream: stream)
+            }
+        )
         // Set before configure(), which can already report a failed model load.
         analyzer.onAnalyzerError = { [weak self] code, message in
             guard let self = self else { return }

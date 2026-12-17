@@ -10,8 +10,8 @@ one dependency to get detection:
 
 ```yaml
 dependencies:
-  duet_media: ^0.11.0
-  duet_media_detection: ^0.11.0   # adds the TFLite runtime
+  duet_media: ^0.13.0
+  duet_media_detection: ^0.13.0   # adds the TFLite runtime
 ```
 
 Nothing else changes: same imports, same API. Without it, motion, human
@@ -257,7 +257,8 @@ final (:min, :max) = controller.value.zoomRange;
 final elapsed = controller.recordingElapsed; // pause-aware
 ```
 
-Detection boxes are reported in sensor orientation. Use `toUpright` before
+The model sees every frame upright, however the phone is held. Detection boxes
+are reported in sensor orientation. Use `toUpright` before
 reasoning about top, bottom, left or right as seen on screen. Zones do it for
 you: give `inZones` or `DuetZoneMonitor` the rotation and mirroring of the
 preview.

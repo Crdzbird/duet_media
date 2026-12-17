@@ -57,6 +57,20 @@ final video = await media.stopRecordingAndAwaitFile();
 if (!video.hasAudio) print('recorded without sound');
 ```
 
+Two things happen when a recording starts, and both are deliberate:
+
+- On Android the camera gets a new set of outputs, so the preview stands still for
+  about a quarter of a second.
+- On iOS the microphone already belongs to the session while the preview runs, so
+  that a recording starts without such a pause. iOS shows its microphone indicator
+  during the preview for that reason. Nothing is recorded until
+  `startRecording`.
+
+When a recording breaks, for example because the disk is full, an error with the
+code `recording_failed` arrives and `stopRecordingAndAwaitFile` fails with the same
+code. A phone call on iOS pauses a recording, which goes on in the same file when
+the camera comes back.
+
 ## Recording in the background
 
 By default a recording ends when the app leaves the foreground. On

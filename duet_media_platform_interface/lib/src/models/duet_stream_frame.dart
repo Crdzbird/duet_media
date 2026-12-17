@@ -45,8 +45,8 @@ final class DuetStreamFrame {
   /// and scale. Null when the platform does not report it.
   final int? sourceHeight;
 
-  /// Frames this stream dropped since it started because the encoder was
-  /// still busy (latest wins: an older waiting frame is replaced, never
-  /// queued). Zero when the platform does not report it.
+  /// Frames this stream dropped since it started because the encoder or the
+  /// app was still busy with earlier ones. Frames never queue up. Zero when
+  /// the platform does not report it.
   final int droppedFrames;
 }

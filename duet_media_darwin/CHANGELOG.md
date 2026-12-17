@@ -1,3 +1,15 @@
+# 0.13.0
+
+- The detection model sees frames upright.
+- iOS: photos taken in landscape are upright.
+- iOS: frame rates above 30 choose a camera format that has them.
+- iOS: a recording pauses during an interruption, such as a phone call, and goes on
+  in the same file without a gap.
+- iOS: the session closes when its Flutter engine goes away.
+- `sd480` records 640 x 480, and the preset is applied on every start.
+- Streamed frames carry the current rotation, and are dropped while the app is busy
+  with earlier ones.
+
 # 0.12.0
 
 - No change in behavior.
