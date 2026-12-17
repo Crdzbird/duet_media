@@ -86,6 +86,9 @@ internal class CompositeRecordingPipeline(
     /** Recording target for the INSET camera. */
     val secondarySurface: Surface get() = composer.secondarySurface
 
+    /** See [RecordingEngine.failure]. */
+    val failure: String? get() = recorder.failure
+
     /** Pauses encoding gaplessly (frames dropped at the muxer). */
     fun pause() = recorder.pause()
 

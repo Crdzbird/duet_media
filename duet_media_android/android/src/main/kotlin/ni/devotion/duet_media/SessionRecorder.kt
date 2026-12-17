@@ -70,7 +70,7 @@ internal class SessionRecorder(
     }
 
     /**
-     * Ends the recording and announces its files. False when none runs; one
+     * Ends the recording and announces its files, then what went wrong. False when none runs; one
      * that is starting is then cancelled.
      */
     fun stop(): Boolean {
@@ -79,9 +79,12 @@ internal class SessionRecorder(
             if (phase == Phase.STARTING) phase = Phase.CANCELLED
             return false
         }
-        val finished = current?.finish().orEmpty()
+        val result = current?.finish()
         ended()
-        announce(finished)
+        announce(result)
+        result?.failures?.forEach {
+            events.sendError("recording_failed", it.message, it.cameraId)
+        }
         return true
     }
 
@@ -90,9 +93,9 @@ internal class SessionRecorder(
      * announced first; a recording that never started leaves no file.
      */
     fun fail(code: String, message: String, cameraId: String? = null) {
-        val finished = if (isRunning) current?.finish().orEmpty() else emptyList()
+        val result = if (isRunning) current?.finish() else null
         if (!isRunning) current?.abandon()
-        announce(finished)
+        announce(result)
         events.sendError(code, message, cameraId)
         ended()
     }
@@ -116,7 +119,7 @@ internal class SessionRecorder(
         if (!isBusy) ended()
     }
 
-    private fun announce(finished: List<ActiveRecording.Take>) = finished.forEach {
+    private fun announce(result: ActiveRecording.Result?) = result?.playable?.forEach {
         events.sendVideoFileReady(it.file.path, it.cameraId)
     }
 

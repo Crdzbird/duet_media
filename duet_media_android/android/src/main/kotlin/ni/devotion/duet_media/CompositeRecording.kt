@@ -49,6 +49,7 @@ private class CompositeEngine(
     private val pipeline: CompositeRecordingPipeline,
 ) : RecordingEngine {
     override val surface: Surface get() = pipeline.primarySurface
+    override val failure: String? get() = pipeline.failure
     override fun start() = Unit
     override fun pause() = pipeline.pause()
     override fun resume() = pipeline.resume()

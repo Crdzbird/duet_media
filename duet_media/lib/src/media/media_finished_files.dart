@@ -2,6 +2,7 @@ import 'dart:async';
 
 import 'package:duet_media/src/media/media_recording.dart';
 import 'package:duet_media_platform_interface/duet_media_platform_interface.dart';
+import 'package:flutter/services.dart' show PlatformException;
 
 /// Records, and waits for the finished files.
 abstract class MediaFinishedFiles extends MediaRecording {
@@ -20,9 +21,7 @@ abstract class MediaFinishedFiles extends MediaRecording {
   /// The listener is attached before the stop is sent, because the event
   /// can land before the stop call returns.
   ///
-  /// Throws [TimeoutException] if no file arrives within [timeout] (a
-  /// recording that produced nothing playable never emits one), and
-  /// rethrows whatever [stopRecording] throws. A dual-camera recording
+  /// Throws the same as [stopRecordingAndAwaitFiles]. A dual-camera recording
   /// that is not composited produces one file per camera; this returns
   /// whichever finishes first, so use [stopRecordingAndAwaitFiles] there.
   Future<VideoFileReady> stopRecordingAndAwaitFile({
@@ -44,17 +43,27 @@ abstract class MediaFinishedFiles extends MediaRecording {
   /// ```
   ///
   /// Throws [TimeoutException] when fewer than [count] files arrive within
-  /// [timeout], and rethrows whatever [stopRecording] throws.
+  /// [timeout], a [PlatformException] as soon as the platform reports that a
+  /// file is missing, and whatever [stopRecording] throws.
   Future<List<VideoFileReady>> stopRecordingAndAwaitFiles({
     required int count,
     Duration timeout = const Duration(seconds: 10),
   }) async {
     final files = <VideoFileReady>[];
     final arrived = Completer<void>();
-    final subscription = videoFileStream.listen((file) {
-      files.add(file);
-      if (files.length >= count && !arrived.isCompleted) arrived.complete();
-    });
+    arrived.future.ignore();
+    void onEvent(DuetCaptureEvent event) {
+      if (arrived.isCompleted) return;
+      if (event is VideoFileReady) files.add(event);
+      if (files.length >= count) return arrived.complete();
+      if (event is! CaptureError) return;
+      if (event.code != DuetErrorCode.recordingFailed) return;
+      arrived.completeError(
+        PlatformException(code: event.code!, message: event.message),
+      );
+    }
+
+    final subscription = captureEventStream.listen(onEvent);
     try {
       await stopRecording();
       await arrived.future.timeout(timeout);

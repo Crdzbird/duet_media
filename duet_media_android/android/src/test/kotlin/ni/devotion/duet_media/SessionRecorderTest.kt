@@ -16,7 +16,10 @@ import org.mockito.Mockito.verify
 import org.mockito.Mockito.verifyNoInteractions
 
 internal class SessionRecorderTest {
-    private class Engine(private val playable: Boolean = true) : RecordingEngine {
+    private class Engine(
+        private val playable: Boolean = true,
+        override val failure: String? = null,
+    ) : RecordingEngine {
         val calls = mutableListOf<String>()
         override val surface: Surface = mock(Surface::class.java)
         override fun start() {
@@ -138,5 +141,25 @@ internal class SessionRecorderTest {
         assertTrue(recorder.isRunning)
         assertEquals(listOf("start"), engine.calls)
         verify(events, times(1)).onRecordingEnded()
+    }
+
+    @Test
+    fun `a cut short recording is announced, then its failure`() {
+        val (file) = prepare(Engine(failure = "No space left"))
+        recorder.start()
+        recorder.stop()
+        val order = inOrder(events)
+        order.verify(events).sendVideoFileReady(file.path, "0")
+        order.verify(events).sendError("recording_failed", "No space left", "0")
+    }
+
+    @Test
+    fun `a recording without a file is a failure`() {
+        prepare(Engine(playable = false), Engine())
+        recorder.start()
+        recorder.stop()
+        val message = "The recording has no video that can be played"
+        verify(events).sendError("recording_failed", message, "0")
+        verify(events, never()).sendError("recording_failed", message, "1")
     }
 }

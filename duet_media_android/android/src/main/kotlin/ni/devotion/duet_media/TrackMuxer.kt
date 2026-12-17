@@ -60,13 +60,17 @@ internal class TrackMuxer(
         return true
     }
 
-    /** Stops the muxer (finalizing the file when [finalize]) and releases it. */
+    /**
+     * Releases the muxer, after finishing the file when [finalize]. True when
+     * the file was finished and can be played.
+     */
     @Synchronized
-    fun release(finalize: Boolean) {
-        if (finished) return
+    fun release(finalize: Boolean): Boolean {
+        if (finished) return false
         finished = true
-        runCatching { if (finalize && started) muxer.stop() }
+        val isPlayable = finalize && started && runCatching { muxer.stop() }.isSuccess
         runCatching { muxer.release() }
+        return isPlayable
     }
 
     private fun startWhenComplete() {

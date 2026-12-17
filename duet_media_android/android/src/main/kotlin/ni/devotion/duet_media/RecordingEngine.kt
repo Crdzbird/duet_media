@@ -35,6 +35,9 @@ internal interface RecordingEngine {
     /** Resumes encoding after [pause]. */
     fun resume()
 
+    /** What went wrong after the start, or null. Read it after the stop. */
+    val failure: String? get() = null
+
     /**
      * Stops encoding and releases every resource. Returns true when a
      * playable file was finalized; false means the output is junk and

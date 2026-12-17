@@ -74,7 +74,8 @@ class NativeDetector : AutoCloseable {
         modelPath: String,
         delegatePreference: Int = 0,
         numThreads: Int = 0,
-    ): Boolean = nLoadModel(handle, modelPath, delegatePreference, numThreads)
+    ): Boolean =
+        nLoadModel(handle, modelPath.toByteArray(), delegatePreference, numThreads)
 
     /**
      * Returns the message for the most recent native failure on this context
@@ -83,10 +84,10 @@ class NativeDetector : AutoCloseable {
      * synchronized - call from the same thread that made the failing call,
      * before issuing the next call on this instance.
      */
-    fun lastError(): String = nLastError(handle)
+    fun lastError(): String = String(nLastError(handle))
 
     /** Delegate the loaded model runs on: xnnpack / cpu / none. */
-    fun delegateName(): String = nDelegateName(handle)
+    fun delegateName(): String = String(nDelegateName(handle))
 
     /**
      * Runs object detection on [yPlane]. Returns a flat [FloatArray] of
@@ -171,10 +172,10 @@ class NativeDetector : AutoCloseable {
         ): FloatArray
 
         @JvmStatic
-        external fun nLastError(handle: Long): String
+        external fun nLastError(handle: Long): ByteArray
 
         @JvmStatic
-        external fun nDelegateName(handle: Long): String
+        external fun nDelegateName(handle: Long): ByteArray
 
         /**
          * Whether model-backed object detection can run in this build.
@@ -197,7 +198,7 @@ class NativeDetector : AutoCloseable {
         @JvmStatic
         external fun nLoadModel(
             handle: Long,
-            modelPath: String,
+            modelPathUtf8: ByteArray,
             delegatePreference: Int,
             numThreads: Int,
         ): Boolean

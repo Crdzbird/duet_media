@@ -1,3 +1,5 @@
+import 'dart:io';
+
 import 'package:duet_media/duet_media.dart';
 import 'package:duet_media_example/detection_model.dart';
 import 'package:flutter/foundation.dart';
@@ -12,6 +14,9 @@ import 'package:integration_test/integration_test.dart';
 /// the C headers or the native binding. It prints the inference time, and the
 /// best score per object, so two builds can be compared on the same device.
 ///
+/// The path of the model has an emoji in it, which needs real UTF-8 on the way
+/// to the C++ core.
+///
 /// Run it with `tools/device_tests.sh detection_runtime_test`.
 void main() {
   IntegrationTestWidgetsFlutterBinding.ensureInitialized();
@@ -25,7 +30,10 @@ void main() {
 
     final caps = await media.queryDeviceCapabilities();
     expect(caps.supportsObjectDetection, isTrue);
-    final model = await DetectionModel(onStatus: (_) {}).path();
+    final downloaded = await DetectionModel(onStatus: (_) {}).path();
+    final model =
+        '${File(downloaded).parent.path}/modelo_\u{1F4F7}_\u00f1.tflite';
+    File(downloaded).copySync(model);
 
     await media.initialize(
       mode: SingleCameraMode(cameraId: caps.cameras.first.id),

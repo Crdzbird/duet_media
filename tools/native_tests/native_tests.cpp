@@ -12,6 +12,7 @@
 
 #include "bridge.h"
 #include "detector_context.h"
+#include "model_output.h"
 #include "motion_detector.h"
 #include "resample.h"
 
@@ -66,6 +67,25 @@ std::vector<uint8_t> bgra_frame(uint8_t b, uint8_t g, uint8_t r,
         }
     }
     return f;
+}
+
+void test_model_output_accepts_every_float() {
+    const float nan = std::nanf("");
+    const float inf = HUGE_VALF;
+    CHECK(model_output::slot_count(3.0f, 25) == 3);
+    CHECK(model_output::slot_count(0.0f, 25) == 0);
+    CHECK(model_output::slot_count(40.0f, 25) == 25);
+    CHECK(model_output::slot_count(inf, 25) == 25);
+    CHECK(model_output::slot_count(-1.0f, 25) == 0);
+    CHECK(model_output::slot_count(nan, 25) == 0);
+    CHECK(model_output::class_id(17.0f) == 17);
+    CHECK(model_output::class_id(-1.0f) == -1);
+    CHECK(model_output::class_id(inf) == -1);
+    CHECK(model_output::class_id(nan) == -1);
+    CHECK(model_output::clamp01(0.25f) == 0.25f);
+    CHECK(model_output::clamp01(-3.0f) == 0.0f);
+    CHECK(model_output::clamp01(inf) == 1.0f);
+    CHECK(model_output::clamp01(nan) == 0.0f);
 }
 
 void test_context_lifecycle() {
@@ -747,6 +767,7 @@ int main(int argc, char** argv) {
         run_bench();
         return 0;
     }
+    test_model_output_accepts_every_float();
     test_context_lifecycle();
     test_first_frame_reports_no_motion();
     test_identical_frames_report_no_motion();
