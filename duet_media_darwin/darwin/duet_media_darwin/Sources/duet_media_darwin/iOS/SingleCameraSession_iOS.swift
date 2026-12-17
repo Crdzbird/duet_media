@@ -751,10 +751,17 @@ final class SingleCameraSession: NSObject, CameraSessionProtocol {
         // Fresh analysis, fresh photo cadence gate.
         lastAutoPhotoNs = 0
         let stream = config.stream
+        let lensDirection = lensDirection
         let analyzer = FrameAnalyzer(
             flutterApi: flutterApi,
             lensDirection: lensDirection,
-            cameraId: cameraId
+            cameraId: cameraId,
+            uprightRotation: { [weak self] in
+                uprightRotationDegrees(
+                    lensDirection: lensDirection,
+                    displayRotationDegrees: self?.displayRotationDegrees ?? 0
+                )
+            }
         ) { [weak self] actions in
             self?.handleDetectionEvent(actions: actions, stream: stream)
         }

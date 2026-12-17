@@ -38,7 +38,9 @@ func check(_ condition: Bool, _ message: String) {
     exit(1)
 }
 
-func pixelBuffer(_ path: String, side: Int) -> CVPixelBuffer {
+/// The photo as a camera delivers it: turn it clockwise by `turn` degrees to see
+/// it upright.
+func pixelBuffer(_ path: String, side: Int, turn: Int = 0) -> CVPixelBuffer {
     let source = CGImageSourceCreateWithURL(URL(fileURLWithPath: path) as CFURL, nil)!
     let image = CGImageSourceCreateImageAtIndex(source, 0, nil)!
     var buffer: CVPixelBuffer?
@@ -52,6 +54,10 @@ func pixelBuffer(_ path: String, side: Int) -> CVPixelBuffer {
         bitmapInfo: CGImageAlphaInfo.premultipliedFirst.rawValue
             | CGBitmapInfo.byteOrder32Little.rawValue
     )!
+    let half = CGFloat(side) / 2
+    context.translateBy(x: half, y: half)
+    context.rotate(by: CGFloat(turn) * .pi / 180)
+    context.translateBy(x: -half, y: -half)
     context.draw(image, in: CGRect(x: 0, y: 0, width: side, height: side))
     return buffer!
 }
@@ -64,7 +70,8 @@ DetectionRuntime.connect()
 
 /// Feeds the photo until `count` results arrived.
 func analyze(
-    _ config: ApiFrameAnalysisConfig, count: Int
+    _ config: ApiFrameAnalysisConfig, count: Int, frame: CVPixelBuffer = photo,
+    turn: Int = 0
 ) -> (results: [ApiAnalysisResult], events: [ApiDetectionActionConfig], errors: [String], stats: ApiCameraPerfStats) {
     let messenger = Messenger()
     let lock = NSLock()
@@ -72,7 +79,8 @@ func analyze(
     var errors: [String] = []
     let analyzer = FrameAnalyzer(
         flutterApi: DuetMediaFlutterApi(binaryMessenger: messenger),
-        lensDirection: .back, cameraId: "test"
+        lensDirection: .back, cameraId: "test",
+        uprightRotation: { Int64(turn) }
     ) { actions in
         lock.withLock { events.append(actions) }
     }
@@ -82,7 +90,7 @@ func analyze(
     analyzer.configure(config: config)
     let deadline = Date(timeIntervalSinceNow: 30)
     while messenger.results.count < count, Date() < deadline {
-        analyzer.analyzeBGRAPixelBuffer(photo)
+        analyzer.analyzeBGRAPixelBuffer(frame)
         RunLoop.main.run(until: Date(timeIntervalSinceNow: 0.02))
     }
     return lock.withLock { (messenger.results, events, errors, analyzer.perfStats()) }
@@ -108,6 +116,23 @@ if linked {
     }
     check(run.events.count == 1, "one event inside the debounce time, got \(run.events)")
     check(run.events[0].takePhoto == true, "the default action")
+
+    let upright = run.results[0].detections!.first!
+    for turn in [90, 180, 270] {
+        let frame = pixelBuffer(arguments[2], side: 640, turn: turn)
+        let blind = analyze(config, count: 1, frame: frame)
+        let turned = analyze(config, count: 1, frame: frame, turn: turn)
+        let before = blind.results[0].objectClassId == 0 ? blind.results[0].objectScore : 0
+        let result = turned.results[0]
+        print("photo turned by \(turn): person \(before) as it is, \(result.objectScore) upright")
+        check(abs(result.objectScore - run.results[0].objectScore) < 0.05, "as sure as upright")
+        let box = result.detections!.first!
+        let height = turn == 180 ? box.ymax - box.ymin : box.xmax - box.xmin
+        check(abs(height - (upright.ymax - upright.ymin)) < 0.05, "the box lies as the frame")
+        let start = [90: box.ymin, 180: 1 - box.xmax, 270: box.ymin][turn]!
+        let expected = turn == 90 ? 1 - upright.xmax : upright.xmin
+        check(abs(start - expected) < 0.05, "box \(box), upright \(upright)")
+    }
 
     var override = config
     let record = ApiDetectionActionConfig(startRecording: true)

@@ -155,18 +155,22 @@ final class FrameAnalyzer {
     private var runLength: Int = 0
 
     private(set) var isAnalyzing: Bool = false
+    /// The clockwise turn that makes the current frame upright.
+    private let uprightRotation: () -> Int64
 
     init(
         flutterApi: DuetMediaFlutterApi,
         lensDirection: ApiLensDirection,
         cameraId: String,
         sharedQueue: DispatchQueue? = nil,
+        uprightRotation: @escaping () -> Int64 = { 0 },
         onDetectionEvent: @escaping (ApiDetectionActionConfig) -> Void = { _ in }
     ) {
         self.flutterApi = flutterApi
         self.lensDirection = lensDirection
         self.cameraId = cameraId
         self.onDetectionEvent = onDetectionEvent
+        self.uprightRotation = uprightRotation
         self.detectorContext = detector_create()
         self.analysisQueue = sharedQueue ?? DispatchQueue(
             label: "ni.devotion.duet_media.analysis.\(cameraId)",
@@ -523,6 +527,7 @@ final class FrameAnalyzer {
         }
         if runModel {
             lastInferenceUptime = nowUptime
+            detector_set_rotation(detectorContext, Int32(uprightRotation()))
             let (winner, boxes) = detectObjects(
                 bgra: bgra, width: width, height: height,
                 bytesPerRow: bytesPerRow

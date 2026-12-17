@@ -62,6 +62,8 @@ class FrameAnalyzer(
     private val lensDirection: ApiLensDirection,
     private val onDetectionEvent: (Long) -> Unit = {},
     private val onModelLoadError: (String) -> Unit = {},
+    /** The clockwise turn that makes the current frame upright. */
+    private val uprightRotation: () -> Int = { 0 },
     /**
      * Worker to run native detector calls on. When null this analyzer
      * creates and owns its own thread (single-camera behavior).
@@ -547,6 +549,7 @@ class FrameAnalyzer(
         }
         if (runModel) {
             lastInferenceMs = nowMs
+            detector.setRotation(uprightRotation())
             val dets = detector.detectObjectsYuv(
                 yPlane, uPlane, vPlane, width, height,
                 yRowStride, uvRowStride, uvPixelStride, detectionThreshold,

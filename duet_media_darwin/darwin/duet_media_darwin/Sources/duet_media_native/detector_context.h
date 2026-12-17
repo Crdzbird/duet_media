@@ -31,6 +31,8 @@ struct DetectorContext {
     // Opaque TFLite object-detector state (owned by object_detector.cpp).
     // void* so this header stays free of TFLite headers. nullptr when no model is loaded.
     void* object_detector = nullptr;
+    // Clockwise turn that makes the frames upright: 0, 90, 180 or 270.
+    int32_t rotation = 0;
     // Human-readable message for the most recent failure on this context
     // (empty string when the last operation succeeded). Exposed via
     // detector_last_error(); read it from the same thread that made the

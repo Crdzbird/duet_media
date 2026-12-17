@@ -151,6 +151,11 @@ static jbyteArray nativeDelegateName(JNIEnv* env, jclass /*cls*/,
     return utf8Bytes(env, detector_delegate_name(asContext(handle)));
 }
 
+static void nativeSetRotation(JNIEnv* /*env*/, jclass /*cls*/, jlong handle,
+                              jint degrees) {
+    detector_set_rotation(asContext(handle), degrees);
+}
+
 // Handle-free by design: whether the TFLite runtime is packaged in this app
 // is a property of the process, not of any one stream, so capability queries
 // can ask it without first creating a detector context.
@@ -362,6 +367,11 @@ static const JNINativeMethod gMethods[] = {
         "nLoadModel",
         "(J[BII)Z",
         reinterpret_cast<void*>(nativeLoadModel)
+    },
+    {
+        "nSetRotation",
+        "(JI)V",
+        reinterpret_cast<void*>(nativeSetRotation)
     },
     {
         "nDelegateName",

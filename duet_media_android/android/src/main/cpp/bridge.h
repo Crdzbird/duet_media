@@ -209,6 +209,14 @@ FFI_PLUGIN_EXPORT const char* detector_delegate_name(
     const DetectorContext* ctx
 );
 
+/// Tells the detector which clockwise turn in degrees makes the next frames
+/// upright. The model then sees them upright. Boxes always refer to the frame
+/// as it was passed in. Motion detection ignores the rotation.
+FFI_PLUGIN_EXPORT void detector_set_rotation(
+    DetectorContext* ctx,
+    int32_t degrees
+);
+
 /// Runs object detection on a Y-plane (expanded to RGB and resized to the
 /// model input internally). Writes up to `max_out` detections with
 /// score >= threshold into `out`, returns the number written. Returns 0 if no
