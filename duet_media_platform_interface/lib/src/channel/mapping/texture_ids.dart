@@ -13,5 +13,6 @@ extension TextureIdsToModel on ApiTextureIds {
     primaryHeight: primaryHeight ?? 1080,
     secondaryWidth: secondaryWidth ?? 1920,
     secondaryHeight: secondaryHeight ?? 1080,
+    texturesAreUpright: texturesAreUpright ?? false,
   );
 }

@@ -179,7 +179,11 @@ RotatedBox(
 );
 ```
 
-`DuetCameraView` does this for you. It reads the rotation, the lens, the
+On Android 9 and older Flutter already turns the texture by the sensor
+orientation and `textures.texturesAreUpright` is true. Leave the sensor
+orientation out of the rotation there.
+
+`DuetCameraView` does all of this for you. It reads the rotation, the lens, the
 zoom range and the active camera from a `DuetCameraController` and
 rebuilds when any of them changes:
 

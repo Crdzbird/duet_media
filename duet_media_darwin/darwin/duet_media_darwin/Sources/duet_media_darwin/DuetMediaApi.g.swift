@@ -874,6 +874,9 @@ struct ApiTextureIds: Hashable, CustomStringConvertible {
   var secondaryWidth: Int64? = nil
   /// Resolution height of the secondary camera stream.
   var secondaryHeight: Int64? = nil
+  /// Whether Flutter applies the rotation and mirroring of the camera to the
+  /// textures. Null is the same as false.
+  var texturesAreUpright: Bool? = nil
 
 
   // swift-format-ignore: AlwaysUseLowerCamelCase
@@ -886,6 +889,7 @@ struct ApiTextureIds: Hashable, CustomStringConvertible {
     let primaryHeight: Int64? = nilOrValue(pigeonVar_list[5])
     let secondaryWidth: Int64? = nilOrValue(pigeonVar_list[6])
     let secondaryHeight: Int64? = nilOrValue(pigeonVar_list[7])
+    let texturesAreUpright: Bool? = nilOrValue(pigeonVar_list[8])
 
     return ApiTextureIds(
       primary: primary,
@@ -895,7 +899,8 @@ struct ApiTextureIds: Hashable, CustomStringConvertible {
       primaryWidth: primaryWidth,
       primaryHeight: primaryHeight,
       secondaryWidth: secondaryWidth,
-      secondaryHeight: secondaryHeight
+      secondaryHeight: secondaryHeight,
+      texturesAreUpright: texturesAreUpright
     )
   }
   func toList() -> [Any?] {
@@ -908,13 +913,14 @@ struct ApiTextureIds: Hashable, CustomStringConvertible {
       primaryHeight,
       secondaryWidth,
       secondaryHeight,
+      texturesAreUpright,
     ]
   }
   static func == (lhs: ApiTextureIds, rhs: ApiTextureIds) -> Bool {
     if Swift.type(of: lhs) != Swift.type(of: rhs) {
       return false
     }
-    return DuetMediaApiPigeonInternal.deepEquals(lhs.primary, rhs.primary) && DuetMediaApiPigeonInternal.deepEquals(lhs.secondary, rhs.secondary) && DuetMediaApiPigeonInternal.deepEquals(lhs.primaryOrientation, rhs.primaryOrientation) && DuetMediaApiPigeonInternal.deepEquals(lhs.secondaryOrientation, rhs.secondaryOrientation) && DuetMediaApiPigeonInternal.deepEquals(lhs.primaryWidth, rhs.primaryWidth) && DuetMediaApiPigeonInternal.deepEquals(lhs.primaryHeight, rhs.primaryHeight) && DuetMediaApiPigeonInternal.deepEquals(lhs.secondaryWidth, rhs.secondaryWidth) && DuetMediaApiPigeonInternal.deepEquals(lhs.secondaryHeight, rhs.secondaryHeight)
+    return DuetMediaApiPigeonInternal.deepEquals(lhs.primary, rhs.primary) && DuetMediaApiPigeonInternal.deepEquals(lhs.secondary, rhs.secondary) && DuetMediaApiPigeonInternal.deepEquals(lhs.primaryOrientation, rhs.primaryOrientation) && DuetMediaApiPigeonInternal.deepEquals(lhs.secondaryOrientation, rhs.secondaryOrientation) && DuetMediaApiPigeonInternal.deepEquals(lhs.primaryWidth, rhs.primaryWidth) && DuetMediaApiPigeonInternal.deepEquals(lhs.primaryHeight, rhs.primaryHeight) && DuetMediaApiPigeonInternal.deepEquals(lhs.secondaryWidth, rhs.secondaryWidth) && DuetMediaApiPigeonInternal.deepEquals(lhs.secondaryHeight, rhs.secondaryHeight) && DuetMediaApiPigeonInternal.deepEquals(lhs.texturesAreUpright, rhs.texturesAreUpright)
   }
 
   func hash(into hasher: inout Hasher) {
@@ -927,10 +933,11 @@ struct ApiTextureIds: Hashable, CustomStringConvertible {
     DuetMediaApiPigeonInternal.deepHash(value: primaryHeight, hasher: &hasher)
     DuetMediaApiPigeonInternal.deepHash(value: secondaryWidth, hasher: &hasher)
     DuetMediaApiPigeonInternal.deepHash(value: secondaryHeight, hasher: &hasher)
+    DuetMediaApiPigeonInternal.deepHash(value: texturesAreUpright, hasher: &hasher)
   }
 
   public var description: String {
-    return "ApiTextureIds(primary: \(String(describing: primary)), secondary: \(String(describing: secondary)), primaryOrientation: \(String(describing: primaryOrientation)), secondaryOrientation: \(String(describing: secondaryOrientation)), primaryWidth: \(String(describing: primaryWidth)), primaryHeight: \(String(describing: primaryHeight)), secondaryWidth: \(String(describing: secondaryWidth)), secondaryHeight: \(String(describing: secondaryHeight)))"
+    return "ApiTextureIds(primary: \(String(describing: primary)), secondary: \(String(describing: secondary)), primaryOrientation: \(String(describing: primaryOrientation)), secondaryOrientation: \(String(describing: secondaryOrientation)), primaryWidth: \(String(describing: primaryWidth)), primaryHeight: \(String(describing: primaryHeight)), secondaryWidth: \(String(describing: secondaryWidth)), secondaryHeight: \(String(describing: secondaryHeight)), texturesAreUpright: \(String(describing: texturesAreUpright)))"
   }
 }
 

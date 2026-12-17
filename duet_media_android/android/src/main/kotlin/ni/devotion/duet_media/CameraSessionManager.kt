@@ -651,6 +651,7 @@ class CameraSessionManager(
             primaryOrientation = sensorOrientation.toLong(),
             primaryWidth = resolution.width.toLong(),
             primaryHeight = resolution.height.toLong(),
+            texturesAreUpright = producer.handlesCropAndRotation(),
         )
     }
 
@@ -728,6 +729,7 @@ class CameraSessionManager(
             primaryHeight = primarySize.height.toLong(),
             secondaryWidth = secondarySize.width.toLong(),
             secondaryHeight = secondarySize.height.toLong(),
+            texturesAreUpright = primaryProducer.handlesCropAndRotation(),
         )
     }
 
