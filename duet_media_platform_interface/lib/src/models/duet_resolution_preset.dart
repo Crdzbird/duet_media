@@ -1,7 +1,7 @@
 /// Resolution presets for video capture.
 enum DuetResolutionPreset {
-  /// 480p (854x480).
-  sd480(854, 480),
+  /// 480p (640x480).
+  sd480(640, 480),
 
   /// 720p (1280x720).
   hd720(1280, 720),

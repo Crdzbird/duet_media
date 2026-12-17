@@ -45,6 +45,16 @@ public class DuetMediaPlugin: NSObject, FlutterPlugin, DuetMediaHostApi {
 
         instance.observeInterfaceOrientation()
         instance.observeAppBackgrounding()
+        registrar.publish(instance)
+    }
+
+    /// Closes the camera when its Flutter engine goes away, for example in an
+    /// app that shows Flutter in one screen and did not dispose the controller.
+    public func detachFromEngine(for registrar: FlutterPluginRegistrar) {
+        NotificationCenter.default.removeObserver(self)
+        guard let coordinator else { return }
+        self.coordinator = nil
+        cameraQueue.async { coordinator.dispose() }
     }
 
     /// Finalizes an in-flight recording when the app backgrounds.

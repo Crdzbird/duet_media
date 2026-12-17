@@ -55,6 +55,9 @@ final class FrameAnalyzer {
     private var perfAnalyzedFpsEma = 0.0
     private var perfNativeUsEma = 0.0
     private var perfLastStart: UInt64 = 0
+    /// What the loaded model runs on. Copied after each load, because the C++
+    /// context belongs to the analysis queue.
+    private var activeDelegate = "none"
 
     /// Snapshot of this analyzer's rolling measurements. Any thread.
     func perfStats() -> ApiCameraPerfStats {
@@ -67,10 +70,20 @@ final class FrameAnalyzer {
             analyzedFps: perfAnalyzedFpsEma,
             stagingCopyUs: 0,
             nativeAnalysisUs: perfNativeUsEma,
-            activeDelegate: detector_delegate_name(detectorContext)
-                .map { String(cString: $0) },
+            activeDelegate: activeDelegate,
             effectiveSkipFrames: Int64(effectiveSkip)
         )
+    }
+
+    /// Must run on `analysisQueue`.
+    private func loadModel(_ path: String, delegate: Int32, threads: Int32) -> Bool {
+        let loaded = detector_load_model(detectorContext, path, delegate, threads) != 0
+        let name = detector_delegate_name(detectorContext)
+            .map { String(cString: $0) } ?? "none"
+        busyLock.lock()
+        activeDelegate = name
+        busyLock.unlock()
+        return loaded
     }
 
     private static func ema(_ current: Double, _ sample: Double) -> Double {
@@ -261,8 +274,9 @@ final class FrameAnalyzer {
             detector_reset(self.detectorContext)
 
             if let path = modelPath {
-                self.modelLoaded =
-                    detector_load_model(self.detectorContext, path, delegate, threads) != 0
+                self.modelLoaded = self.loadModel(
+                    path, delegate: delegate, threads: threads
+                )
                 if !self.modelLoaded {
                     // Per-context message from the C library, read on this
                     // thread immediately after the failing call (the bridge
@@ -305,9 +319,10 @@ final class FrameAnalyzer {
             }
             self.runClassId = -1
             self.runLength = 0
-            let loaded = detector_load_model(
-                self.detectorContext, path, self.delegatePreference,
-                self.analysisThreads) != 0
+            let loaded = self.loadModel(
+                path, delegate: self.delegatePreference,
+                threads: self.analysisThreads
+            )
             if loaded {
                 self.modelLoaded = true
                 onDone(true, "")
