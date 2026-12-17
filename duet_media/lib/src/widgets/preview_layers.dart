@@ -41,6 +41,7 @@ final class PreviewLayers extends StatelessWidget {
           textureId: textureId,
           quarterTurns: preview.quarterTurns,
           mirrored: preview.mirror,
+          applied: preview.appliedTransform,
           overlay: preview.overlay,
         ),
         if (position != null)

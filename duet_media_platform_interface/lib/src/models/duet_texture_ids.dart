@@ -16,6 +16,7 @@ final class DuetTextureIds extends Equatable {
     this.primaryHeight = 1080,
     this.secondaryWidth = 1920,
     this.secondaryHeight = 1080,
+    this.texturesAreUpright = false,
   });
 
   /// Texture ID for the primary camera (or the only camera in single mode).
@@ -44,6 +45,13 @@ final class DuetTextureIds extends Equatable {
 
   /// Resolution height of the secondary camera stream in pixels.
   final int secondaryHeight;
+
+  /// Whether Flutter already rotates and mirrors the textures as the camera
+  /// asks, which it does on Android 9 and older.
+  ///
+  /// `DuetCameraPreview` takes care of it. An app that shows a `Texture` itself
+  /// must not rotate it by the sensor orientation again.
+  final bool texturesAreUpright;
 
   /// Whether this represents a dual-camera session.
   bool get isDualCamera => secondary != null;
@@ -76,5 +84,6 @@ final class DuetTextureIds extends Equatable {
     primaryHeight,
     secondaryWidth,
     secondaryHeight,
+    texturesAreUpright,
   ];
 }
