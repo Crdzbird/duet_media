@@ -102,9 +102,13 @@ This writes the Dart, Kotlin and Swift side.
 | `tools/release_jni_check.sh` | R8 keeps the native methods | Android SDK |
 | `tools/native_bench/run_android.sh`, `run_apple.sh` | Times the detector on one photo | device, or Mac |
 
-An emulator reports no pair of cameras that can run together. For a debug build
-`adb shell setprop log.tag.DuetForceDual DEBUG` makes the plugin try it anyway,
-which works on the Android 16 image. `tools/device_tests.sh` sets it for emulators.
+An emulator reports no pair of cameras that can run together. This makes a debug
+build try it anyway, which works on the Android 16 image. `tools/device_tests.sh`
+does it for emulators.
+
+```bash
+adb shell setprop log.tag.DuetForceDual DEBUG
+```
 
 Measurements are in [`baselines/`](../baselines). Releasing is described in
 [`PUBLISHING.md`](../PUBLISHING.md).
