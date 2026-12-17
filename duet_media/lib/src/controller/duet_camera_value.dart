@@ -6,15 +6,12 @@ import 'package:flutter/foundation.dart' show immutable;
 /// Immutable snapshot of everything a camera UI renders, published by
 /// `DuetCameraController`.
 ///
-/// The lifecycle fields ([state] and the `is*` getters derived from it)
-/// mirror the NATIVE session state - the controller never hand-tracks
-/// recording flags, so a thermal auto-stop or a detection-triggered
-/// recording is reflected here exactly like a manual one. Control fields
-/// ([zoom], [torchEnabled], ...) track the last value the controller sent.
+/// [state] is what native code reports, so a recording that a detection
+/// started or that heat stopped shows here like a manual one. Control fields
+/// ([zoom], [torchEnabled], ...) hold the last value the controller sent.
 @immutable
 class DuetCameraValue with CameraValueChecks, CameraValueCopy {
-  /// Creates a value snapshot; see [DuetCameraValue.uninitialized] for
-  /// the starting state.
+  /// Creates a snapshot.
   const DuetCameraValue({
     this.isInitialized = false,
     this.textureIds,
@@ -33,6 +30,7 @@ class DuetCameraValue with CameraValueChecks, CameraValueCopy {
     this.lastInfo,
     this.lastPhotoPath,
     this.lastVideoPath,
+    this.lastVideo,
   });
 
   /// The state before `DuetCameraController.initialize` completes.
@@ -78,16 +76,14 @@ class DuetCameraValue with CameraValueChecks, CameraValueCopy {
   /// Whether focus is locked (`DuetCameraController.setFocusMode`).
   final bool focusLocked;
 
-  /// Whether auto-exposure is locked
-  /// (`DuetCameraController.setExposureMode`).
+  /// Whether exposure is locked (`DuetCameraController.setExposureMode`).
   final bool exposureLocked;
 
   /// The display rotation in degrees: 0, 90, 180 or 270.
   final int deviceRotationDegrees;
 
-  /// The most recent capture error, sticky until the next error or
-  /// `DuetCameraController.clearError`. Errors that change the lifecycle
-  /// also surface through [state] as [DuetError].
+  /// The most recent error, until `DuetCameraController.clearError`. Errors
+  /// that end the session also show in [state] as [DuetError].
   final CaptureError? lastError;
 
   /// The most recent informational notice (e.g. thermal degradation).
@@ -98,4 +94,7 @@ class DuetCameraValue with CameraValueChecks, CameraValueCopy {
 
   /// Path of the most recent finalized recording.
   final String? lastVideoPath;
+
+  /// The most recent finalized recording, with its poster image and camera.
+  final VideoFileReady? lastVideo;
 }

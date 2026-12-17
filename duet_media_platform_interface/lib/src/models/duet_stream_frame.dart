@@ -27,7 +27,8 @@ final class DuetStreamFrame {
   /// Height of the encoded image (after any downscale).
   final int height;
 
-  /// Clockwise rotation to apply for upright display (0/90/180/270).
+  /// Clockwise rotation that shows this frame upright (0/90/180/270). It
+  /// includes how the screen was turned when the frame was sent.
   final int rotationDegrees;
 
   /// Source camera id (relevant in dual mode).

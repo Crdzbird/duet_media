@@ -108,6 +108,7 @@ internal class CameraUnit(
         ownerHandler = handler,
         frameHandler = frameHandler,
         thermal = thermal,
+        displayRotation = { manager.displayRotationDegrees },
         host = object : FrameFeed.Host {
             override val sessionSize get() = PixelSize(resolution.width, resolution.height)
             override val isDual get() = owner.isDual

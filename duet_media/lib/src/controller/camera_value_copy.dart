@@ -24,6 +24,7 @@ mixin CameraValueCopy {
     Object? lastInfo = _unset,
     Object? lastPhotoPath = _unset,
     Object? lastVideoPath = _unset,
+    Object? lastVideo = _unset,
   }) => DuetCameraValue(
     isInitialized: isInitialized ?? _value.isInitialized,
     textureIds: textureIds == _unset
@@ -55,6 +56,9 @@ mixin CameraValueCopy {
     lastVideoPath: lastVideoPath == _unset
         ? _value.lastVideoPath
         : lastVideoPath as String?,
+    lastVideo: lastVideo == _unset
+        ? _value.lastVideo
+        : lastVideo as VideoFileReady?,
   );
 
   DuetCameraValue get _value => this as DuetCameraValue;

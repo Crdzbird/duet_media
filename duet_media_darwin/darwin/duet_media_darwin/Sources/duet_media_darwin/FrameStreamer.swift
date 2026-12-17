@@ -33,7 +33,8 @@ final class FrameStreamer {
 
     private let flutterApi: DuetMediaFlutterApi
     private let cameraId: String
-    private let rotationDegrees: Int64?
+    /// The clockwise turn that makes the current frame upright.
+    private let uprightRotation: () -> Int64
 
     /// Created once and reused for every encoded frame.
     private let ciContext = CIContext()
@@ -71,11 +72,11 @@ final class FrameStreamer {
     init(
         flutterApi: DuetMediaFlutterApi,
         cameraId: String,
-        rotationDegrees: Int64?
+        uprightRotation: @escaping () -> Int64
     ) {
         self.flutterApi = flutterApi
         self.cameraId = cameraId
-        self.rotationDegrees = rotationDegrees
+        self.uprightRotation = uprightRotation
         self.encodeQueue = DispatchQueue(
             label: "com.duetMedia.frameStreamer.encode.\(cameraId)",
             qos: .utility
@@ -199,7 +200,7 @@ final class FrameStreamer {
             jpegBytes: FlutterStandardTypedData(bytes: jpegData),
             width: Int64(image.extent.width.rounded()),
             height: Int64(image.extent.height.rounded()),
-            rotationDegrees: rotationDegrees,
+            rotationDegrees: uprightRotation(),
             cameraId: cameraId,
             timestampMs: Int64(Date().timeIntervalSince1970 * 1000),
             sourceWidth: Int64(sourceWidth),
