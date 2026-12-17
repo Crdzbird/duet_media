@@ -1,4 +1,5 @@
 #include "object_detector.h"
+#include "model_output.h"
 #include "detector_context.h"
 #include "resample.h"
 
@@ -61,9 +62,7 @@ struct TfState {
     gn_resample::Scratch scratch;
 };
 
-inline float clamp01(float v) {
-    return v < 0.0f ? 0.0f : (v > 1.0f ? 1.0f : v);
-}
+using model_output::clamp01;
 
 /// printf-style write into ctx->last_error (truncated to the buffer size).
 /// Read back via detector_last_error() from the same thread.
@@ -169,8 +168,7 @@ int32_t run_and_parse(
     // the rest is stale arena memory from previous invocations. Without this
     // clamp a low threshold can resurrect prior-frame boxes as phantom
     // detections.
-    const int32_t valid = static_cast<int32_t>(count_d[0]);
-    if (valid >= 0 && valid < num) num = valid;
+    num = model_output::slot_count(count_d[0], num);
 
     // Inverse letterbox transform: model coords are normalized over the full
     // input (in_w x in_h); the original frame occupies [x0, x0+w) x [y0, y0+h)
@@ -185,9 +183,10 @@ int32_t run_and_parse(
 
     int32_t written = 0;
     for (int32_t i = 0; i < num && written < max_out; ++i) {
-        if (scores[i] < threshold) continue;
+        const int32_t class_id = model_output::class_id(classes[i]);
+        if (class_id < 0 || !(scores[i] >= threshold)) continue;
         Detection& d = out[written++];
-        d.class_id = static_cast<int32_t>(classes[i]);
+        d.class_id = class_id;
         d.score = scores[i];
         d.ymin = clamp01((boxes_d[i * 4 + 0] * in_h - pad_y) * inv_h);
         d.xmin = clamp01((boxes_d[i * 4 + 1] * in_w - pad_x) * inv_w);

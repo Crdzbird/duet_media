@@ -104,8 +104,8 @@ abstract final class DuetErrorCode {
   /// errors, failed recorder start).
   static const recordingError = 'recording_error';
 
-  /// An in-flight recording failed and was finalized early (iOS asset
-  /// writer error).
+  /// A recording is cut short or has no file, for example because the storage
+  /// is full. A file that can still be played is announced before this.
   static const recordingFailed = 'recording_failed';
 
   /// Recording could not start - output setup failed (iOS).
