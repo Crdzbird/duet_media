@@ -1,7 +1,7 @@
 Pod::Spec.new do |s|
   s.name             = 'duet_media_detection'
   # Keep in sync with ../pubspec.yaml `version`.
-  s.version          = '0.13.0'
+  s.version          = '0.14.0'
   s.summary          = 'Adds the on-device detection runtime to duet_media.'
   s.homepage         = 'https://github.com/Crdzbird/duet_media'
   s.license          = { :type => 'MIT', :file => '../LICENSE' }
