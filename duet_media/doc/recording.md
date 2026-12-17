@@ -60,7 +60,9 @@ if (!video.hasAudio) print('recorded without sound');
 Two things happen when a recording starts, and both are deliberate:
 
 - On Android the camera gets a new set of outputs, so the preview stands still for
-  about a quarter of a second.
+  about a quarter of a second, and the video begins about 0.3 seconds after the
+  call. `startRecording` returns before that, and the state is `DuetRecording`
+  from then on. Call it a moment early when the first instant matters.
 - On iOS the microphone already belongs to the session while the preview runs, so
   that a recording starts without such a pause. iOS shows its microphone indicator
   during the preview for that reason. Nothing is recorded until
