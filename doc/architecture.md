@@ -101,6 +101,7 @@ This writes the Dart, Kotlin and Swift side.
 | `tools/detection_free_build.sh`, `tools/detection_free_ios.sh` | An app without the runtime | Android SDK, Mac |
 | `tools/release_jni_check.sh` | R8 keeps the native methods | Android SDK |
 | `tools/native_bench/run_android.sh`, `run_apple.sh` | Times the detector on one photo | device, or Mac |
+| `tools/library_bench/run_android.sh` | duet_media against an old version and other libraries | Android device or emulator |
 
 An emulator reports no pair of cameras that can run together. This makes a debug
 build try it anyway, which works on the Android 16 image. `tools/device_tests.sh`
