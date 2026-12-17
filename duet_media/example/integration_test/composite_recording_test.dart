@@ -2,19 +2,22 @@
 /// frame with a photo of the main camera: the video has to be upright, and
 /// nothing in it may be stretched. Skipped without two cameras at once.
 ///
-/// With `--dart-define=KEEP=true` the videos go to the gallery, to look at them.
+/// Turn the phone before the test to check a sideways recording. With
+/// `--dart-define=KEEP=true` the videos go to the gallery, to look at them.
 library;
-
-import 'dart:math';
 
 import 'package:duet_media/duet_media.dart';
 import 'package:flutter/foundation.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:integration_test/integration_test.dart';
 
+import 'support/picture_parts.dart';
 import 'support/small_picture.dart';
 
 const _keep = bool.fromEnvironment('KEEP');
+
+/// Two pictures of one scene differ by less, a turned one by far more.
+const _sameScene = 15;
 
 void main() {
   IntegrationTestWidgetsFlutterBinding.ensureInitialized();
@@ -47,15 +50,18 @@ void main() {
       final video = await media.stopRecordingAndAwaitFile();
       if (_keep) await media.saveToGallery(video.filePath, album: 'composite');
       final poster = await SmallPicture.read(video.thumbnailPath!);
-      final isSplit = layout == DuetCompositeLayout.sideBySide;
-      final part = isSplit
-          ? const Rectangle(0.0, 0.0, 0.5, 1.0)
-          : const Rectangle(0.0, 0.0, 1.0, 0.6);
-      final difference = poster.differenceTo(photo, part: part);
+      final parts = PictureParts.of(layout, isTall: poster.isTall);
+      final difference = poster.differenceTo(
+        photo,
+        part: parts.video,
+        otherPart: parts.photo,
+      );
       debugPrint(
         'COMPOSITE|${layout.name}|photo=${photo.size}|video=${poster.size}|'
         'difference=${difference.toStringAsFixed(1)}',
       );
+      expect(poster.isTall, photo.isTall);
+      expect(difference, lessThan(_sameScene));
     }
   });
 }

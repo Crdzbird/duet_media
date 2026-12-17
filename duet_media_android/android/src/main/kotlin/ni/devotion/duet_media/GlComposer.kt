@@ -33,11 +33,9 @@ import java.util.concurrent.atomic.AtomicBoolean
  * the default async mode, so a slow/paused inset simply repeats its last
  * frame.
  *
- * Sensor-orientation compensation: each quad's texture coordinates are
- * rotated by the camera's relative rotation (front and back sensors
- * typically differ by 180 deg), so both streams compose upright relative to
- * each other; the muxer's orientation hint (set by the recorder) handles
- * display rotation exactly like a normal recording.
+ * [mainTile] and [insetTile] say where each camera goes, see
+ * [CompositeLayout]. The [SurfaceTexture]s hand out pictures that are already
+ * turned upright for a phone in its natural orientation.
  *
  * Threading: the constructor blocks briefly (EGL init on the GL thread,
  * single-digit ms) so [primarySurface]/[secondarySurface] are ready for
@@ -52,14 +50,8 @@ internal class GlComposer(
     mainCameraHeight: Int,
     insetCameraWidth: Int,
     insetCameraHeight: Int,
-    /** 'pictureInPicture' or 'sideBySide'. */
-    private val layout: String,
-    /** 'topLeft'/'topRight'/'bottomLeft'/'bottomRight'. */
-    private val pipPosition: String,
-    /** Inset width as a fraction of the canvas width (0.15-0.5). */
-    private val pipFraction: Float,
-    /** Extra texcoord rotation of the INSET quad relative to the main. */
-    private val insetRelativeRotationDegrees: Int,
+    private val mainTile: CompositeTile,
+    private val insetTile: CompositeTile,
 ) {
 
     private val thread = HandlerThread("GlComposer").apply { start() }
@@ -218,48 +210,15 @@ internal class GlComposer(
             insetTexture.updateTexImage()
             insetEverLatched = true
         }
+        if (!insetEverLatched && framesRendered <= FRAMES_WITHOUT_INSET) return
 
         GLES20.glViewport(0, 0, canvasWidth, canvasHeight)
         GLES20.glClearColor(0f, 0f, 0f, 1f)
         GLES20.glClear(GLES20.GL_COLOR_BUFFER_BIT)
         GLES20.glUseProgram(program)
 
-        val texMatrix = FloatArray(16)
-        if (layout == "sideBySide") {
-            mainTexture.getTransformMatrix(texMatrix)
-            drawQuad(mainTexId, texMatrix, -1f, 1f, -1f, 1f, 0)
-            if (insetEverLatched) {
-                insetTexture.getTransformMatrix(texMatrix)
-                drawQuad(
-                    insetTexId, texMatrix, 0f, 1f, -1f, 1f,
-                    insetRelativeRotationDegrees,
-                )
-            }
-            // Redraw the main camera on the left half OVER its full-canvas
-            // pass, so the split has no seam artifacts when the inset has
-            // not latched a frame yet.
-            mainTexture.getTransformMatrix(texMatrix)
-            drawQuad(mainTexId, texMatrix, -1f, 0f, -1f, 1f, 0)
-        } else {
-            mainTexture.getTransformMatrix(texMatrix)
-            drawQuad(mainTexId, texMatrix, -1f, 1f, -1f, 1f, 0)
-            if (insetEverLatched) {
-                val margin = 0.04f
-                val w = pipFraction * 2f // NDC width of the inset
-                val h = pipFraction * 2f // canvas + camera share aspect
-                val (left, bottom) = when (pipPosition) {
-                    "topLeft" -> -1f + margin to 1f - margin - h
-                    "topRight" -> 1f - margin - w to 1f - margin - h
-                    "bottomLeft" -> -1f + margin to -1f + margin
-                    else -> 1f - margin - w to -1f + margin // bottomRight
-                }
-                insetTexture.getTransformMatrix(texMatrix)
-                drawQuad(
-                    insetTexId, texMatrix, left, left + w, bottom, bottom + h,
-                    insetRelativeRotationDegrees,
-                )
-            }
-        }
+        drawTile(mainTexId, mainTexture, mainTile)
+        if (insetEverLatched) drawTile(insetTexId, insetTexture, insetTile)
 
         EGLExt.eglPresentationTimeANDROID(
             eglDisplay, eglSurface, mainTexture.timestamp,
@@ -271,29 +230,12 @@ internal class GlComposer(
     private val positions = quadBuffer()
     private val texCoords = quadBuffer()
 
-    /**
-     * Draws one external-texture quad into the NDC rect
-     * [left, right] x [bottom, top], with texture coordinates rotated by
-     * [texRotationDegrees] (relative sensor-orientation compensation).
-     */
-    private fun drawQuad(
-        texId: Int,
-        texMatrix: FloatArray,
-        left: Float,
-        right: Float,
-        bottom: Float,
-        top: Float,
-        texRotationDegrees: Int,
-    ) {
-        positions.refill(left, bottom, right, bottom, left, top, right, top)
-        // Base texcoords rotated in 90 deg steps (bl, br, tl, tr order).
-        when ((texRotationDegrees % 360 + 360) % 360) {
-            90 -> texCoords.refill(1f, 0f, 1f, 1f, 0f, 0f, 0f, 1f)
-            180 -> texCoords.refill(1f, 1f, 0f, 1f, 1f, 0f, 0f, 0f)
-            270 -> texCoords.refill(0f, 1f, 0f, 0f, 1f, 1f, 1f, 0f)
-            else -> texCoords.refill(0f, 0f, 1f, 0f, 0f, 1f, 1f, 1f)
-        }
+    private val texMatrix = FloatArray(16)
 
+    private fun drawTile(texId: Int, texture: SurfaceTexture, tile: CompositeTile) {
+        texture.getTransformMatrix(texMatrix)
+        positions.refill(tile.positions)
+        texCoords.refill(tile.texCoords)
         GLES20.glActiveTexture(GLES20.GL_TEXTURE0)
         GLES20.glBindTexture(GLES11Ext.GL_TEXTURE_EXTERNAL_OES, texId)
         GLES20.glUniformMatrix4fv(texMatrixHandle, 1, false, texMatrix, 0)
@@ -363,7 +305,7 @@ internal class GlComposer(
             .order(ByteOrder.nativeOrder())
             .asFloatBuffer()
 
-    private fun FloatBuffer.refill(vararg values: Float) {
+    private fun FloatBuffer.refill(values: FloatArray) {
         clear()
         put(values)
         flip()
@@ -413,5 +355,8 @@ internal class GlComposer(
 
         /** Four corners with two coordinates each. */
         private const val QUAD_FLOATS = 8
+
+        /** Both cameras start at almost the same time. The video waits this long. */
+        private const val FRAMES_WITHOUT_INSET = 15L
     }
 }
