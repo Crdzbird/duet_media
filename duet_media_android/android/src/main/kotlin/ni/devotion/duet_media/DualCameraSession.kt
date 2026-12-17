@@ -318,6 +318,7 @@ internal class DualCameraSession(
             inset = if (main === back) front else back,
             layout = composite,
             spec = specOf(main, request, files.named("composite")),
+            displayRotation = manager.displayRotationDegrees,
             reportAs = back.cameraId,
         )
     }
