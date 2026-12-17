@@ -56,6 +56,12 @@ final class FrameStreamer {
     /// Frames replaced in the slot before the encoder took them (latest
     /// wins). Guarded by `stateLock`.
     private var droppedFrames: Int64 = 0
+    /// Frames sent to Dart that its listeners have not handled yet. Guarded
+    /// by `stateLock`.
+    private var unanswered = 0
+    /// With this many unanswered frames new ones are dropped, so a slow app
+    /// does not collect frames in memory.
+    private static let maxUnanswered = 2
     /// Stream parameters, replaced whole by `configure`. Guarded by
     /// `stateLock`.
     private var settings = Settings(
@@ -128,6 +134,11 @@ final class FrameStreamer {
         lastEmitUptime = now
 
         stateLock.lock()
+        if unanswered >= Self.maxUnanswered {
+            droppedFrames += 1
+            stateLock.unlock()
+            return
+        }
         // Latest-frame policy: replacing the slot releases (via ARC) any
         // frame the encoder did not get to, so at most one buffer waits here.
         if pendingBuffer != nil {
@@ -208,9 +219,18 @@ final class FrameStreamer {
             droppedFrames: dropped
         )
 
+        addUnanswered(1)
         DispatchQueue.main.async { [weak self] in
-            self?.flutterApi.onStreamFrame(frame: frame) { _ in }
+            self?.flutterApi.onStreamFrame(frame: frame) { _ in
+                self?.addUnanswered(-1)
+            }
         }
+    }
+
+    private func addUnanswered(_ count: Int) {
+        stateLock.lock()
+        unanswered += count
+        stateLock.unlock()
     }
 
     /// One snapshot of the stream parameters.

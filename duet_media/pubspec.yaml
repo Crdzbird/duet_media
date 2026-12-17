@@ -1,7 +1,7 @@
 name: duet_media
 description: >-
   Dual-camera capture: simultaneous front+back preview and recording, on-device TFLite detection with auto-actions, composited PiP recording, and frame streaming.
-version: 0.12.0
+version: 0.13.0
 homepage: https://github.com/Crdzbird/duet_media
 repository: https://github.com/Crdzbird/duet_media
 
@@ -20,9 +20,9 @@ flutter:
         default_package: duet_media_darwin
 
 dependencies:
-  duet_media_android: ^0.12.0
-  duet_media_darwin: ^0.12.0
-  duet_media_platform_interface: ^0.12.0
+  duet_media_android: ^0.13.0
+  duet_media_darwin: ^0.13.0
+  duet_media_platform_interface: ^0.13.0
   flutter:
     sdk: flutter
 

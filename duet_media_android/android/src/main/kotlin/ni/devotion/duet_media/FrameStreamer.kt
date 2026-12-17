@@ -10,6 +10,7 @@ import android.os.Looper
 import android.os.SystemClock
 import android.util.Log
 import java.io.ByteArrayOutputStream
+import java.util.concurrent.atomic.AtomicInteger
 import java.util.concurrent.atomic.AtomicLong
 
 /**
@@ -71,6 +72,9 @@ class FrameStreamer(
     private var generation = 0
 
     private val dropped = AtomicLong()
+
+    /** Frames sent to Dart that its listeners have not handled yet. */
+    private val unanswered = AtomicInteger()
 
     /** Encode-thread cost, logged every [YuvFramePipeline.LOG_INTERVAL_MS]. */
     private val sampleCost = CostMeter()
@@ -139,7 +143,9 @@ class FrameStreamer(
     /**
      * Cheap per-frame gate, called on the camera thread before [offer]:
      * true when the configured fps (times the thermal multiplier) allows
-     * another frame.
+     * another frame. False as well while Dart is still busy with
+     * [MAX_UNANSWERED] frames, so a slow app drops frames instead of
+     * collecting them in memory.
      */
     fun shouldStream(): Boolean {
         if (!isStreaming) return false
@@ -148,6 +154,10 @@ class FrameStreamer(
             return false
         }
         lastFrameMs = now
+        if (unanswered.get() >= MAX_UNANSWERED) {
+            dropped.incrementAndGet()
+            return false
+        }
         return true
     }
 
@@ -255,8 +265,10 @@ class FrameStreamer(
             sourceHeight = plan.source.height.toLong(),
             droppedFrames = dropped.get(),
         )
+        unanswered.incrementAndGet()
         mainHandler.post {
             flutterApi.onStreamFrame(frame) { r ->
+                unanswered.decrementAndGet()
                 if (r.isFailure) Log.w(TAG, "emit failed: ${r.exceptionOrNull()}")
             }
         }
@@ -306,6 +318,7 @@ class FrameStreamer(
         private const val DEFAULT_FPS = 5L
         private const val DEFAULT_JPEG_QUALITY = 70L
         private const val DEFAULT_MAX_WIDTH = 640L
+        private const val MAX_UNANSWERED = 2
 
         /** Auto-stop window for detection-triggered streams (default 10s). */
         const val DETECTION_STREAM_DURATION_MS = 10_000L

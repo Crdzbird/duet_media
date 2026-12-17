@@ -56,7 +56,7 @@ mirrors the native session into one listenable, recording/preview flags
 come from the native state stream (so auto-stops, thermal stops and
 detection-triggered recordings are reflected without app bookkeeping),
 capture events land as `lastError`/`lastInfo`/`lastPhotoPath`/
-`lastVideoPath`, and control calls (zoom, torch, EV, locks) track their
+`lastVideoPath`/`lastVideo`, and control calls (zoom, torch, EV, locks) track their
 last value:
 
 ```dart
