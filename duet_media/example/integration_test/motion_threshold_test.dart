@@ -3,12 +3,11 @@
 /// equal `changePercentage > motionThreshold` for the threshold the caller
 /// set, not for the 0.05 default.
 ///
-/// It needs a camera that sees change. On an Android emulator, set
-/// `hw.camera.back=emulated` (a moving test pattern). Grant the camera
-/// permission while it runs, as tools/hardware_smoke.sh does, and run:
+/// It needs a camera that sees change. On an Android emulator that is the front
+/// camera, the back one shows a room where nothing moves:
 ///
 /// ```sh
-/// flutter test integration_test/motion_threshold_test.dart -d DEVICE_ID
+/// tools/device_tests.sh -x "--dart-define=LENS=front" motion_threshold
 /// ```
 library;
 
@@ -16,6 +15,8 @@ import 'package:duet_media/duet_media.dart';
 import 'package:flutter/foundation.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:integration_test/integration_test.dart';
+
+const _lens = String.fromEnvironment('LENS', defaultValue: 'back');
 
 void main() {
   IntegrationTestWidgetsFlutterBinding.ensureInitialized();
@@ -26,7 +27,9 @@ void main() {
     final media = DuetMedia();
     final caps = await media.queryDeviceCapabilities();
     expect(caps.cameras, isNotEmpty, reason: 'needs a camera');
-    final camera = caps.backCamera ?? caps.cameras.first;
+    final camera =
+        caps.cameraFacing(DuetLensDirection.values.byName(_lens)) ??
+        caps.cameras.first;
 
     await media.initialize(mode: SingleCameraMode(cameraId: camera.id));
     addTearDown(media.dispose);

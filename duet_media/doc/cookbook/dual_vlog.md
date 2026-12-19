@@ -68,14 +68,15 @@ await controller.startRecording(
 ```
 
 `DuetCompositeConfig(layout: DuetCompositeLayout.sideBySide)` splits
-the canvas instead; `frontIsMain: true` swaps which camera fills it.
+the canvas instead, one camera above the other in a tall video and next to
+each other in a wide one; `frontIsMain: true` swaps which camera fills it.
 One `videoFileReady` (with a poster `thumbnailPath`) arrives for the
 single composited file.
 
 Notes:
 
-- Composite corners are positioned in the recorded canvas frame - the
-  playback rotation remaps them (see `DuetCompositeConfig.pipPosition`).
+- `DuetCompositeConfig.pipPosition` is the corner that the viewer of the
+  video sees, however the phone was held.
 - Composite is Android-only until the iOS Metal compositor lands; iOS
   rejects it with `unsupported`, so gate the toggle on `Platform`.
 - Detection works per-camera in dual mode too: pass

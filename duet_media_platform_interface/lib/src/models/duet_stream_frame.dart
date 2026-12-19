@@ -27,7 +27,8 @@ final class DuetStreamFrame {
   /// Height of the encoded image (after any downscale).
   final int height;
 
-  /// Clockwise rotation to apply for upright display (0/90/180/270).
+  /// Clockwise rotation that shows this frame upright (0/90/180/270). It
+  /// includes how the screen was turned when the frame was sent.
   final int rotationDegrees;
 
   /// Source camera id (relevant in dual mode).
@@ -44,8 +45,8 @@ final class DuetStreamFrame {
   /// and scale. Null when the platform does not report it.
   final int? sourceHeight;
 
-  /// Frames this stream dropped since it started because the encoder was
-  /// still busy (latest wins: an older waiting frame is replaced, never
-  /// queued). Zero when the platform does not report it.
+  /// Frames this stream dropped since it started because the encoder or the
+  /// app was still busy with earlier ones. Frames never queue up. Zero when
+  /// the platform does not report it.
   final int droppedFrames;
 }

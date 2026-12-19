@@ -56,7 +56,7 @@ mirrors the native session into one listenable, recording/preview flags
 come from the native state stream (so auto-stops, thermal stops and
 detection-triggered recordings are reflected without app bookkeeping),
 capture events land as `lastError`/`lastInfo`/`lastPhotoPath`/
-`lastVideoPath`, and control calls (zoom, torch, EV, locks) track their
+`lastVideoPath`/`lastVideo`, and control calls (zoom, torch, EV, locks) track their
 last value:
 
 ```dart
@@ -179,7 +179,11 @@ RotatedBox(
 );
 ```
 
-`DuetCameraView` does this for you. It reads the rotation, the lens, the
+On Android 9 and older Flutter already turns the texture by the sensor
+orientation and `textures.texturesAreUpright` is true. Leave the sensor
+orientation out of the rotation there.
+
+`DuetCameraView` does all of this for you. It reads the rotation, the lens, the
 zoom range and the active camera from a `DuetCameraController` and
 rebuilds when any of them changes:
 

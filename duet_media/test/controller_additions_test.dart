@@ -43,6 +43,12 @@ void main() {
     expect(caught, isA<StateError>());
   });
 
+  test('keeps the finished recording with its poster', () async {
+    await sendVideoFile('/a.mp4', '0');
+    expect(controller.value.lastVideoPath, '/a.mp4');
+    expect(controller.value.lastVideo?.cameraId, '0');
+  });
+
   test('a camera without a reported range gets a fixed zoom', () async {
     await controller.flipCamera();
     expect(controller.value.zoomRange, (min: 1.0, max: 1.0));

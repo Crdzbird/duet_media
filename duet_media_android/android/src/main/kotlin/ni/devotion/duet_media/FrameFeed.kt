@@ -24,6 +24,8 @@ internal class FrameFeed(
     private val ownerHandler: Handler,
     private val frameHandler: Handler,
     private val thermal: ThermalState,
+    /** How the screen is turned now, in degrees. */
+    private val displayRotation: () -> Int,
     private val host: Host,
 ) {
     /** What the feed needs from the session that owns the camera. */
@@ -189,7 +191,7 @@ internal class FrameFeed(
         val stream = FrameStreamer(
             flutterApi = flutterApi,
             cameraId = camera.cameraId,
-            rotationDegrees = camera.sensorOrientation.toLong(),
+            uprightRotation = { camera.captureOrientation(displayRotation()) },
             timerHandler = ownerHandler,
             onAutoStop = {
                 streamer = null

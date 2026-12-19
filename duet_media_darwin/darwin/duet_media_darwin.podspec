@@ -1,7 +1,7 @@
 Pod::Spec.new do |s|
   s.name             = 'duet_media_darwin'
   # Keep in sync with ../pubspec.yaml `version`.
-  s.version          = '0.12.0'
+  s.version          = '0.13.0'
   s.summary          = 'The iOS and macOS implementation of the duet_media plugin.'
   s.homepage         = 'https://github.com/Crdzbird/duet_media'
   s.license          = { :type => 'MIT', :file => '../LICENSE' }

@@ -33,7 +33,8 @@ final class FrameStreamer {
 
     private let flutterApi: DuetMediaFlutterApi
     private let cameraId: String
-    private let rotationDegrees: Int64?
+    /// The clockwise turn that makes the current frame upright.
+    private let uprightRotation: () -> Int64
 
     /// Created once and reused for every encoded frame.
     private let ciContext = CIContext()
@@ -55,6 +56,12 @@ final class FrameStreamer {
     /// Frames replaced in the slot before the encoder took them (latest
     /// wins). Guarded by `stateLock`.
     private var droppedFrames: Int64 = 0
+    /// Frames sent to Dart that its listeners have not handled yet. Guarded
+    /// by `stateLock`.
+    private var unanswered = 0
+    /// With this many unanswered frames new ones are dropped, so a slow app
+    /// does not collect frames in memory.
+    private static let maxUnanswered = 2
     /// Stream parameters, replaced whole by `configure`. Guarded by
     /// `stateLock`.
     private var settings = Settings(
@@ -71,11 +78,11 @@ final class FrameStreamer {
     init(
         flutterApi: DuetMediaFlutterApi,
         cameraId: String,
-        rotationDegrees: Int64?
+        uprightRotation: @escaping () -> Int64
     ) {
         self.flutterApi = flutterApi
         self.cameraId = cameraId
-        self.rotationDegrees = rotationDegrees
+        self.uprightRotation = uprightRotation
         self.encodeQueue = DispatchQueue(
             label: "com.duetMedia.frameStreamer.encode.\(cameraId)",
             qos: .utility
@@ -127,6 +134,11 @@ final class FrameStreamer {
         lastEmitUptime = now
 
         stateLock.lock()
+        if unanswered >= Self.maxUnanswered {
+            droppedFrames += 1
+            stateLock.unlock()
+            return
+        }
         // Latest-frame policy: replacing the slot releases (via ARC) any
         // frame the encoder did not get to, so at most one buffer waits here.
         if pendingBuffer != nil {
@@ -199,7 +211,7 @@ final class FrameStreamer {
             jpegBytes: FlutterStandardTypedData(bytes: jpegData),
             width: Int64(image.extent.width.rounded()),
             height: Int64(image.extent.height.rounded()),
-            rotationDegrees: rotationDegrees,
+            rotationDegrees: uprightRotation(),
             cameraId: cameraId,
             timestampMs: Int64(Date().timeIntervalSince1970 * 1000),
             sourceWidth: Int64(sourceWidth),
@@ -207,9 +219,18 @@ final class FrameStreamer {
             droppedFrames: dropped
         )
 
+        addUnanswered(1)
         DispatchQueue.main.async { [weak self] in
-            self?.flutterApi.onStreamFrame(frame: frame) { _ in }
+            self?.flutterApi.onStreamFrame(frame: frame) { _ in
+                self?.addUnanswered(-1)
+            }
         }
+    }
+
+    private func addUnanswered(_ count: Int) {
+        stateLock.lock()
+        unanswered += count
+        stateLock.unlock()
     }
 
     /// One snapshot of the stream parameters.

@@ -394,9 +394,8 @@ final class SingleCameraSession: NSObject, CameraSessionProtocol {
     }
 
     /// Must run on `sessionQueue`, inside a configuration block. Puts
-    /// [newInput] in place of the current camera. A camera that does not
-    /// support the current preset gets the generic high preset instead of being
-    /// refused. When the session still refuses it, everything goes back to how
+    /// [newInput] in place of the current camera, with the configured preset, or
+    /// the generic high one on a camera without it. When the session still refuses it, everything goes back to how
     /// it was and the result is false.
     private func replaceVideoInputOnSessionQueue(
         with newInput: AVCaptureDeviceInput
@@ -406,11 +405,10 @@ final class SingleCameraSession: NSObject, CameraSessionProtocol {
             .compactMap { $0 as? AVCaptureDeviceInput }
             .filter { $0.device.hasMediaType(.video) }
         previousInputs.forEach(captureSession.removeInput)
-        if !captureSession.canAddInput(newInput) {
-            captureSession.sessionPreset = .high
-        }
+        captureSession.sessionPreset = .high
         if captureSession.canAddInput(newInput) {
             captureSession.addInput(newInput)
+            applyPresetOnSessionQueue()
             return true
         }
         captureSession.sessionPreset = previousPreset
@@ -665,10 +663,11 @@ final class SingleCameraSession: NSObject, CameraSessionProtocol {
         let analyzer = FrameAnalyzer(
             flutterApi: flutterApi,
             lensDirection: lensDirection,
-            cameraId: cameraId
-        ) { [weak self] actions in
-            self?.handleDetectionEvent(actions: actions, stream: stream)
-        }
+            cameraId: cameraId,
+            onDetectionEvent: { [weak self] actions in
+                self?.handleDetectionEvent(actions: actions, stream: stream)
+            }
+        )
         // Set before configure(), which can already report a failed model load.
         analyzer.onAnalyzerError = { [weak self] code, message in
             guard let self = self else { return }
@@ -975,13 +974,16 @@ final class SingleCameraSession: NSObject, CameraSessionProtocol {
         stopStreamerOnSessionQueue()
         // Send the upright rotation Dart should apply to each frame - always
         // 0 on macOS (upright sensors, non-rotating displays).
+        let lensDirection = lensDirection
         let streamer = FrameStreamer(
             flutterApi: flutterApi,
             cameraId: cameraId,
-            rotationDegrees: uprightRotationDegrees(
-                lensDirection: lensDirection,
-                displayRotationDegrees: displayRotationDegrees
-            )
+            uprightRotation: { [weak self] in
+                uprightRotationDegrees(
+                    lensDirection: lensDirection,
+                    displayRotationDegrees: self?.displayRotationDegrees ?? 0
+                )
+            }
         )
         streamer.configure(config: config)
         frameStreamer = streamer
@@ -1051,16 +1053,6 @@ final class SingleCameraSession: NSObject, CameraSessionProtocol {
 
     private func configureCaptureSession() {
         captureSession.beginConfiguration()
-        // Assigning an unsupported preset raises NSInvalidArgumentException
-        // (a crash, not a throw) - fall back rather than crash inside
-        // configuration.
-        let preset = sessionPresetForResolution()
-        if captureSession.canSetSessionPreset(preset) {
-            captureSession.sessionPreset = preset
-        } else if captureSession.canSetSessionPreset(.high) {
-            captureSession.sessionPreset = .high
-        }
-
         // Video input. The initial id may be a generic default from the Dart
         // layer ("back_camera"), so resolution falls back to the system
         // default camera; the session then adopts the device's real uniqueID
@@ -1083,6 +1075,7 @@ final class SingleCameraSession: NSObject, CameraSessionProtocol {
         if captureSession.canAddInput(videoInput) {
             captureSession.addInput(videoInput)
         }
+        applyPresetOnSessionQueue()
 
         // Audio input
         if let audioDevice = AVCaptureDevice.default(for: .audio),
@@ -1182,6 +1175,17 @@ final class SingleCameraSession: NSObject, CameraSessionProtocol {
         let cleaned = cameraId.filter { $0.isLetter || $0.isNumber }
         let tag = String(cleaned.prefix(16))
         return tag.isEmpty ? "camera" : tag
+    }
+
+    /// Must run on `sessionQueue`, inside a configuration block and with the
+    /// camera already added: before that the session accepts every preset, also
+    /// one that the camera lacks, and then refuses the camera.
+    private func applyPresetOnSessionQueue() {
+        for preset in [sessionPresetForResolution(), .high]
+        where captureSession.canSetSessionPreset(preset) {
+            captureSession.sessionPreset = preset
+            return
+        }
     }
 
     private func sessionPresetForResolution() -> AVCaptureSession.Preset {

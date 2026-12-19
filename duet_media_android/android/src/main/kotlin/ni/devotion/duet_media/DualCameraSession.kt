@@ -318,6 +318,7 @@ internal class DualCameraSession(
             inset = if (main === back) front else back,
             layout = composite,
             spec = specOf(main, request, files.named("composite")),
+            displayRotation = manager.displayRotationDegrees,
             reportAs = back.cameraId,
         )
     }
@@ -508,6 +509,7 @@ internal class DualCameraSession(
             }
         },
         onModelLoadError = { manager.sendError("model_load_failed", it, unit.cameraId) },
+        uprightRotation = { unit.profile.captureOrientation(manager.displayRotationDegrees) },
         sharedWorker = worker,
     )
 

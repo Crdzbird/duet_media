@@ -67,9 +67,8 @@ ValueListenableBuilder<DuetCameraValue>(
 
 Recording state comes from the native session, so a `maxDuration`
 auto-stop or a thermal shutdown flips the button with no extra code.
-When the clip finalizes, `value.lastVideoPath` carries the file and the
-`VideoFileReady` event on `controller.media.captureEventStream` carries
-a ready-made poster frame (`thumbnailPath`) for your gallery tile.
+When the clip finalizes, `value.lastVideo` carries the file (`filePath`) and a
+ready-made poster frame (`thumbnailPath`) for your gallery tile.
 
 ## Polish
 

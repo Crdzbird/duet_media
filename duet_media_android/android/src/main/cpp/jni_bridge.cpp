@@ -27,6 +27,8 @@
 
 #include <jni.h>
 #include <cstdio>
+#include <cstring>
+#include <string>
 #include <vector>
 #include "bridge.h"
 
@@ -73,6 +75,18 @@ static bool checkPlane(
         return false;
     }
     return true;
+}
+
+/// Copies `text` as it is. The string functions of JNI use a UTF-8 of their own,
+/// in which an emoji has other bytes, and a cut off character ends the app.
+static jbyteArray utf8Bytes(JNIEnv* env, const char* text) {
+    const auto length = static_cast<jsize>(std::strlen(text));
+    jbyteArray bytes = env->NewByteArray(length);
+    if (bytes != nullptr) {
+        env->SetByteArrayRegion(bytes, 0, length,
+                                reinterpret_cast<const jbyte*>(text));
+    }
+    return bytes;
 }
 
 /// Validates basic frame geometry (positive dims, stride >= width).
@@ -128,12 +142,18 @@ static void nativeResetMotion(JNIEnv* /*env*/, jclass /*cls*/, jlong handle) {
 // (empty string when the last fallible call succeeded). Must be called from
 // the same thread that made the failing call - the buffer is per-context and
 // not synchronized.
-static jstring nativeLastError(JNIEnv* env, jclass /*cls*/, jlong handle) {
-    return env->NewStringUTF(detector_last_error(asContext(handle)));
+static jbyteArray nativeLastError(JNIEnv* env, jclass /*cls*/, jlong handle) {
+    return utf8Bytes(env, detector_last_error(asContext(handle)));
 }
 
-static jstring nativeDelegateName(JNIEnv* env, jclass /*cls*/, jlong handle) {
-    return env->NewStringUTF(detector_delegate_name(asContext(handle)));
+static jbyteArray nativeDelegateName(JNIEnv* env, jclass /*cls*/,
+                                     jlong handle) {
+    return utf8Bytes(env, detector_delegate_name(asContext(handle)));
+}
+
+static void nativeSetRotation(JNIEnv* /*env*/, jclass /*cls*/, jlong handle,
+                              jint degrees) {
+    detector_set_rotation(asContext(handle), degrees);
 }
 
 // Handle-free by design: whether the TFLite runtime is packaged in this app
@@ -145,15 +165,15 @@ static jboolean nativeObjectDetectionAvailable(JNIEnv* /*env*/,
 }
 
 static jboolean nativeLoadModel(
-    JNIEnv* env, jclass /*cls*/, jlong handle, jstring path,
+    JNIEnv* env, jclass /*cls*/, jlong handle, jbyteArray path,
     jint delegatePreference, jint numThreads
 ) {
     if (path == nullptr) return JNI_FALSE;
-    const char* p = env->GetStringUTFChars(path, nullptr);
-    if (p == nullptr) return JNI_FALSE;  // OOM pending
+    std::string utf8(static_cast<size_t>(env->GetArrayLength(path)), '\0');
+    env->GetByteArrayRegion(path, 0, static_cast<jsize>(utf8.size()),
+                            reinterpret_cast<jbyte*>(&utf8[0]));
     const int32_t ok = detector_load_model(
-        asContext(handle), p, delegatePreference, numThreads);
-    env->ReleaseStringUTFChars(path, p);
+        asContext(handle), utf8.c_str(), delegatePreference, numThreads);
     return ok ? JNI_TRUE : JNI_FALSE;
 }
 
@@ -340,17 +360,22 @@ static const JNINativeMethod gMethods[] = {
     },
     {
         "nLastError",
-        "(J)Ljava/lang/String;",
+        "(J)[B",
         reinterpret_cast<void*>(nativeLastError)
     },
     {
         "nLoadModel",
-        "(JLjava/lang/String;II)Z",
+        "(J[BII)Z",
         reinterpret_cast<void*>(nativeLoadModel)
     },
     {
+        "nSetRotation",
+        "(JI)V",
+        reinterpret_cast<void*>(nativeSetRotation)
+    },
+    {
         "nDelegateName",
-        "(J)Ljava/lang/String;",
+        "(J)[B",
         reinterpret_cast<void*>(nativeDelegateName)
     },
     {

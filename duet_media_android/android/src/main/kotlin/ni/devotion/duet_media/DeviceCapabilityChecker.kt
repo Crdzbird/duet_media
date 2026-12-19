@@ -3,6 +3,7 @@ package ni.devotion.duet_media
 import android.content.Context
 import android.hardware.camera2.CameraCharacteristics
 import android.hardware.camera2.CameraManager
+import android.media.MediaRecorder
 import android.os.Build
 import android.util.Size
 
@@ -113,12 +114,13 @@ object DeviceCapabilityChecker {
                 )
             )
 
-            // Determine max output size for this camera
+            // Photo sizes do not count: a camera often takes larger photos
+            // than it can record.
             val configMap = characteristics.get(
                 CameraCharacteristics.SCALER_STREAM_CONFIGURATION_MAP
             )
             if (configMap != null) {
-                val outputSizes = configMap.getOutputSizes(android.graphics.ImageFormat.JPEG)
+                val outputSizes = configMap.getOutputSizes(MediaRecorder::class.java)
                 if (outputSizes != null) {
                     for (size in outputSizes) {
                         if (size.width.toLong() * size.height.toLong() >

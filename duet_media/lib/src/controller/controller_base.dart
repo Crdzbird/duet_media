@@ -50,7 +50,10 @@ abstract class ControllerBase extends ValueNotifier<DuetCameraValue> {
       CaptureError() => v.copyWith(lastError: event),
       CaptureInfo() => v.copyWith(lastInfo: event),
       PhotoCaptured(:final filePath) => v.copyWith(lastPhotoPath: filePath),
-      VideoFileReady(:final filePath) => v.copyWith(lastVideoPath: filePath),
+      VideoFileReady(:final filePath) => v.copyWith(
+        lastVideoPath: filePath,
+        lastVideo: event,
+      ),
       StateChanged() => v,
     },
   );

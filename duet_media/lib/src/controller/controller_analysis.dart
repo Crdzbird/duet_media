@@ -17,6 +17,13 @@ abstract class ControllerAnalysis extends ControllerRecording {
     update((v) => v.copyWith(isAnalyzing: false));
   }
 
+  /// Suspends or resumes the analysis; see `DuetMedia.setAnalysisSuspended`.
+  Future<void> setAnalysisSuspended({required bool suspended}) =>
+      media.setAnalysisSuspended(suspended: suspended);
+
+  /// What the analysis costs; see `DuetMedia.getPerfStats`.
+  Future<List<DuetCameraPerfStats>> getPerfStats() => media.getPerfStats();
+
   /// Hot-swaps the detection model; see `DuetMedia.setDetectionModel`.
   Future<void> setDetectionModel(String modelPath) =>
       media.setDetectionModel(modelPath);

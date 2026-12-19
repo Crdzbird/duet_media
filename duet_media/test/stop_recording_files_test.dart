@@ -45,6 +45,29 @@ void main() {
     await expectLater(pending, throwsA(isA<TimeoutException>()));
   });
 
+  test('fails at once when the platform has no file', () async {
+    final pending = media.stopRecordingAndAwaitFile();
+    final failure = expectLater(
+      pending,
+      throwsA(
+        isA<PlatformException>().having(
+          (error) => error.code,
+          'code',
+          DuetErrorCode.recordingFailed,
+        ),
+      ),
+    );
+    await sendCaptureError(DuetErrorCode.recordingFailed);
+    await failure;
+  });
+
+  test('a cut short file still counts', () async {
+    final pending = media.stopRecordingAndAwaitFile();
+    await sendVideoFile('/back.mp4', 'back');
+    await sendCaptureError(DuetErrorCode.recordingFailed);
+    expect((await pending).filePath, '/back.mp4');
+  });
+
   /// An unhandled error in the zone fails a flutter_test test, so waiting
   /// past the timeout is what proves nothing is left behind.
   test('a rejected stop leaves no pending timeout behind', () async {

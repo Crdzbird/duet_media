@@ -877,6 +877,7 @@ class ApiTextureIds {
     this.primaryHeight,
     this.secondaryWidth,
     this.secondaryHeight,
+    this.texturesAreUpright,
   });
 
   int primary;
@@ -902,6 +903,10 @@ class ApiTextureIds {
   /// Resolution height of the secondary camera stream.
   int? secondaryHeight;
 
+  /// Whether Flutter applies the rotation and mirroring of the camera to the
+  /// textures. Null is the same as false.
+  bool? texturesAreUpright;
+
   List<Object?> _toList() {
     return <Object?>[
       primary,
@@ -912,6 +917,7 @@ class ApiTextureIds {
       primaryHeight,
       secondaryWidth,
       secondaryHeight,
+      texturesAreUpright,
     ];
   }
 
@@ -930,6 +936,7 @@ class ApiTextureIds {
       primaryHeight: result[5] as int?,
       secondaryWidth: result[6] as int?,
       secondaryHeight: result[7] as int?,
+      texturesAreUpright: result[8] as bool?,
     );
   }
 
@@ -949,7 +956,8 @@ class ApiTextureIds {
         _deepEquals(primaryWidth, other.primaryWidth) &&
         _deepEquals(primaryHeight, other.primaryHeight) &&
         _deepEquals(secondaryWidth, other.secondaryWidth) &&
-        _deepEquals(secondaryHeight, other.secondaryHeight);
+        _deepEquals(secondaryHeight, other.secondaryHeight) &&
+        _deepEquals(texturesAreUpright, other.texturesAreUpright);
   }
 
   @override
@@ -958,7 +966,7 @@ class ApiTextureIds {
 
   @override
   String toString() {
-    return 'ApiTextureIds(primary: $primary, secondary: $secondary, primaryOrientation: $primaryOrientation, secondaryOrientation: $secondaryOrientation, primaryWidth: $primaryWidth, primaryHeight: $primaryHeight, secondaryWidth: $secondaryWidth, secondaryHeight: $secondaryHeight)';
+    return 'ApiTextureIds(primary: $primary, secondary: $secondary, primaryOrientation: $primaryOrientation, secondaryOrientation: $secondaryOrientation, primaryWidth: $primaryWidth, primaryHeight: $primaryHeight, secondaryWidth: $secondaryWidth, secondaryHeight: $secondaryHeight, texturesAreUpright: $texturesAreUpright)';
   }
 }
 

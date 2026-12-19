@@ -4,6 +4,7 @@
 #include "human_detector.h"
 
 #include "object_detector.h"
+#include "rotation.h"
 #include "tflite_runtime.h"
 
 #include <new>
@@ -51,6 +52,14 @@ FFI_PLUGIN_EXPORT const char* detector_delegate_name(
 ) {
     if (ctx == nullptr) return "none";
     return object_detector_delegate_name(ctx);
+}
+
+FFI_PLUGIN_EXPORT void detector_set_rotation(
+    DetectorContext* ctx,
+    int32_t degrees
+) {
+    if (ctx == nullptr) return;
+    ctx->rotation = rotation::quarter(degrees);
 }
 
 FFI_PLUGIN_EXPORT int32_t detect_objects(

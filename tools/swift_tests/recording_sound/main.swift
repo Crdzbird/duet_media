@@ -100,7 +100,8 @@ func finish(_ writer: MediaFileWriter) -> Finished {
 /// Feeds [seconds] of camera frames to every writer and, when
 /// [microphone] is set, the same microphone buffers to every writer, the
 /// way the dual session shares its one microphone between two files.
-func record(_ writers: [MediaFileWriter], microphone: Bool) {
+func record(_ writers: [MediaFileWriter], microphone: Bool, after offset: Double = 0) {
+    let start = start + CMTime(seconds: offset, preferredTimescale: 1_000_000_000)
     let videoStep = 1.0 / 30.0
     let audioStep = Double(framesPerAudioBuffer) / Double(sampleRate)
     var nextVideo = 0.0
@@ -176,6 +177,20 @@ record([muted], microphone: true)
 let mutedFile = finish(muted)
 expect(mutedFile.hasAudio, false, "sound turned off reports no sound")
 expect(audioTracks(mutedFile.url), 0, "sound turned off holds no audio track")
+
+/// During an interruption the camera delivers nothing, so the writer gets no
+/// buffer between the pause and the resume.
+let interrupted = try writer("interrupted", includeAudio: true)
+record([interrupted], microphone: true)
+interrupted.pause()
+interrupted.resume()
+record([interrupted], microphone: true, after: 60)
+let interruptedFile = finish(interrupted)
+let interruptedSeconds = interruptedFile.url.map { AVURLAsset(url: $0).duration.seconds }
+expect(
+    abs((interruptedSeconds ?? 0) - 2 * seconds) < 0.3, true,
+    "an interruption of a minute leaves no gap"
+)
 
 func startFails(to url: URL) -> Bool {
     do {

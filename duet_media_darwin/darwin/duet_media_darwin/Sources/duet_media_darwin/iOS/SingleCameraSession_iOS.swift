@@ -135,6 +135,11 @@ final class SingleCameraSession: NSObject, CameraSessionProtocol {
     /// services reset (see the session notification handlers).
     private var previewIntended = false
 
+    /// Whether the running recording is paused, and whether an interruption did
+    /// it. Both confined to sessionQueue.
+    private var isRecordingPaused = false
+    private var pausedByInterruption = false
+
     /// Current display rotation in degrees, pushed by the plugin on every
     /// interface orientation change (main thread) and read at recording and
     /// stream start from the camera/session queues - hence the lock. A plain
@@ -272,20 +277,48 @@ final class SingleCameraSession: NSObject, CameraSessionProtocol {
 
     func pauseRecording() {
         sessionQueue.async { [weak self] in
-            guard let self = self, self.isRecording else { return }
-            self.mediaWriter?.pause()
-            self.autoStop.pause()
-            self.sendStateChanged("paused")
+            self?.pausedByInterruption = false
+            self?.pauseRecordingOnSessionQueue()
         }
     }
 
     func resumeRecording() {
         sessionQueue.async { [weak self] in
-            guard let self = self, self.isRecording else { return }
-            self.mediaWriter?.resume()
-            self.autoStop.resume()
-            self.sendStateChanged("recording")
+            self?.resumeRecordingOnSessionQueue()
         }
+    }
+
+    /// Must run on `sessionQueue`.
+    private func pauseRecordingOnSessionQueue() {
+        guard isRecording else { return }
+        isRecordingPaused = true
+        mediaWriter?.pause()
+        autoStop.pause()
+        sendStateChanged("paused")
+    }
+
+    /// Must run on `sessionQueue`.
+    private func resumeRecordingOnSessionQueue() {
+        pausedByInterruption = false
+        guard isRecording else { return }
+        isRecordingPaused = false
+        mediaWriter?.resume()
+        autoStop.resume()
+        sendStateChanged("recording")
+    }
+
+    /// Must run on `sessionQueue`. No frames arrive during an interruption. The
+    /// recording pauses, or the file would show one frozen frame for all of it.
+    private func pauseForInterruptionOnSessionQueue() {
+        guard isRecording, !isRecordingPaused else { return }
+        pauseRecordingOnSessionQueue()
+        pausedByInterruption = true
+    }
+
+    /// Must run on `sessionQueue`.
+    private func resumeAfterInterruptionOnSessionQueue() {
+        guard pausedByInterruption else { return }
+        resumeRecordingOnSessionQueue()
     }
 
     func stopRecording() {
@@ -312,6 +345,8 @@ final class SingleCameraSession: NSObject, CameraSessionProtocol {
             return
         }
         isRecording = false
+        isRecordingPaused = false
+        pausedByInterruption = false
         // The recording is ending (manually or via the detection auto-stop
         // itself), so any pending auto-stop no longer applies.
         autoStop.reset()
@@ -442,9 +477,8 @@ final class SingleCameraSession: NSObject, CameraSessionProtocol {
     }
 
     /// Must run on `sessionQueue`, inside a configuration block. Puts
-    /// [newInput] in place of the current camera. A camera that does not
-    /// support the current preset gets the generic high preset instead of being
-    /// refused. When the session still refuses it, everything goes back to how
+    /// [newInput] in place of the current camera, with the configured preset, or
+    /// the generic high one on a camera without it. When the session still refuses it, everything goes back to how
     /// it was and the result is false.
     private func replaceVideoInputOnSessionQueue(
         with newInput: AVCaptureDeviceInput
@@ -454,11 +488,10 @@ final class SingleCameraSession: NSObject, CameraSessionProtocol {
             .compactMap { $0 as? AVCaptureDeviceInput }
             .filter { $0.device.hasMediaType(.video) }
         previousInputs.forEach(captureSession.removeInput)
-        if !captureSession.canAddInput(newInput) {
-            captureSession.sessionPreset = .high
-        }
+        captureSession.sessionPreset = .high
         if captureSession.canAddInput(newInput) {
             captureSession.addInput(newInput)
+            applyPresetOnSessionQueue()
             return true
         }
         captureSession.sessionPreset = previousPreset
@@ -600,6 +633,9 @@ final class SingleCameraSession: NSObject, CameraSessionProtocol {
         photoDelegatesLock.lock()
         photoDelegates[settings.uniqueID] = delegate
         photoDelegatesLock.unlock()
+        orientPhotos(
+            of: photoOutput, displayRotationDegrees: displayRotationDegrees
+        )
         photoOutput.capturePhoto(with: settings, delegate: delegate)
     }
 
@@ -715,10 +751,17 @@ final class SingleCameraSession: NSObject, CameraSessionProtocol {
         // Fresh analysis, fresh photo cadence gate.
         lastAutoPhotoNs = 0
         let stream = config.stream
+        let lensDirection = lensDirection
         let analyzer = FrameAnalyzer(
             flutterApi: flutterApi,
             lensDirection: lensDirection,
-            cameraId: cameraId
+            cameraId: cameraId,
+            uprightRotation: { [weak self] in
+                uprightRotationDegrees(
+                    lensDirection: lensDirection,
+                    displayRotationDegrees: self?.displayRotationDegrees ?? 0
+                )
+            }
         ) { [weak self] actions in
             self?.handleDetectionEvent(actions: actions, stream: stream)
         }
@@ -997,6 +1040,7 @@ final class SingleCameraSession: NSObject, CameraSessionProtocol {
                 cameraId: self.cameraId,
                 reason: interruptionLossReason(reason)
             )
+            self.pauseForInterruptionOnSessionQueue()
         }
     }
 
@@ -1004,6 +1048,7 @@ final class SingleCameraSession: NSObject, CameraSessionProtocol {
         sessionQueue.async { [weak self] in
             guard let self = self else { return }
             self.sendCameraAvailable(self.cameraId)
+            defer { self.resumeAfterInterruptionOnSessionQueue() }
             guard self.previewIntended, !self.captureSession.isRunning else { return }
             self.captureSession.startRunning()
             self.reapplyStoredTorchOnSessionQueue()
@@ -1182,13 +1227,16 @@ final class SingleCameraSession: NSObject, CameraSessionProtocol {
         stopStreamerOnSessionQueue()
         // Send the upright rotation Dart should apply to each frame - the
         // same semantic Android uses (it sends the sensor orientation).
+        let lensDirection = lensDirection
         let streamer = FrameStreamer(
             flutterApi: flutterApi,
             cameraId: cameraId,
-            rotationDegrees: uprightRotationDegrees(
-                lensDirection: lensDirection,
-                displayRotationDegrees: displayRotationDegrees
-            )
+            uprightRotation: { [weak self] in
+                uprightRotationDegrees(
+                    lensDirection: lensDirection,
+                    displayRotationDegrees: self?.displayRotationDegrees ?? 0
+                )
+            }
         )
         streamer.configure(config: config)
         frameStreamer = streamer
@@ -1277,15 +1325,6 @@ final class SingleCameraSession: NSObject, CameraSessionProtocol {
 
     private func configureCaptureSession() {
         captureSession.beginConfiguration()
-        // Assigning an unsupported preset raises NSInvalidArgumentException
-        // (a crash, not a throw) - e.g. uhd2160 on hardware without the 4K
-        // preset. Fall back rather than crash inside configuration.
-        let preset = sessionPresetForResolution()
-        if captureSession.canSetSessionPreset(preset) {
-            captureSession.sessionPreset = preset
-        } else if captureSession.canSetSessionPreset(.high) {
-            captureSession.sessionPreset = .high
-        }
 
         // Video input
         guard let videoDevice = cameraDevice(for: cameraId),
@@ -1305,6 +1344,7 @@ final class SingleCameraSession: NSObject, CameraSessionProtocol {
         if captureSession.canAddInput(videoInput) {
             captureSession.addInput(videoInput)
         }
+        applyPresetOnSessionQueue()
 
         // Audio input
         if let audioDevice = AVCaptureDevice.default(for: .audio),
@@ -1356,18 +1396,31 @@ final class SingleCameraSession: NSObject, CameraSessionProtocol {
         applyTargetFps(to: videoDevice)
     }
 
-    /// Sets the device's min/max frame durations to the configured fps
-    /// when the active format supports it. No-op otherwise - the
-    /// session keeps AVFoundation's default adaptive cadence.
+    /// Must run on `sessionQueue`, inside a configuration block and with the
+    /// camera already added: before that the session accepts every preset, also
+    /// one that the camera lacks, and then refuses the camera.
+    private func applyPresetOnSessionQueue() {
+        let wanted = sessionPresetForResolution()
+        for preset in [wanted, .high]
+        where captureSession.canSetSessionPreset(preset) {
+            captureSession.sessionPreset = preset
+            return
+        }
+    }
+
+    /// Runs the camera at the configured fps. The preset picks a 30 fps format
+    /// on most cameras, so a higher rate can need another format of the same
+    /// size. Without one the camera keeps its own rate.
     private func applyTargetFps(to device: AVCaptureDevice) {
-        guard let fps = targetFps, fps > 0 else { return }
-        let supported = device.activeFormat.videoSupportedFrameRateRanges
-            .contains { Int(($0.minFrameRate).rounded(.down)) <= fps
-                && fps <= Int(($0.maxFrameRate).rounded(.up)) }
-        guard supported else { return }
+        guard let fps = targetFps, fps > 0,
+              let format = device.format(withFps: fps)
+        else { return }
         let duration = CMTime(value: 1, timescale: CMTimeScale(fps))
         do {
             try device.lockForConfiguration()
+            if format != device.activeFormat {
+                device.activeFormat = format
+            }
             device.activeVideoMinFrameDuration = duration
             device.activeVideoMaxFrameDuration = duration
             device.unlockForConfiguration()

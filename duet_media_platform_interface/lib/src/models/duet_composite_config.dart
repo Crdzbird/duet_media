@@ -10,7 +10,7 @@ import 'package:equatable/equatable.dart';
 /// on physical-device validation - iOS rejects with `unsupported`).
 /// Composited recordings run on the MediaCodec engine and carry the
 /// microphone sound unless recording is started with `audioEnabled: false`.
-/// Only valid in dual mode.
+/// Only valid in dual mode. The front camera is mirrored, as in the preview.
 final class DuetCompositeConfig extends Equatable {
   /// Creates a composite recording configuration.
   const DuetCompositeConfig({
@@ -23,19 +23,15 @@ final class DuetCompositeConfig extends Equatable {
   /// How the two cameras share the canvas.
   final DuetCompositeLayout layout;
 
-  /// Inset corner for [DuetCompositeLayout.pictureInPicture].
-  ///
-  /// Positions are in the RECORDED CANVAS frame (the sensor-oriented
-  /// video the orientation hint later rotates for playback): on a
-  /// portrait-held phone, `bottomRight` plays back at the upright
-  /// bottom-LEFT. Pick the corner for how the clip will be viewed.
+  /// Inset corner for [DuetCompositeLayout.pictureInPicture], as the viewer
+  /// of the video sees it.
   final DuetPipPosition pipPosition;
 
-  /// Inset width as a fraction of the canvas width (clamped 0.15-0.5
+  /// Inset width as a fraction of the width of the video (clamped 0.15-0.5
   /// by the platform).
   final double pipFraction;
 
-  /// When true the front camera is the main/full canvas (or left half)
+  /// When true the front camera is the main/full canvas (or first half)
   /// and the back camera is the inset. Default: back is main.
   final bool frontIsMain;
 

@@ -1,4 +1,5 @@
 import 'package:duet_media/src/widgets/duet_preview_orientation.dart';
+import 'package:duet_media/src/widgets/sensor_texture.dart';
 import 'package:flutter/widgets.dart';
 
 /// A camera texture with its overlay, rotated and mirrored together.
@@ -8,6 +9,7 @@ final class PreviewImage extends StatelessWidget {
     required int textureId,
     required int quarterTurns,
     required bool mirrored,
+    AppliedTransform? applied,
     Widget? overlay,
     Key? key,
   }) = PreviewImage._;
@@ -16,6 +18,7 @@ final class PreviewImage extends StatelessWidget {
     required this.textureId,
     required this.quarterTurns,
     required this.mirrored,
+    this.applied,
     this.overlay,
     super.key,
   });
@@ -29,6 +32,9 @@ final class PreviewImage extends StatelessWidget {
   /// Whether the image is flipped horizontally after the rotation.
   final bool mirrored;
 
+  /// What Flutter already did to the texture; see [SensorTexture].
+  final AppliedTransform? applied;
+
   /// Painted over the texture, in texture space.
   final Widget? overlay;
 
@@ -41,7 +47,7 @@ final class PreviewImage extends StatelessWidget {
   }
 
   Widget get _content {
-    final texture = Texture(textureId: textureId);
+    final texture = SensorTexture(textureId: textureId, applied: applied);
     final overlay = this.overlay;
     if (overlay == null) return texture;
     return Stack(

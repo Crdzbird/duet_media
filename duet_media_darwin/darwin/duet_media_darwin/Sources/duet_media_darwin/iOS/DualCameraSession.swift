@@ -58,6 +58,11 @@ final class DualCameraSession: NSObject, CameraSessionProtocol {
     /// services reset (see the session notification handlers).
     private var previewIntended = false
 
+    /// Whether the running recording is paused, and whether an interruption did
+    /// it. Both confined to sessionQueue.
+    private var isRecordingPaused = false
+    private var pausedByInterruption = false
+
     /// Current display rotation in degrees, pushed by the plugin on every
     /// interface orientation change (main thread) and read at recording and
     /// stream start from the camera/session queues - hence the lock. A plain
@@ -340,22 +345,50 @@ final class DualCameraSession: NSObject, CameraSessionProtocol {
 
     func pauseRecording() {
         sessionQueue.async { [weak self] in
-            guard let self = self, self.isRecording else { return }
-            self.frontMediaWriter?.pause()
-            self.backMediaWriter?.pause()
-            self.autoStop.pause()
-            self.sendStateChanged("paused")
+            self?.pausedByInterruption = false
+            self?.pauseRecordingOnSessionQueue()
         }
     }
 
     func resumeRecording() {
         sessionQueue.async { [weak self] in
-            guard let self = self, self.isRecording else { return }
-            self.frontMediaWriter?.resume()
-            self.backMediaWriter?.resume()
-            self.autoStop.resume()
-            self.sendStateChanged("recording")
+            self?.resumeRecordingOnSessionQueue()
         }
+    }
+
+    /// Must run on `sessionQueue`.
+    private func pauseRecordingOnSessionQueue() {
+        guard isRecording else { return }
+        isRecordingPaused = true
+        frontMediaWriter?.pause()
+        backMediaWriter?.pause()
+        autoStop.pause()
+        sendStateChanged("paused")
+    }
+
+    /// Must run on `sessionQueue`.
+    private func resumeRecordingOnSessionQueue() {
+        pausedByInterruption = false
+        guard isRecording else { return }
+        isRecordingPaused = false
+        frontMediaWriter?.resume()
+        backMediaWriter?.resume()
+        autoStop.resume()
+        sendStateChanged("recording")
+    }
+
+    /// Must run on `sessionQueue`. No frames arrive during an interruption. The
+    /// recording pauses, or the file would show one frozen frame for all of it.
+    private func pauseForInterruptionOnSessionQueue() {
+        guard isRecording, !isRecordingPaused else { return }
+        pauseRecordingOnSessionQueue()
+        pausedByInterruption = true
+    }
+
+    /// Must run on `sessionQueue`.
+    private func resumeAfterInterruptionOnSessionQueue() {
+        guard pausedByInterruption else { return }
+        resumeRecordingOnSessionQueue()
     }
 
     func stopRecording() {
@@ -382,6 +415,8 @@ final class DualCameraSession: NSObject, CameraSessionProtocol {
             return
         }
         isRecording = false
+        isRecordingPaused = false
+        pausedByInterruption = false
         // The recording is ending (manually or via the detection auto-stop
         // itself), so any pending auto-stop no longer applies.
         autoStop.reset()
@@ -575,6 +610,9 @@ final class DualCameraSession: NSObject, CameraSessionProtocol {
         photoDelegatesLock.lock()
         photoDelegates[settings.uniqueID] = delegate
         photoDelegatesLock.unlock()
+        orientPhotos(
+            of: photoOutput, displayRotationDegrees: displayRotationDegrees
+        )
         photoOutput.capturePhoto(with: settings, delegate: delegate)
     }
 
@@ -1009,6 +1047,7 @@ final class DualCameraSession: NSObject, CameraSessionProtocol {
                 code: "camera_interrupted",
                 reason: interruptionLossReason(reason)
             )
+            self?.pauseForInterruptionOnSessionQueue()
         }
     }
 
@@ -1017,6 +1056,7 @@ final class DualCameraSession: NSObject, CameraSessionProtocol {
             guard let self = self else { return }
             self.sendCameraAvailable(self.backCameraId)
             self.sendCameraAvailable(self.frontCameraId)
+            defer { self.resumeAfterInterruptionOnSessionQueue() }
             guard self.previewIntended, !self.multiCamSession.isRunning else { return }
             self.multiCamSession.startRunning()
             self.reapplyStoredTorchOnSessionQueue()
@@ -1063,7 +1103,13 @@ final class DualCameraSession: NSObject, CameraSessionProtocol {
             flutterApi: flutterApi,
             lensDirection: lensDirection,
             cameraId: cameraId,
-            sharedQueue: analysisQueue
+            sharedQueue: analysisQueue,
+            uprightRotation: { [weak self] in
+                uprightRotationDegrees(
+                    lensDirection: lensDirection,
+                    displayRotationDegrees: self?.displayRotationDegrees ?? 0
+                )
+            }
         ) { [weak self] actions in
             self?.handleDetectionEvent(
                 actions: actions,
@@ -1255,10 +1301,12 @@ final class DualCameraSession: NSObject, CameraSessionProtocol {
         let streamer = FrameStreamer(
             flutterApi: flutterApi,
             cameraId: lensDirection == .front ? frontCameraId : backCameraId,
-            rotationDegrees: uprightRotationDegrees(
-                lensDirection: lensDirection,
-                displayRotationDegrees: displayRotationDegrees
-            )
+            uprightRotation: { [weak self] in
+                uprightRotationDegrees(
+                    lensDirection: lensDirection,
+                    displayRotationDegrees: self?.displayRotationDegrees ?? 0
+                )
+            }
         )
         streamer.configure(config: config)
         if lensDirection == .front {

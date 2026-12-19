@@ -72,6 +72,11 @@ internal class MediaCodecRecorder(
 
     private var drainThread: Thread? = null
 
+    @Volatile private var closing = false
+    @Volatile private var drainFailure: String? = null
+
+    override val failure: String? get() = drainFailure
+
     // Pause state. [pausedUsTotal] is the cumulative pause time subtracted
     // from every written frame's pts; volatile because the camera thread
     // writes and the drain thread reads.
@@ -140,9 +145,6 @@ internal class MediaCodecRecorder(
             (SystemClock.elapsedRealtime() - pauseStartedMs) * 1000L
         soundPauses.resume(System.nanoTime() / 1000L)
         paused = false
-        // The frames dropped while paused may include the group's
-        // keyframe; force a fresh one so the first written frame after
-        // the resume is decodable.
         encoder.setParameters(
             Bundle().apply {
                 putInt(MediaCodec.PARAMETER_KEY_REQUEST_SYNC_FRAME, 0)
@@ -162,10 +164,9 @@ internal class MediaCodecRecorder(
             // to teardown; framesWritten stays 0.
         }
         drainThread?.join(DRAIN_JOIN_TIMEOUT_MS)
+        if (drainThread?.isAlive == true) drainFailure = "The encoder did not finish in time"
         drainThread = null
-        val finalized = framesWritten > 0
-        releaseAll(stopMuxer = finalized)
-        return finalized
+        return releaseAll(stopMuxer = framesWritten > 0)
     }
 
     override fun abandonAndRelease() {
@@ -177,14 +178,17 @@ internal class MediaCodecRecorder(
         drainThread = null
     }
 
-    private fun releaseAll(stopMuxer: Boolean) {
+    /** True when the file is finished; see [TrackMuxer.release]. */
+    private fun releaseAll(stopMuxer: Boolean): Boolean {
+        closing = true
         try {
             encoder.stop()
         } catch (_: Exception) {
         }
         encoder.release()
-        muxer.release(finalize = stopMuxer)
+        val isPlayable = muxer.release(finalize = stopMuxer)
         surface.release()
+        return isPlayable
     }
 
     /**
@@ -211,6 +215,15 @@ internal class MediaCodecRecorder(
         val onBootClock =
             Math.abs(frameUs - bootUs) < Math.abs(frameUs - monotonicUs)
         clockOffsetUs = if (onBootClock) bootUs - monotonicUs else 0L
+    }
+
+    /**
+     * The next written frame has to be a keyframe, because the frames that the
+     * others build on were dropped.
+     */
+    private fun requireKeyframe() {
+        awaitingKeyframe = true
+        syncRequested = false
     }
 
     /**
@@ -246,26 +259,21 @@ internal class MediaCodecRecorder(
      * Owns every post-start encoder/muxer interaction: waits for encoded
      * buffers, starts the muxer on the format-changed signal, rewrites
      * presentation times for gapless pause, and exits on the EOS buffer
-     * (or when teardown stops the codec under it).
+     * (or when teardown stops the codec under it). Nothing may be thrown out
+     * of here, that would end the app. A full disk ends up here, for example.
      */
     private fun drainLoop() {
-        // The whole loop is guarded: teardown can stop the codec/muxer
-        // under any call here, and an uncaught exception on this thread
-        // would kill the app process, not just the recording.
         try {
             drainLoopBody()
-        } catch (_: Exception) {
+        } catch (e: Exception) {
+            if (!closing) drainFailure = e.message ?: e.toString()
         }
     }
 
     private fun drainLoopBody() {
         val info = MediaCodec.BufferInfo()
         while (true) {
-            val index = try {
-                encoder.dequeueOutputBuffer(info, DEQUEUE_TIMEOUT_US)
-            } catch (_: Exception) {
-                return // codec stopped by teardown
-            }
+            val index = encoder.dequeueOutputBuffer(info, DEQUEUE_TIMEOUT_US)
             when {
                 index == MediaCodec.INFO_OUTPUT_FORMAT_CHANGED -> {
                     trackIndex = muxer.addTrack(encoder.outputFormat)
@@ -278,7 +286,9 @@ internal class MediaCodecRecorder(
                     }
                     val isConfig =
                         info.flags and MediaCodec.BUFFER_FLAG_CODEC_CONFIG != 0
-                    if (!isConfig && info.size > 0 && !paused && !holdFrame(info)) {
+                    val dropped = paused
+                    if (dropped) requireKeyframe()
+                    if (!isConfig && info.size > 0 && !dropped && !holdFrame(info)) {
                         // Gapless pause: shift by the accumulated pause and
                         // keep the stream strictly monotonic (a frame that
                         // straddled the resume boundary could otherwise

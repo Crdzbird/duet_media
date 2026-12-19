@@ -87,6 +87,22 @@ func uprightRotationDegrees(
     }
 }
 
+/// Tells [output] how the interface is held, so the next photo is upright.
+/// Without it every photo counts as taken in portrait.
+func orientPhotos(
+    of output: AVCapturePhotoOutput, displayRotationDegrees: Int64
+) {
+    guard let connection = output.connection(with: .video),
+          connection.isVideoOrientationSupported
+    else { return }
+    switch displayRotationDegrees {
+    case 90: connection.videoOrientation = .landscapeRight
+    case 180: connection.videoOrientation = .portraitUpsideDown
+    case 270: connection.videoOrientation = .landscapeLeft
+    default: connection.videoOrientation = .portrait
+    }
+}
+
 /// Maps a normalized tap point from the upright preview (x right, y down,
 /// {0,0} at the top-left of what the user sees) into AVFoundation's
 /// point-of-interest space, which is fixed to the landscape-native sensor:

@@ -961,7 +961,12 @@ data class ApiTextureIds (
   /** Resolution width of the secondary camera stream. */
   val secondaryWidth: Long? = null,
   /** Resolution height of the secondary camera stream. */
-  val secondaryHeight: Long? = null
+  val secondaryHeight: Long? = null,
+  /**
+   * Whether Flutter applies the rotation and mirroring of the camera to the
+   * textures. Null is the same as false.
+   */
+  val texturesAreUpright: Boolean? = null
 )
  {
   companion object {
@@ -974,7 +979,8 @@ data class ApiTextureIds (
       val primaryHeight = pigeonVar_list[5] as Long?
       val secondaryWidth = pigeonVar_list[6] as Long?
       val secondaryHeight = pigeonVar_list[7] as Long?
-      return ApiTextureIds(primary, secondary, primaryOrientation, secondaryOrientation, primaryWidth, primaryHeight, secondaryWidth, secondaryHeight)
+      val texturesAreUpright = pigeonVar_list[8] as Boolean?
+      return ApiTextureIds(primary, secondary, primaryOrientation, secondaryOrientation, primaryWidth, primaryHeight, secondaryWidth, secondaryHeight, texturesAreUpright)
     }
   }
   fun toList(): List<Any?> {
@@ -987,6 +993,7 @@ data class ApiTextureIds (
       primaryHeight,
       secondaryWidth,
       secondaryHeight,
+      texturesAreUpright,
     )
   }
   override fun equals(other: Any?): Boolean {
@@ -997,7 +1004,7 @@ data class ApiTextureIds (
       return true
     }
     val other = other as ApiTextureIds
-    return DuetMediaApiPigeonUtils.deepEquals(this.primary, other.primary) && DuetMediaApiPigeonUtils.deepEquals(this.secondary, other.secondary) && DuetMediaApiPigeonUtils.deepEquals(this.primaryOrientation, other.primaryOrientation) && DuetMediaApiPigeonUtils.deepEquals(this.secondaryOrientation, other.secondaryOrientation) && DuetMediaApiPigeonUtils.deepEquals(this.primaryWidth, other.primaryWidth) && DuetMediaApiPigeonUtils.deepEquals(this.primaryHeight, other.primaryHeight) && DuetMediaApiPigeonUtils.deepEquals(this.secondaryWidth, other.secondaryWidth) && DuetMediaApiPigeonUtils.deepEquals(this.secondaryHeight, other.secondaryHeight)
+    return DuetMediaApiPigeonUtils.deepEquals(this.primary, other.primary) && DuetMediaApiPigeonUtils.deepEquals(this.secondary, other.secondary) && DuetMediaApiPigeonUtils.deepEquals(this.primaryOrientation, other.primaryOrientation) && DuetMediaApiPigeonUtils.deepEquals(this.secondaryOrientation, other.secondaryOrientation) && DuetMediaApiPigeonUtils.deepEquals(this.primaryWidth, other.primaryWidth) && DuetMediaApiPigeonUtils.deepEquals(this.primaryHeight, other.primaryHeight) && DuetMediaApiPigeonUtils.deepEquals(this.secondaryWidth, other.secondaryWidth) && DuetMediaApiPigeonUtils.deepEquals(this.secondaryHeight, other.secondaryHeight) && DuetMediaApiPigeonUtils.deepEquals(this.texturesAreUpright, other.texturesAreUpright)
   }
 
   override fun hashCode(): Int {
@@ -1010,10 +1017,11 @@ data class ApiTextureIds (
     result = 31 * result + DuetMediaApiPigeonUtils.deepHash(this.primaryHeight)
     result = 31 * result + DuetMediaApiPigeonUtils.deepHash(this.secondaryWidth)
     result = 31 * result + DuetMediaApiPigeonUtils.deepHash(this.secondaryHeight)
+    result = 31 * result + DuetMediaApiPigeonUtils.deepHash(this.texturesAreUpright)
     return result
   }
   override fun toString(): String {
-    return "ApiTextureIds(primary=$primary, secondary=$secondary, primaryOrientation=$primaryOrientation, secondaryOrientation=$secondaryOrientation, primaryWidth=$primaryWidth, primaryHeight=$primaryHeight, secondaryWidth=$secondaryWidth, secondaryHeight=$secondaryHeight)"
+    return "ApiTextureIds(primary=$primary, secondary=$secondary, primaryOrientation=$primaryOrientation, secondaryOrientation=$secondaryOrientation, primaryWidth=$primaryWidth, primaryHeight=$primaryHeight, secondaryWidth=$secondaryWidth, secondaryHeight=$secondaryHeight, texturesAreUpright=$texturesAreUpright)"
   }
 }
 

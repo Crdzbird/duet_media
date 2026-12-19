@@ -1,5 +1,7 @@
+import 'package:duet_media/src/extensions/duet_camera_orientation.dart';
 import 'package:duet_media/src/widgets/duet_camera_preview.dart';
 import 'package:duet_media/src/widgets/preview_camera_target.dart';
+import 'package:duet_media/src/widgets/sensor_texture.dart';
 
 /// What a [DuetCameraPreview] shows and where its gestures go, worked out
 /// from its parameters.
@@ -21,6 +23,19 @@ extension PreviewSource on DuetCameraPreview {
   int get _orientation => _isPrimary
       ? textureIds.primaryOrientation
       : textureIds.secondaryOrientation;
+
+  /// What Flutter already did to the texture, or null when that is nothing.
+  AppliedTransform? get appliedTransform {
+    if (!textureIds.texturesAreUpright) return null;
+    final value = controller?.value;
+    final shown = _isPrimary
+        ? value?.activeCamera
+        : value?.capabilities?.frontCamera;
+    return (
+      quarterTurns: (shown?.sensorOrientation ?? _orientation) ~/ 90,
+      mirrored: shown?.isFrontFacing ?? mirror,
+    );
+  }
 
   /// The camera the gestures drive.
   PreviewCameraTarget get target => PreviewCameraTarget(

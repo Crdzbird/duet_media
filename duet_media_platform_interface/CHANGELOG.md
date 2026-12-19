@@ -1,3 +1,9 @@
+# 0.13.0
+
+- `DuetResolutionPreset.sd480` is 640 x 480, which is what the platforms use.
+- The documentation of `DuetStreamFrame.rotationDegrees`, `droppedFrames` and
+  `DuetCompositeConfig.pipPosition` says what they mean now.
+
 # 0.12.0
 
 - No change in the API. Every model, every area of `DuetMediaPlatform` and every

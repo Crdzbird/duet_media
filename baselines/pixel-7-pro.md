@@ -86,6 +86,13 @@ rec_engine=mediaRecorder bytes=11740758 stopLatencyMs=1 thumb=true   (~18.8 Mbit
 rec_engine=mediaCodec    bytes=1182924  stopLatencyMs=2 thumb=true   (~1.9 Mbit/s actual)
 ```
 
+**Correction (2026-12):** do not use these two lines. The benchmark took the first
+file event after it began to listen, and the recording before had been stopped
+without waiting for its file. So each line most likely shows the file of the
+recording before it, which explains a stop of 1 or 2 ms and the 18.8 Mbit/s. The
+comparison of the two bit rates below rests on the same lines. `latency-0.9.md` measures
+until the right file is ready.
+
 **Verdict: the spike engine is viable as the F3.1 foundation.** The
 MediaCodec+MediaMuxer engine records, finalizes and produces a valid,
 decodable MP4 (the thumbnail generator extracted its poster frame, which

@@ -31,10 +31,8 @@ internal class CompositeRecordingPipeline(
     videoCodec: String?,
     orientationHintDegrees: Int,
     timelapseSpeed: Double?,
-    layout: String,
-    pipPosition: String,
-    pipFraction: Float,
-    insetRelativeRotationDegrees: Int,
+    mainTile: CompositeTile,
+    insetTile: CompositeTile,
     /**
      * Frame rate declared on the encoder. The composited clock is
      * driven by the MAIN camera's frames, so this is that camera's rate.
@@ -69,10 +67,8 @@ internal class CompositeRecordingPipeline(
                 mainCameraHeight = mainCameraHeight,
                 insetCameraWidth = insetCameraWidth,
                 insetCameraHeight = insetCameraHeight,
-                layout = layout,
-                pipPosition = pipPosition,
-                pipFraction = pipFraction,
-                insetRelativeRotationDegrees = insetRelativeRotationDegrees,
+                mainTile = mainTile,
+                insetTile = insetTile,
             )
         } catch (e: Exception) {
             recorder.abandonAndRelease()
@@ -85,6 +81,9 @@ internal class CompositeRecordingPipeline(
 
     /** Recording target for the INSET camera. */
     val secondarySurface: Surface get() = composer.secondarySurface
+
+    /** See [RecordingEngine.failure]. */
+    val failure: String? get() = recorder.failure
 
     /** Pauses encoding gaplessly (frames dropped at the muxer). */
     fun pause() = recorder.pause()

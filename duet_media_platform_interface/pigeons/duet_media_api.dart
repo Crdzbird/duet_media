@@ -331,6 +331,7 @@ class ApiTextureIds {
     this.primaryHeight,
     this.secondaryWidth,
     this.secondaryHeight,
+    this.texturesAreUpright,
   });
 
   final int primary;
@@ -354,6 +355,10 @@ class ApiTextureIds {
 
   /// Resolution height of the secondary camera stream.
   final int? secondaryHeight;
+
+  /// Whether Flutter applies the rotation and mirroring of the camera to the
+  /// textures. Null is the same as false.
+  final bool? texturesAreUpright;
 }
 
 class ApiAutoCaptureConfig {
