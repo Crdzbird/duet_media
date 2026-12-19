@@ -46,8 +46,9 @@ build/
 .project
 .classpath
 .settings
-# SwiftPM build caches (duet_media_ios) — never commit
-duet_media_ios/ios/duet_media_ios/.build/
+# SwiftPM build caches
+.build/
+.swiftpm/
 doc/api
 
 # Example app build output

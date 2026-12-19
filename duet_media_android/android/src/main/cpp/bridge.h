@@ -164,30 +164,28 @@ typedef struct {
     float xmax;
 } Detection;
 
-/// Whether model-backed object detection can run in THIS build on THIS
-/// device: 1 when the TFLite runtime is both compiled in and reachable,
-/// 0 otherwise. Answers the question apps would otherwise have to infer
-/// from a failed detector_load_model().
-///
-/// Three states collapse into 0: TFLite was not compiled in at all (macOS,
-/// and any platform built without GUARD_NEST_TFLITE), or it was compiled in
-/// but the runtime library is not packaged (Android without the
-/// duet_media_detection dependency — the symbols are bound with dlopen, so
-/// this is a packaging question answered at runtime).
-///
-/// Motion, human and low-light analysis are unaffected by this and keep
-/// working when it returns 0.
-///
-/// Takes no context: this is a property of the build and the process, not
-/// of any one stream. The first Android call pays a dlopen; later calls are
-/// memoized.
+/// Looks up one function of the TensorFlow Lite C API by its exact name, or
+/// returns null when the runtime does not have it.
+typedef const void* (*DetectorRuntimeResolver)(const char* name);
+
+/// Tells the detector where the TensorFlow Lite functions are. Needed on Apple
+/// platforms, where the runtime is linked into the app and only the package that
+/// brings it knows its functions. Call it once, before any other function that
+/// uses a model. Android finds the runtime itself and ignores the call.
+FFI_PLUGIN_EXPORT void detector_set_runtime_resolver(
+    DetectorRuntimeResolver resolver
+);
+
+/// Whether model-backed object detection can run in this app on this device: 1
+/// when the TensorFlow Lite runtime is there, 0 otherwise. The runtime comes with
+/// the `duet_media_detection` package, and there is none for macOS.
 FFI_PLUGIN_EXPORT int32_t detector_object_detection_available(void);
 
 /// Loads a TFLite object-detection model into `ctx` from `model_path`.
 /// Accepts uint8 (quantized) and float32 input models ([1,H,W,3]; float
 /// inputs are fed (pixel - 127.5) / 127.5, the standard SSD/EfficientDet
 /// float-export contract). Returns 1 on success, 0 on failure (including
-/// when TFLite is not linked on this platform). The swap is atomic: a
+/// when there is no TensorFlow Lite runtime). The swap is atomic: a
 /// previously loaded model keeps running when the new load fails, so
 /// callers may hot-swap mid-analysis.
 /// `delegate_preference` picks the acceleration rung: 3 = plain CPU, any
@@ -205,7 +203,7 @@ FFI_PLUGIN_EXPORT int32_t detector_load_model(
 );
 
 /// Name of the delegate the loaded model runs on: "xnnpack" or "cpu";
-/// "none" when no model is loaded (or TFLite is not linked).
+/// "none" when no model is loaded (or there is no runtime).
 /// Same buffer/threading contract as detector_last_error().
 FFI_PLUGIN_EXPORT const char* detector_delegate_name(
     const DetectorContext* ctx

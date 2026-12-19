@@ -19,6 +19,7 @@
   ],
   "useGitignore": true,
   "words": [
+    "cocoapods",
     "acks",
     "analyse",
     "analysed",

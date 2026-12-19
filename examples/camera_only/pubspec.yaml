@@ -34,8 +34,3 @@ dev_dependencies:
 
 flutter:
   uses-material-design: true
-  config:
-    # duet_media_ios links its C++ bridge through the CocoaPods target;
-    # SwiftPM cannot express that, so pin CocoaPods as the plugin example
-    # does.
-    enable-swift-package-manager: false

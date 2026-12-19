@@ -1,36 +1,29 @@
 #ifndef DUET_MEDIA_TFLITE_RUNTIME_H
 #define DUET_MEDIA_TFLITE_RUNTIME_H
 
-// Runtime binding for the TFLite C API on Android (roadmap D4).
+// Calls the TensorFlow Lite C API through pointers that are looked up when the
+// first model loads, so this library never needs the runtime to be linked. An app
+// gets detection by adding the package that brings the runtime, and nothing here
+// is compiled differently without it.
 //
-// Linking the LiteRT library puts a DT_NEEDED on it, which is what
-// forces every app to ship the ~4.3 MB runtime whether or not it runs a
-// model. Resolving the same functions with dlopen/dlsym at model-load
-// time removes that dependency: libduet_media_native.so then loads with
-// or without the runtime present, and an app opts in by depending on the
-// package that packages it.
-//
-// The call sites in object_detector.cpp are NOT rewritten. Each TFLite
-// name is #defined to a wrapper below, so the source stays
-// byte-identical across the Android/iOS/macOS copies (tools/
-// check_native_sync.sh) and Apple keeps calling the statically linked
-// TensorFlowLiteC framework directly — there is nothing to resolve at
-// runtime there.
-//
-// Include AFTER the TFLite headers: the wrappers use their types.
+// The call sites in object_detector.cpp use the normal names: each one is
+// #defined to a wrapper below. Include this file after the TFLite header, because
+// the wrappers use its types.
 
-#if defined(__ANDROID__) && defined(GUARD_NEST_TFLITE)
+#include "bridge.h"
+#include "tflite/core/c/c_api.h"
 
 #include <cstddef>
 #include <cstdint>
 
 namespace duet_tfl {
 
-/// Loads the LiteRT library and resolves the API on first call.
-/// Returns false when the runtime is absent — the caller then reports
-/// the same "TFLite is not linked" state a detection-free build has.
-/// Idempotent and safe to call from any thread; resolution happens once
-/// under a local static.
+/// Where available() looks on Apple platforms, see
+/// detector_set_runtime_resolver().
+void set_resolver(DetectorRuntimeResolver resolver);
+
+/// Finds the runtime on the first call. False when the app has none. Safe from
+/// any thread.
 bool available();
 
 // Wrappers mirroring the C API one-for-one. Each forwards through the
@@ -96,6 +89,5 @@ void XnnpackDelegateDelete(TfLiteDelegate* delegate);
 #define TfLiteTensorNumDims ::duet_tfl::TensorNumDims
 #define TfLiteTensorType ::duet_tfl::TensorType
 
-#endif  // __ANDROID__ && GUARD_NEST_TFLITE
 
 #endif  // DUET_MEDIA_TFLITE_RUNTIME_H

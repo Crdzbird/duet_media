@@ -73,13 +73,13 @@ detection    libLiteRt.so 5,935,696 B, liblitert_jni.so 220,808 B
 `libduet_media_native.so` is **byte-identical** in both (414,688 B) —
 the plugin's own C++, object detector included, is compiled either way.
 On Android the runtime is bound with `dlopen` at model-load time, so the
-opt-in moves the runtime and nothing else. iOS saves 4.49 MB; its
-opt-in is made at compile time and drops `object_detector.cpp` too.
+opt-in moves the runtime and nothing else. iOS works the same way and saves
+about 8 MB.
 
 To reproduce, or to see the flag flip on a device:
 
 ```bash
 ../tools/detection_free_build.sh        # Android APK: 0 LiteRT entries
-../tools/detection_free_ios.sh          # iOS binary: 0 TFLite symbols
+../tools/detection_free_ios.sh          # iOS app: no runtime
 ../tools/detection_capability_check.sh  # device: the flag follows the pubspec
 ```

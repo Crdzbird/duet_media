@@ -36,9 +36,3 @@ dev_dependencies:
 
 flutter:
   uses-material-design: true
-  # duet_media_ios embeds its C/C++ detection bridge and links the
-  # TensorFlowLiteC binary pod, which SwiftPM cannot express -- under SPM the
-  # plugin would build without TFLite object detection. Force CocoaPods so
-  # the full pipeline (duet_media_ios.podspec) is what gets built.
-  config:
-    enable-swift-package-manager: false

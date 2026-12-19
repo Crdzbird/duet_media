@@ -25,21 +25,14 @@ done
 DEVICE="${DEVICE:-$(adb devices | awk 'NR==2 {print $1}')}"
 SDK="${ANDROID_HOME:-$HOME/Library/Android/sdk}"
 CXX="$(ls "$SDK"/ndk/28.2.13676358/toolchains/llvm/prebuilt/*/bin/aarch64-linux-android24-clang++ | head -1)"
-CACHE="${TMPDIR:-/tmp}/duet_media_native_bench"
-mkdir -p "$CACHE"
-
-fetch() { [ -s "$2" ] || curl -sfL --max-time 300 -o "$2" "$1"; }
-fetch "https://storage.googleapis.com/download.tensorflow.org/models/tflite/task_library/object_detection/android/lite-model_efficientdet_lite0_detection_metadata_1.tflite" "$CACHE/model.tflite"
-# NASA portrait, public domain, as distributed with scikit-image.
-fetch "https://raw.githubusercontent.com/scikit-image/scikit-image/v0.24.0/skimage/data/astronaut.png" "$CACHE/photo.png"
-ffmpeg -loglevel error -y -i "$CACHE/photo.png" -vf scale=640:640 \
-  -pix_fmt bgra -f rawvideo "$CACHE/photo.bgra"
+. "$ROOT/tools/native_bench/fixtures.sh"
+raw_photo
 fetch "https://dl.google.com/android/maven2/com/google/ai/edge/litert/litert/$LITERT/litert-$LITERT.aar" "$CACHE/litert-$LITERT.aar"
 rm -rf "$CACHE/lib-$LITERT"
 unzip -q -o "$CACHE/litert-$LITERT.aar" 'jni/arm64-v8a/*' -d "$CACHE/lib-$LITERT"
 
 INCLUDES=(-I"$CPP" -I"$ROOT/duet_media_android/android/src/main/cpp/third_party/litert")
-"$CXX" -std=c++17 -O2 -DGUARD_NEST_TFLITE=1 "${INCLUDES[@]}" \
+"$CXX" -std=c++17 -O2 "${INCLUDES[@]}" \
   "$ROOT/tools/native_bench/detector_bench.cpp" \
   "$CPP"/{bridge,motion_detector,human_detector,object_detector,tflite_runtime}.cpp \
   -static-libstdc++ -llog -o "$CACHE/detector_bench"

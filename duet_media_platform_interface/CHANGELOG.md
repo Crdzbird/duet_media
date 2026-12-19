@@ -1,3 +1,7 @@
+# 0.11.0
+
+- The generated Swift code goes to `duet_media_darwin`. No API change.
+
 # 0.10.0
 
 - `DuetPowerProfile.eco` sets `analysisThreads` to 1 and `performance` to 4.

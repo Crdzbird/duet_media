@@ -1,3 +1,8 @@
+# 0.11.0
+
+- No change in behavior. The C++ core is compiled the same on every platform, so
+  the `GUARD_NEST_TFLITE` define is gone.
+
 # 0.10.0
 
 - `analysisThreads` reaches XNNPACK. Null uses one thread, as before.

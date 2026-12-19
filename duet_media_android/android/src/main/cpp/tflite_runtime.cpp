@@ -1,23 +1,15 @@
-#if defined(__ANDROID__) && defined(GUARD_NEST_TFLITE)
-
-// LiteRT moved the headers from tensorflow/lite/ to tflite/; probe both,
-// exactly as object_detector.cpp does.
-#if defined(__has_include) && __has_include("tflite/core/c/c_api.h")
 #include "tflite/core/c/c_api.h"
-#else
-#include "tensorflow/lite/core/c/c_api.h"
-#endif
 
-// The wrapper declarations #define the C API names, so this file must
-// see the real ones first (above) and the redirects after — otherwise
-// the definitions below would recurse into themselves.
 #include "tflite_runtime.h"
 
+#include <atomic>
+
+#if defined(__ANDROID__)
+#include <android/log.h>
 #include <dlfcn.h>
 
-#include <android/log.h>
-
 #include <initializer_list>
+#endif
 
 namespace duet_tfl {
 namespace {
@@ -32,8 +24,7 @@ struct XnnpackOptions {
     alignas(8) unsigned char reserved[504];
 };
 
-// Every entry point resolved from the LiteRT library. Populated
-// once by resolve(); all null when the runtime is absent.
+// Every function that is used. All null when there is no runtime.
 struct Api {
     TfLiteModel* (*model_create_from_file)(const char*) = nullptr;
     void (*model_delete)(TfLiteModel*) = nullptr;
@@ -62,73 +53,77 @@ struct Api {
     bool ok = false;
 };
 
+std::atomic<DetectorRuntimeResolver> g_resolver{nullptr};
+
+#if defined(__ANDROID__)
+// LiteRT 2.x ships libLiteRt.so. The 1.x name stays as a fallback for an app that
+// already packages a 1.x runtime for another plugin: only the opaque C API is
+// used, and it is the same in both. The library is never closed, because an
+// interpreter can outlive any one model.
+const void* find(const char* name) {
+    static void* const library = [] {
+        void* handle = nullptr;
+        for (const char* file : {"libLiteRt.so", "libtensorflowlite_jni.so"}) {
+            handle = dlopen(file, RTLD_NOW);
+            if (handle != nullptr) return handle;
+        }
+        __android_log_print(ANDROID_LOG_INFO, "DuetMedia",
+                            "no TFLite runtime: %s", dlerror());
+        return handle;
+    }();
+    return library == nullptr ? nullptr : dlsym(library, name);
+}
+#else
+const void* find(const char* name) {
+    const DetectorRuntimeResolver resolver = g_resolver.load();
+    return resolver == nullptr ? nullptr : resolver(name);
+}
+#endif
+
 template <typename Fn>
-bool bind(void* handle, Fn& slot, const char* name) {
-    slot = reinterpret_cast<Fn>(dlsym(handle, name));
-    if (slot == nullptr) {
-        __android_log_print(ANDROID_LOG_WARN, "DuetMedia",
-                            "TFLite symbol missing: %s", name);
-        return false;
-    }
-    return true;
+bool bind(Fn& slot, const char* name) {
+    slot = reinterpret_cast<Fn>(const_cast<void*>(find(name)));
+    return slot != nullptr;
 }
 
 const Api& api() {
-    // Resolved once, on the first model load. Function-local static
-    // initialization is thread-safe, which is what makes available()
-    // callable from any thread without its own lock.
+    // A local static is initialized once and thread-safely.
     static const Api resolved = [] {
         Api a;
-        // LiteRT 2.x ships libLiteRt.so. The 1.x name stays as a fallback for
-        // an app that already packages a 1.x runtime for another plugin: only
-        // the opaque C API is used, and it is the same in both.
-        void* handle = nullptr;
-        for (const char* name : {"libLiteRt.so", "libtensorflowlite_jni.so"}) {
-            handle = dlopen(name, RTLD_NOW);
-            if (handle != nullptr) break;
-        }
-        if (handle == nullptr) {
-            __android_log_print(ANDROID_LOG_INFO, "DuetMedia",
-                                "TFLite runtime not present: %s", dlerror());
-            return a;
-        }
         a.ok =
-            bind(handle, a.model_create_from_file, "TfLiteModelCreateFromFile") &&
-            bind(handle, a.model_delete, "TfLiteModelDelete") &&
-            bind(handle, a.options_create, "TfLiteInterpreterOptionsCreate") &&
-            bind(handle, a.options_delete, "TfLiteInterpreterOptionsDelete") &&
-            bind(handle, a.options_set_num_threads,
+            bind(a.model_create_from_file, "TfLiteModelCreateFromFile") &&
+            bind(a.model_delete, "TfLiteModelDelete") &&
+            bind(a.options_create, "TfLiteInterpreterOptionsCreate") &&
+            bind(a.options_delete, "TfLiteInterpreterOptionsDelete") &&
+            bind(a.options_set_num_threads,
                  "TfLiteInterpreterOptionsSetNumThreads") &&
-            bind(handle, a.options_add_delegate,
+            bind(a.options_add_delegate,
                  "TfLiteInterpreterOptionsAddDelegate") &&
-            bind(handle, a.interpreter_create, "TfLiteInterpreterCreate") &&
-            bind(handle, a.interpreter_delete, "TfLiteInterpreterDelete") &&
-            bind(handle, a.allocate_tensors, "TfLiteInterpreterAllocateTensors") &&
-            bind(handle, a.invoke, "TfLiteInterpreterInvoke") &&
-            bind(handle, a.get_input_tensor, "TfLiteInterpreterGetInputTensor") &&
-            bind(handle, a.get_output_tensor, "TfLiteInterpreterGetOutputTensor") &&
-            bind(handle, a.get_output_tensor_count,
+            bind(a.interpreter_create, "TfLiteInterpreterCreate") &&
+            bind(a.interpreter_delete, "TfLiteInterpreterDelete") &&
+            bind(a.allocate_tensors, "TfLiteInterpreterAllocateTensors") &&
+            bind(a.invoke, "TfLiteInterpreterInvoke") &&
+            bind(a.get_input_tensor, "TfLiteInterpreterGetInputTensor") &&
+            bind(a.get_output_tensor, "TfLiteInterpreterGetOutputTensor") &&
+            bind(a.get_output_tensor_count,
                  "TfLiteInterpreterGetOutputTensorCount") &&
-            bind(handle, a.tensor_copy_from_buffer, "TfLiteTensorCopyFromBuffer") &&
-            bind(handle, a.tensor_data, "TfLiteTensorData") &&
-            bind(handle, a.tensor_dim, "TfLiteTensorDim") &&
-            bind(handle, a.tensor_num_dims, "TfLiteTensorNumDims") &&
-            bind(handle, a.tensor_type, "TfLiteTensorType");
+            bind(a.tensor_copy_from_buffer, "TfLiteTensorCopyFromBuffer") &&
+            bind(a.tensor_data, "TfLiteTensorData") &&
+            bind(a.tensor_dim, "TfLiteTensorDim") &&
+            bind(a.tensor_num_dims, "TfLiteTensorNumDims") &&
+            bind(a.tensor_type, "TfLiteTensorType");
         // Not part of `ok`: without XNNPACK the model runs on the plain CPU.
-        bind(handle, a.xnnpack_options_default, "TfLiteXNNPackDelegateOptionsDefault");
-        bind(handle, a.xnnpack_create, "TfLiteXNNPackDelegateCreate");
-        bind(handle, a.xnnpack_delete, "TfLiteXNNPackDelegateDelete");
-        // The handle is deliberately never dlclose()d: the interpreter
-        // outlives any single load, and unloading under it would be
-        // fatal. One leaked handle for the process lifetime.
-        __android_log_print(ANDROID_LOG_INFO, "DuetMedia",
-                            "TFLite runtime bound: %s", a.ok ? "yes" : "partial");
+        bind(a.xnnpack_options_default, "TfLiteXNNPackDelegateOptionsDefault");
+        bind(a.xnnpack_create, "TfLiteXNNPackDelegateCreate");
+        bind(a.xnnpack_delete, "TfLiteXNNPackDelegateDelete");
         return a;
     }();
     return resolved;
 }
 
 }  // namespace
+
+void set_resolver(DetectorRuntimeResolver resolver) { g_resolver = resolver; }
 
 bool available() { return api().ok; }
 
@@ -208,4 +203,3 @@ void XnnpackDelegateDelete(TfLiteDelegate* delegate) {
 
 }  // namespace duet_tfl
 
-#endif  // __ANDROID__ && GUARD_NEST_TFLITE

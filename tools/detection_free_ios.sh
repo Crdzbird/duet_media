@@ -1,15 +1,6 @@
 #!/usr/bin/env bash
-# Builds the example for iOS WITHOUT duet_media_detection and asserts the
-# TFLite runtime really is absent from the app binary (roadmap D5/D7).
-#
-# The iOS counterpart of tools/detection_free_build.sh, and it has to
-# assert something different. On Android the runtime is a separate .so,
-# so `unzip -l` can look for it. On iOS TensorFlowLiteC is a STATIC
-# framework linked into the Runner binary, so there is no file to look
-# for — the evidence is the absence of its SYMBOLS.
-#
-# That difference is the whole reason the iOS opt-in is compile-time:
-# see the probe at the top of duet_media_ios.podspec.
+# Builds the example for iOS without duet_media_detection and checks that the app
+# has no TensorFlow Lite runtime: no LiteRT framework and no function of its C API.
 set -euo pipefail
 
 ROOT="$(cd "$(dirname "$0")/.." && pwd)"
@@ -38,36 +29,27 @@ fi
 
 cd "$EXAMPLE"
 flutter pub get
-# Pod resolution is where the opt-in is decided, and a stale Pods/ would
-# quietly reuse the previous answer.
-rm -rf ios/Pods ios/Podfile.lock
+rm -rf build/ios
 flutter build ios --release --no-codesign
 
-BIN="$EXAMPLE/build/ios/iphoneos/Runner.app/Runner"
-[ -f "$BIN" ] || { echo "FAIL: no binary at $BIN" >&2; exit 1; }
+APP="$EXAMPLE/build/ios/iphoneos/Runner.app"
+[ -f "$APP/Runner" ] || { echo "FAIL: no binary in $APP" >&2; exit 1; }
 
-tflite="$(nm "$BIN" 2>/dev/null | grep -ci 'tflite\|tensorflow' || true)"
-# Positive control: a stripped, empty or wrong-path binary would report
-# zero TFLite symbols too, and pass an absence test while proving
-# nothing. duet_media_ios is statically linked into Runner, so its own
-# symbols must be there.
-ours="$(nm "$BIN" 2>/dev/null | grep -c 'detector_create' || true)"
-
-echo
-echo "detection-free binary: $BIN"
-echo "  TFLite/TensorFlow symbols = $tflite (expected 0)"
-echo "  detector_create           = $ours (expected >= 1)"
+# Symbol names are saved first: grep -q on a pipe would stop nm early.
+SYMBOLS="$(nm "$APP/Runner" 2>/dev/null || true)"
+runtime="$(grep -c ' _TfLite' <<<"$SYMBOLS" || true)"
+# Without our own symbols the binary would prove nothing.
+ours="$(grep -c 'detector_create' <<<"$SYMBOLS" || true)"
+echo "TensorFlow Lite functions: $runtime (expected 0), detector_create: $ours (expected 1 or more)"
 
 status=0
-if [ "$tflite" -ne 0 ]; then
-    echo "FAIL: TFLite symbols in a build without duet_media_detection" >&2
-    nm "$BIN" | grep -i 'tflite\|tensorflow' | head >&2
+if [ "$runtime" -ne 0 ] || [ -d "$APP/Frameworks/CLiteRT.framework" ]; then
+    echo "FAIL: the runtime is in a build without duet_media_detection" >&2
     status=1
 fi
 if [ "$ours" -lt 1 ]; then
-    echo "FAIL: the plugin's own symbols are missing — this binary proves nothing" >&2
+    echo "FAIL: the plugin's own symbols are missing" >&2
     status=1
 fi
-
-[ "$status" -eq 0 ] && echo "OK: detection-free iOS build links no TFLite runtime"
+[ "$status" -eq 0 ] && echo "OK: the iOS build without detection has no runtime"
 exit "$status"
