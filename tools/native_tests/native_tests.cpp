@@ -7,7 +7,7 @@
 //
 // Build & run: tools/native_tests/run_tests.sh
 //
-// Plain assert-style harness — no gtest dependency, so the suite runs
+// Plain assert-style harness - no gtest dependency, so the suite runs
 // anywhere a C++17 compiler exists (CI ubuntu/macos runners included).
 
 #include "bridge.h"
@@ -320,7 +320,7 @@ void test_bgra_null_frame_zeroes_outputs() {
 void test_bgra_matches_grayscale_pipeline() {
     // A gray BGRA frame (B=G=R=v) has luma v, so the BGRA entry point must
     // produce the same change percentage as the Y-plane entry point fed the
-    // equivalent grayscale frames — the documented equivalence contract.
+    // equivalent grayscale frames - the documented equivalence contract.
     DetectorContext* cy = detector_create();
     DetectorContext* cb = detector_create();
     const uint8_t v0 = 60, v1 = 180;
@@ -456,7 +456,7 @@ void test_tiny_and_odd_dimensions() {
 }
 
 // ---------------------------------------------------------------------------
-// Separable resampler (resample.h) — differential tests against the original
+// Separable resampler (resample.h) - differential tests against the original
 // 2D bilerp-per-pixel math, which is kept here verbatim as the reference.
 // The separable decomposition (and NEON's vrshrn rounding) must match it
 // byte-for-byte on every path.
@@ -561,7 +561,7 @@ void bgra_to_rgb(const uint8_t* bgra, int32_t row_stride_bytes,
 
 }  // namespace ref
 
-/// Deterministic pseudo-random bytes (xorshift32) — reproducible failures.
+/// Deterministic pseudo-random bytes (xorshift32) - reproducible failures.
 struct Rng {
     uint32_t s = 0x9E3779B9u;
     uint8_t next() {
@@ -697,7 +697,7 @@ void test_letterbox_margins_only_touch_margins() {
 
 /// --bench: times the separable resampler against the reference on the
 /// realistic hot case (1080p YUV -> 320x320). Run via bench.sh (-O2, no
-/// sanitizers) — sanitized timings are meaningless.
+/// sanitizers) - sanitized timings are meaningless.
 void run_bench() {
     using namespace gn_resample;
     using Clock = std::chrono::steady_clock;

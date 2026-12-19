@@ -76,14 +76,12 @@ void main() {
     await tester.pumpWidget(host());
     source.add(result([box(0.1, 0.1)]));
     await tester.pump();
-    // Probe mid-fade (50/180 ms): visible but far from settled.
     await tester.pump(const Duration(milliseconds: 50));
     var boxes = state(tester).paintedBoxes();
     expect(boxes, hasLength(1));
     expect(boxes.single.opacity, lessThan(0.5));
     expect(boxes.single.rect.left, closeTo(0.1, 1e-9));
 
-    // After the animation settles: fully faded in (times score fade).
     await tester.pumpAndSettle();
     boxes = state(tester).paintedBoxes();
     expect(boxes.single.opacity, closeTo(0.35 + 0.65 * 0.9, 1e-6));
@@ -95,12 +93,9 @@ void main() {
     await tester.pump();
     await tester.pumpAndSettle();
 
-    // Same object moved (IoU keeps the id thanks to the tracker).
     source.add(result([box(0.2, 0.1)]));
-    // First pump delivers the stream event; second starts the ticker.
     await tester.pump();
     await tester.pump();
-    // Halfway through the 180 ms tween.
     await tester.pump(const Duration(milliseconds: 90));
     final mid = state(tester).paintedBoxes().single;
     expect(mid.trackId, 1);
@@ -117,18 +112,15 @@ void main() {
     await tester.pump();
     await tester.pumpAndSettle();
 
-    // Default maxMisses = 3: three empty frames coast, the fourth exits.
     for (var i = 0; i < 4; i++) {
       source.add(result(const []));
       await tester.pump();
     }
-    // Exit fade started: still painted, opacity dropping.
     await tester.pump(const Duration(milliseconds: 100));
     final fading = state(tester).paintedBoxes();
     if (fading.isNotEmpty) {
       expect(fading.single.opacity, lessThan(0.6));
     }
-    // After the fade completes the track is gone.
     await tester.pumpAndSettle();
     expect(state(tester).paintedBoxes(), isEmpty);
   });
@@ -141,7 +133,6 @@ void main() {
     await tester.pump();
     await tester.pumpAndSettle();
 
-    // One missed frame (within maxMisses): box holds steady.
     source.add(result(const []));
     await tester.pump();
     await tester.pumpAndSettle();
@@ -149,7 +140,6 @@ void main() {
     expect(held.trackId, 1);
     expect(held.opacity, greaterThan(0.9));
 
-    // Object reappears nearby: same id, glides.
     source.add(result([box(0.12, 0.1)]));
     await tester.pump();
     await tester.pumpAndSettle();
@@ -157,7 +147,6 @@ void main() {
   });
 
   testWidgets('per-class colors are stable and overridable', (tester) async {
-    // Defaults: distinct classes get distinct hues.
     expect(
       DuetAnimatedDetectionOverlay.defaultColorFor(DuetDetectedObject.person),
       isNot(

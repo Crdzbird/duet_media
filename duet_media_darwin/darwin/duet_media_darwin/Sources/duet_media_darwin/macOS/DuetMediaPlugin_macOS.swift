@@ -50,7 +50,7 @@ public class DuetMediaPlugin: NSObject, FlutterPlugin, DuetMediaHostApi {
         }
     }
 
-    // MARK: - DuetMediaHostApi (synchronous — lightweight, safe on main)
+    // MARK: - DuetMediaHostApi (synchronous - lightweight, safe on main)
 
     func getPlatformName() throws -> String {
         return "macOS"
@@ -71,7 +71,7 @@ public class DuetMediaPlugin: NSObject, FlutterPlugin, DuetMediaHostApi {
     }
 
     // These mutate session state (timers, analyzer, config). Confine that
-    // mutation to cameraQueue — the same queue as initialize/start/stop — so
+    // mutation to cameraQueue - the same queue as initialize/start/stop - so
     // it does not race those operations from the main thread. The nil-check
     // stays synchronous so the `throws` contract is preserved.
     func startAutoCapture(config: ApiAutoCaptureConfig) throws {
@@ -89,7 +89,7 @@ public class DuetMediaPlugin: NSObject, FlutterPlugin, DuetMediaHostApi {
     }
 
     // Analysis/streaming lifecycle. The state mutation stays confined to
-    // cameraQueue — the same queue as initialize/start/stop — and the
+    // cameraQueue - the same queue as initialize/start/stop - and the
     // completion fires on the main thread once that mutation has run (the
     // same delivery as every other async host method below, via
     // runInBackground). The completion only acknowledges the dispatch:
@@ -170,13 +170,13 @@ public class DuetMediaPlugin: NSObject, FlutterPlugin, DuetMediaHostApi {
         }
     }
 
-    // MARK: - DuetMediaHostApi (async — dispatched to background queue)
+    // MARK: - DuetMediaHostApi (async - dispatched to background queue)
 
     func initialize(
         mode: ApiCameraMode,
         primaryResolution: ApiResolutionConfig?,
         secondaryResolution: ApiResolutionConfig?,
-        // previewEnabled is an Android knob (roadmap P5.6): this
+        // previewEnabled is an Android knob: this
         // platform feeds preview and analysis from ONE video output, so
         // there is no separate preview stream to switch off.
         previewEnabled: Bool?,
@@ -361,7 +361,7 @@ public class DuetMediaPlugin: NSObject, FlutterPlugin, DuetMediaHostApi {
     // Control calls hop to cameraQueue (serialized with every other host
     // call), then into the session's own queue, which resolves them with the
     // platform's unsupported-control errors; the session's completion is
-    // posted back to the main thread — the same delivery pattern as
+    // posted back to the main thread - the same delivery pattern as
     // takePicture.
 
     func setTorch(

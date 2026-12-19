@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # Times the separable(+NEON where available) resampler against the reference
-# 2D implementation. Built -O2 WITHOUT sanitizers — sanitized timings are
+# 2D implementation. Built -O2 WITHOUT sanitizers - sanitized timings are
 # meaningless. Host arm64 (Apple Silicon) exercises the NEON path natively.
 set -euo pipefail
 

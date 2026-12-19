@@ -2,7 +2,7 @@ import 'package:equatable/equatable.dart';
 
 /// Actions to auto-trigger when the object detector fires (debounced).
 ///
-/// Any combination may be enabled — e.g. capture a photo *and* stream
+/// Any combination may be enabled - e.g. capture a photo *and* stream
 /// frames on every detection event. Each action targets the camera whose
 /// analyzer detected, so in dual mode with both cameras analyzing, a front
 /// detection photographs/records/streams the front camera.
@@ -53,12 +53,12 @@ final class DuetDetectionActions extends Equatable {
   /// extends it. Null records until `stopRecording()` is called.
   final Duration? recordingDuration;
 
-  /// JPEG quality 1–100 for auto-captured photos. Null uses the platform
+  /// JPEG quality 1-100 for auto-captured photos. Null uses the platform
   /// default.
   final int? photoJpegQuality;
 
   /// Minimum interval between auto-captured photos. Null falls back to the
-  /// event debounce — at most one photo per detection event.
+  /// event debounce - at most one photo per detection event.
   final Duration? photoInterval;
 
   /// Hard cap on a detection-triggered recording's total length. Unlike

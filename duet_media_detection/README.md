@@ -5,8 +5,8 @@ your `pubspec.yaml`; there is nothing to import or configure.
 
 ```yaml
 dependencies:
-  duet_media: ^0.11.0
-  duet_media_detection: ^0.11.0
+  duet_media: ^0.12.0
+  duet_media_detection: ^0.12.0
 ```
 
 It brings the LiteRT (TensorFlow Lite) runtime into the app, about 6 MB per ABI on
@@ -18,4 +18,4 @@ there. The [detection section][section] of the `duet_media` README lists the
 runtime versions and how to change them.
 
 [duet_media]: https://github.com/Crdzbird/duet_media
-[section]: https://github.com/Crdzbird/duet_media/blob/main/duet_media/README.md#detection-runtime-litert--tensorflow-lite
+[section]: https://github.com/Crdzbird/duet_media/blob/main/duet_media/doc/detection.md

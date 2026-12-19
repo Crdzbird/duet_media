@@ -4,8 +4,8 @@ package ni.devotion.duet_media
  * Kotlin bridge to the duet_media_native C++ detection algorithms.
  *
  * Each instance owns one native detector context (an opaque `jlong` handle).
- * Motion/human detection is stateful — it diffs the current frame against the
- * previous one stored in the context — so create a **separate** instance per
+ * Motion/human detection is stateful - it diffs the current frame against the
+ * previous one stored in the context - so create a **separate** instance per
  * concurrent camera stream. Sharing one across the front and back cameras of
  * a dual session would diff frames from different cameras against each other.
  *
@@ -13,8 +13,8 @@ package ni.devotion.duet_media
  * Native methods are registered in `JNI_OnLoad` (see `jni_bridge.cpp`).
  *
  * Results are returned as [FloatArray] to keep the JNI bridge minimal:
- * - [detectMotion] → `[changePercentage, motionDetected (0/1)]`
- * - [detectHuman]  → `[humanDetected (0/1), detectionCount, confidence]`
+ * - [detectMotion] -> `[changePercentage, motionDetected (0/1)]`
+ * - [detectHuman]  -> `[humanDetected (0/1), detectionCount, confidence]`
  */
 class NativeDetector : AutoCloseable {
 
@@ -80,7 +80,7 @@ class NativeDetector : AutoCloseable {
      * Returns the message for the most recent native failure on this context
      * (empty when the last operation succeeded). Set by [loadModel] and the
      * object-detection calls. The native buffer is per-context and not
-     * synchronized — call from the same thread that made the failing call,
+     * synchronized - call from the same thread that made the failing call,
      * before issuing the next call on this instance.
      */
     fun lastError(): String = nLastError(handle)
@@ -188,7 +188,7 @@ class NativeDetector : AutoCloseable {
          * Takes no handle: the runtime's presence is a property of the
          * process, so a capability query need not create a context first.
          * Touching this triggers the companion's `System.loadLibrary`, so
-         * callers that must not throw should guard the call — see
+         * callers that must not throw should guard the call - see
          * [DeviceCapabilityChecker].
          */
         @JvmStatic

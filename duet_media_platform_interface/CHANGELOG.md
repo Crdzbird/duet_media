@@ -1,3 +1,8 @@
+# 0.12.0
+
+- No change in the API. Every model, every area of `DuetMediaPlatform` and every
+  mapping has its own file.
+
 # 0.11.0
 
 - The generated Swift code goes to `duet_media_darwin`. No API change.
@@ -130,7 +135,7 @@
   `background_recording_unavailable` and
   `recording_finalized_in_background` error codes.
 - `startPreview` no longer overwrites a `DuetRecording`/`DuetPaused`
-  state with `DuetPreviewing` — a recording that outlives a
+  state with `DuetPreviewing` - a recording that outlives a
   backgrounding stays reported as recording.
 
   **Breaking for platform implementations**: `startRecording` takes an

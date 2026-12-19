@@ -1,6 +1,6 @@
 # Local development wiring for this federated monorepo: the pubspecs
-# declare hosted versions (required to publish), and this file — which
-# pub excludes from published archives — points them back at the
+# declare hosted versions (required to publish), and this file - which
+# pub excludes from published archives - points them back at the
 # sibling directories.
 dependency_overrides:
   duet_media_android:

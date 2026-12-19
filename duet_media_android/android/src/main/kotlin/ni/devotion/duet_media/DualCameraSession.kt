@@ -1,3230 +1,661 @@
 package ni.devotion.duet_media
 
-import android.annotation.SuppressLint
 import android.content.Context
-import android.graphics.ImageFormat
-import android.hardware.camera2.*
-import android.hardware.camera2.params.OutputConfiguration
-import android.hardware.camera2.params.SessionConfiguration
-import android.media.Image
-import android.media.ImageReader
-import android.media.MediaRecorder
+import android.hardware.camera2.CameraCaptureSession
+import android.hardware.camera2.CameraDevice
+import android.hardware.camera2.CaptureRequest
+import android.hardware.camera2.TotalCaptureResult
 import android.os.Build
 import android.os.Handler
 import android.os.HandlerThread
-import android.os.Looper
 import android.os.SystemClock
-import android.util.Size
-import android.view.Surface
 import androidx.annotation.RequiresApi
-import io.flutter.view.TextureRegistry
 import java.io.File
-import java.text.SimpleDateFormat
-import java.util.*
 
 /**
- * Camera2-based dual-camera session using concurrent camera support (API 30+).
+ * The back and the front camera at the same time, each with its own preview.
  *
- * Opens both a front and back camera simultaneously, each rendering to its own
- * [TextureRegistry.SurfaceProducer] and recording via its own [MediaRecorder].
+ * Both cameras belong to one thread, the thread of the session. A second thread
+ * only reads the analysis frames of the front camera, so the two cameras do not
+ * wait for each other.
  *
- * Events are sent to Dart via [CameraSessionManager]'s helper methods which
- * use the Pigeon-generated [DuetMediaFlutterApi].
- *
- * Threading: the primary camera thread owns ALL shared session state —
- * devices, sessions, recorders, photo slot, detection actions, timers.
- * Public [CameraSession] methods are thin wrappers that hop onto it via
- * [runOnPrimaryThread], and every callback that mutates shared state
- * (Camera2 device/session callbacks for BOTH cameras, photo capture
- * callbacks, recorder listeners, timers) is delivered on [primaryHandler].
- * The secondary camera thread services only that camera's YUV reader
- * listener, which touches nothing but the per-stream analyzer/streamer
- * objects (single-threaded by construction) read through the two fields
- * that stay @Volatile. [release] is the one exception — see its doc.
+ * A recording starts when both cameras are ready, and ends for both: a file of
+ * only one camera is never left behind by a start that failed.
  */
 @RequiresApi(Build.VERSION_CODES.R)
-class DualCameraSession(
+internal class DualCameraSession(
     private val context: Context,
-    private val primaryCameraId: String,
-    private val secondaryCameraId: String,
-    private val primarySurfaceProducer: TextureRegistry.SurfaceProducer,
-    private val secondarySurfaceProducer: TextureRegistry.SurfaceProducer,
-    private val primaryResolution: Size,
-    private val secondaryResolution: Size,
-    private val sessionManager: CameraSessionManager,
-    private val primaryTargetFps: Int? = null,
-    private val primaryStabilization: String? = null,
-    private val secondaryTargetFps: Int? = null,
-    private val secondaryStabilization: String? = null,
+    private val manager: CameraSessionManager,
+    backSetup: CameraSetup,
+    frontSetup: CameraSetup,
 ) : CameraSession {
 
-    // Confined to the primary camera thread: every public mutator hops there
-    // via [runOnPrimaryThread], and both cameras' device/session callbacks
-    // are delivered on primaryHandler — so no @Volatile and no
-    // check-then-act races.
-    private var primaryDevice: CameraDevice? = null
-    private var secondaryDevice: CameraDevice? = null
-    private var primarySession: CameraCaptureSession? = null
-    private var secondarySession: CameraCaptureSession? = null
-    private var primaryRecorder: MediaRecorder? = null
-    private var secondaryRecorder: MediaRecorder? = null
+    private val thread: SessionThread = SessionThread("DuetMedia-Dual") {
+        manager.sendError("operation_error", it)
+    }
+    private val handler = thread.handler
+    private val frontThread = SessionThread("DuetMedia-Dual-Front") {}
+    private val thermal = ThermalState()
+    private val budget = DualStreamBudget(manager)
+    private val still = StillCapture(
+        handler = handler,
+        defaultFolder = File(context.cacheDir, "photos"),
+        displayRotation = { manager.displayRotationDegrees },
+        store = manager::storePhoto,
+    )
+    private val autoCapture: AutoCapture = AutoCapture(
+        handler = handler,
+        canTake = { !still.isBusy },
+        take = ::takeAutomaticPhoto,
+    )
+    private val limitReached = Runnable { endRecording() }
+    private val recorder: SessionRecorder = SessionRecorder(
+        events = manager,
+        autoStop = RecordingAutoStop(
+            now = SystemClock::elapsedRealtime,
+            arm = { handler.postDelayed(limitReached, it) },
+            disarm = { handler.removeCallbacks(limitReached) },
+        ),
+    )
+    private val detections: DetectionResponder = DetectionResponder(
+        autoStop = recorder.autoStop,
+        now = SystemClock::elapsedRealtime,
+        canRecord = { !recorder.isBusy },
+        record = { beginRecording(detectionRecording(context, it)) },
+    )
+    private val opener = CameraOpener(context, handler) { quitWhenSettled() }
 
-    private val primaryThread = HandlerThread("DualCam-Primary").apply { start() }
-    private val secondaryThread = HandlerThread("DualCam-Secondary").apply { start() }
-    private val primaryHandler = Handler(primaryThread.looper)
-    private val secondaryHandler = Handler(secondaryThread.looper)
-
-    // Effective per-camera preview/record resolutions. Start at the
-    // constructor values (already clamped by CameraSessionManager to the
-    // capability checker's dual limit) and may be stepped further down when
-    // [CameraDevice.isSessionConfigurationSupported] rejects a planned
-    // configuration (see [validateSessionConfiguration]).
-    // Primary-thread-confined.
-    private var effectivePrimaryResolution: Size = primaryResolution
-    private var effectiveSecondaryResolution: Size = secondaryResolution
-
-    // Primary-thread-confined recording state.
-    private var isRecording = false
-    private var isPaused = false
-    private var primaryOutputPath: String? = null
-    private var secondaryOutputPath: String? = null
-
-    // Recorder start gating: each camera's recording session marks itself
-    // ready in onConfigured, and the recorders only start once BOTH are ready
-    // — so a failed (or never-arriving) secondary configuration can never
-    // leave one recorder running alone. Reset at every recording start, in
-    // the failure cleanup, and on stop. Primary-thread-confined (both
-    // cameras' session callbacks are delivered on primaryHandler).
-    // Composited recording (F3.1): when non-null the recording is ONE
-    // file via the GL composer + MediaCodec pipeline; the two per-camera
-    // recorders stay null. Primary-thread confined.
-    private var compositePipeline: CompositeRecordingPipeline? = null
-    private var compositeOutputPath: String? = null
-    // The pipeline surface each camera feeds (mapping depends on
-    // frontIsMain); mid-recording session rebuilds must re-target these,
-    // not the null per-camera recorders.
-    private var compositePrimarySurface: Surface? = null
-    private var compositeSecondarySurface: Surface? = null
-
-    private var primaryRecordingSessionReady = false
-    private var secondaryRecordingSessionReady = false
-
-    /**
-     * Per-camera capture-session generations, bumped every time a session
-     * is (re)built for that camera and when its in-flight configurations
-     * are invalidated.
-     *
-     * createCaptureSession is asynchronous: its onConfigured or
-     * onConfigureFailed lands on primaryHandler after whatever was queued
-     * in the meantime, which can be a newer configuration of the same
-     * camera or the teardown of its device. A callback whose generation is
-     * no longer current only closes its own session; see
-     * [isStaleConfiguration]. Primary-thread confined.
-     */
-    private var primarySessionGeneration = 0
-    private var secondarySessionGeneration = 0
-
-    /** Starts a new capture-session generation for one camera. */
-    private fun nextSessionGeneration(isPrimary: Boolean): Int =
-        if (isPrimary) ++primarySessionGeneration else ++secondarySessionGeneration
-
-    /**
-     * Whether a session-configuration callback belongs to a configuration
-     * that has since been superseded (a newer session was built for that
-     * camera) or whose device is no longer the open device.
-     */
-    private fun isStaleConfiguration(
-        generation: Int,
-        device: CameraDevice,
-        isPrimary: Boolean,
-    ): Boolean =
-        if (isPrimary) {
-            generation != primarySessionGeneration || primaryDevice !== device
-        } else {
-            generation != secondarySessionGeneration || secondaryDevice !== device
-        }
-
-    /**
-     * Identifies the pair of camera opens this session currently wants.
-     * Bumped for every dual open and by everything that makes an in-flight
-     * open unwanted (see [invalidateInFlightOpen]), so the open callbacks
-     * can tell whether the device they were handed is still one to bind.
-     * A stale onOpened closes its device. Primary-thread confined.
-     */
-    private var openGeneration = 0
-
-    /**
-     * True from the dual open until both cameras have settled (or the open
-     * timed out), while that open is still the wanted one. A second
-     * startPreview in that window must not open the cameras again.
-     * Primary-thread confined.
-     */
-    private var openInFlight = false
-
-    /**
-     * Opens, of any generation, whose first callback has not arrived yet.
-     * [release] keeps the camera threads alive until they have settled (or
-     * a timeout passes): a device delivered to a dead looper is never
-     * handed to anyone and therefore never closed. Primary-thread confined.
-     */
-    private var unsettledOpens = 0
-
-    /**
-     * Set by [release]. A released session opens nothing and adopts
-     * nothing. Primary-thread confined.
-     */
+    /** The open of both cameras the session waits for. */
+    private var opening: Opening? = null
     private var released = false
 
-    /**
-     * Makes a dual open still in flight unwanted. Its later callbacks
-     * close the devices they are handed, and a camera that already opened
-     * while the other was still pending is closed here: no capture session
-     * exists before both have settled, so nothing else references it.
-     * Called by release and stopPreview.
-     */
-    private fun invalidateInFlightOpen() {
-        openGeneration++
-        if (!openInFlight) return
-        openInFlight = false
-        primaryDevice?.close()
-        primaryDevice = null
-        secondaryDevice?.close()
-        secondaryDevice = null
+    /** The cameras whose recording session is ready, while one starts. */
+    private val readyToRecord = mutableSetOf<CameraUnit>()
+
+    /** Runs the analysis of both cameras, so they share the processor. */
+    private var analysisThread: HandlerThread? = null
+
+    private val owner = object : CameraUnit.Owner {
+        override val isDual = true
+        override val keepsReader get() = recorder.isRunning
+        override fun rebuild(unit: CameraUnit) = rebuildSession(unit)
     }
 
-    /**
-     * One open reached its first callback. Lets a released session's
-     * threads quit once the last outstanding open has been closed, behind
-     * the same short delay [release] uses for close callbacks.
-     */
-    private fun openCallbackSettled() {
-        unsettledOpens--
-        if (released && unsettledOpens == 0) {
-            primaryHandler.postDelayed({ primaryThread.quitSafely() }, 300L)
-            secondaryHandler.postDelayed({ secondaryThread.quitSafely() }, 300L)
-        }
+    private val backFrames = object : CameraCaptureSession.CaptureCallback() {
+        override fun onCaptureCompleted(
+            session: CameraCaptureSession,
+            request: CaptureRequest,
+            result: TotalCaptureResult,
+        ) = autoCapture.onFrame()
     }
 
-    // Auto-capture
-    private var autoCaptureRunnable: Runnable? = null
-    private var autoCaptureHandler: Handler? = null
-    private var autoCaptureFrameCount = 0
-    private var autoCaptureFrameInterval = 0
+    private val back = unitFor(backSetup, handler, backFrames)
+    private val front = unitFor(frontSetup, frontThread.handler, frameCallback = null)
+    private val units = listOf(back, front)
 
-    // Whether each SurfaceProducer currently has a valid Surface. Flipped
-    // by the producer lifecycle callbacks; while false, that camera's
-    // session (re)builds omit the preview target — with Impeller the
-    // Surface is destroyed on app background, and targeting an abandoned
-    // Surface kills the whole capture session. Primary-thread-confined.
-    private var primaryPreviewSurfaceValid = true
-    private var secondaryPreviewSurfaceValid = true
-
-    /**
-     * Attached to the PRIMARY camera's repeating requests so FRAME_INTERVAL
-     * auto-capture counts real frames (matching iOS, which counts on the
-     * back camera). Zero per-frame work while the mode is inactive
-     * (interval 0). Runs on [primaryHandler] — the confinement thread — so
-     * it may touch session state and call [capturePhoto] directly. While a
-     * photo is pending the counter HOLDS at the threshold instead of
-     * resetting, so the capture fires on the first free frame rather than
-     * spamming "already in progress" failures.
-     */
-    private val primaryRepeatingCaptureCallback =
-        object : CameraCaptureSession.CaptureCallback() {
-            override fun onCaptureCompleted(
-                session: CameraCaptureSession,
-                request: CaptureRequest,
-                result: TotalCaptureResult,
-            ) {
-                val interval = autoCaptureFrameInterval
-                if (interval <= 0) return
-                if (autoCaptureFrameCount < interval) autoCaptureFrameCount++
-                if (autoCaptureFrameCount >= interval && pendingPhoto == null) {
-                    autoCaptureFrameCount = 0
-                    capturePhoto(primaryCameraId, null) { captureResult ->
-                        captureResult.exceptionOrNull()?.let {
-                            sessionManager.sendError(
-                                "auto_capture_error",
-                                it.message ?: "Unknown error",
-                                primaryCameraId,
-                            )
-                        }
-                    }
-                }
-            }
-        }
-
-    // Frame analysis. Each camera's YUV reader is shared with frame
-    // streaming: either consumer keeps it alive, and the listener gates each
-    // one independently per frame. The fields are written only on the primary
-    // thread; the primary reader/analyzer/streamer fields are also read there
-    // (the primary YUV listener runs on primaryHandler), so they need no
-    // @Volatile. The secondary analyzer/streamer fields KEEP @Volatile: the
-    // secondary YUV reader listener reads them on the secondary camera
-    // thread while the primary thread (owner) writes them.
-    private var yuvPipeline: YuvFramePipeline? = null
-
-    /**
-     * YUV pipelines replaced or dropped while a capture session still
-     * targeted their surface, per camera. They keep draining and are closed
-     * once the next session of that camera has configured, or on teardown.
-     * Closing a reader under a live session and then reconfiguring twice in
-     * a row (reader swap, then recording start) crashed the camera HAL of a
-     * Pixel 11 Pro XL in dual mode. Primary-thread confined.
-     */
-    private val retiredPrimaryPipelines = mutableListOf<YuvFramePipeline>()
-    private val retiredSecondaryPipelines = mutableListOf<YuvFramePipeline>()
-    private var frameAnalyzer: FrameAnalyzer? = null
-
-    // Eco power profile (roadmap P5.2): biases the thermal ladder one
-    // rung earlier so cadence is shed while the device is warming
-    // rather than after it is hot. Set from the analysis config.
-    private var thermalEcoBias = false
-
-    private var secondaryYuvPipeline: YuvFramePipeline? = null
-    @Volatile // written on the primary thread, read by the secondary YUV listener
-    private var secondaryFrameAnalyzer: FrameAnalyzer? = null
-
-    // Frame streaming state, one streamer per camera so a detection streams
-    // the camera that saw it (both run concurrently with `both` analyzing).
-    // Each consumes its camera's shared analysis reader, never a second
-    // ImageReader on that camera. Manual startStreaming picks per
-    // ApiStreamConfig.camera: back = primary, front = secondary, both = both.
-    private var frameStreamer: FrameStreamer? = null
-    @Volatile // written on the primary thread, read by the secondary YUV listener
-    private var secondaryFrameStreamer: FrameStreamer? = null
-
-    // Session-level interval gate for auto-photos: with `both` cameras
-    // analyzing, each FrameAnalyzer debounces independently, so without this
-    // a single event could capture one photo per camera back-to-back. The
-    // interval is photoIntervalMs when configured, else the event debounce.
-    // Primary-thread-confined (detection events hop there).
-    private var lastAutoPhotoMs = 0L
-    private var autoPhotoIntervalMs = 3000L
-
-    // Detection-action state. Written by startFrameAnalysis/stopFrameAnalysis
-    // and read by detection events — all on the primary thread.
-    // Its photoJpegQuality applies only to detection-triggered auto-photos;
-    // manual takePicture passes its own quality (null = platform default).
-    private var detectionActions: ApiDetectionActionConfig? = null
-
-    // Per-class action overrides (F2.4): winning class id -> its action
-    // set; classes without an entry use [detectionActions]. Lifecycle
-    // mirrors [detectionActions] exactly.
-    private var detectionClassActions: Map<Long, ApiDetectionActionConfig> =
-        emptyMap()
-    private var detectionStreamConfig: ApiStreamConfig? = null
-
-    private val autoStopRunnable = Runnable { stopRecording() }
-
-    /**
-     * Stops a recording with a time limit. Confined to the primary thread, and
-     * cleared by [recordingEnded] on every path that ends a recording.
-     */
-    private val autoStop = RecordingAutoStop(
-        now = SystemClock::elapsedRealtime,
-        arm = { primaryHandler.postDelayed(autoStopRunnable, it) },
-        disarm = { primaryHandler.removeCallbacks(autoStopRunnable) },
+    private fun unitFor(
+        setup: CameraSetup,
+        frameHandler: Handler,
+        frameCallback: CameraCaptureSession.CaptureCallback?,
+    ) = CameraUnit(
+        setup = setup,
+        handler = handler,
+        frameHandler = frameHandler,
+        still = still,
+        thermal = thermal,
+        manager = manager,
+        frameCallback = frameCallback,
+        owner = owner,
     )
 
-    // Persistent per-camera JPEG capture targets on the live multicam session
-    // (sized to the per-camera preview resolution to stay within the
-    // concurrent-camera stream budget). One in-flight capture at a time.
-    // Primary-thread-confined: both readers' listeners and both cameras'
-    // capture callbacks are delivered on primaryHandler because they resolve
-    // the shared pendingPhoto slot.
-    private var primaryPhotoReader: ImageReader? = null
-    private var secondaryPhotoReader: ImageReader? = null
-    private var pendingPhoto: ((Result<String>) -> Unit)? = null
-    private var pendingPhotoPath: String? = null
+    private fun unitOf(cameraId: String?): CameraUnit? =
+        if (cameraId == null) back else units.firstOrNull { it.cameraId == cameraId }
 
-    // Identity of the pending capture: which camera it targets and (once
-    // onCaptureStarted fires) its sensor timestamp. Both photo readers
-    // share the single pending slot, so without these a late JPEG from the
-    // other camera — or from an earlier timed-out capture — could resolve
-    // the current capture with the wrong image.
-    private var pendingPhotoCameraId: String? = null
-    private var pendingPhotoTimestamp: Long? = null
-
-    /**
-     * A JPEG from the targeted camera that arrived before its capture's
-     * onCaptureStarted. Both are posted to primaryHandler from different
-     * camera-service threads, so the image can be dispatched first.
-     * Dropping it left the capture to time out, so it is held here until
-     * onCaptureStarted supplies the timestamp to match it against (see
-     * [resolveEarlyPhoto]). Primary-thread confined.
-     */
-    private var earlyPhotoImage: Image? = null
-
-    /** Closes and forgets a held early JPEG, if any. */
-    private fun dropEarlyPhoto() {
-        earlyPhotoImage?.close()
-        earlyPhotoImage = null
+    private fun unitsFor(target: ApiDetectionCamera?): List<CameraUnit> = when (target) {
+        null, ApiDetectionCamera.BACK -> listOf(back)
+        ApiDetectionCamera.FRONT -> listOf(front)
+        ApiDetectionCamera.BOTH -> units
     }
 
-    /**
-     * Called from onCaptureStarted once the pending capture's sensor
-     * timestamp is known: delivers the held early JPEG when it is this
-     * capture's frame, and drops it when it belongs to an earlier one.
-     */
-    private fun resolveEarlyPhoto(timestamp: Long) {
-        val early = earlyPhotoImage ?: return
-        val camId = pendingPhotoCameraId
-        earlyPhotoImage = null
-        if (camId != null && early.timestamp == timestamp) {
-            deliverPhoto(early, camId)
-        } else {
-            early.close()
-        }
-    }
-
-    /**
-     * Resolves the pending capture with [image] from camera [camId]: copies
-     * the JPEG out, so the image can be closed, and has it written and
-     * announced.
-     */
-    private fun deliverPhoto(image: Image, camId: String) {
-        cancelPhotoWatchdog()
-        val callback = pendingPhoto
-        val path = pendingPhotoPath
-        pendingPhoto = null
-        pendingPhotoPath = null
-        pendingPhotoCameraId = null
-        pendingPhotoTimestamp = null
-        try {
-            if (callback != null && path != null) {
-                val buffer = image.planes[0].buffer
-                val bytes = ByteArray(buffer.remaining())
-                buffer.get(bytes)
-                sessionManager.storePhoto(bytes, path, camId, callback)
-            }
-        } catch (e: Exception) {
-            callback?.invoke(Result.failure(e))
-        } finally {
-            image.close()
-        }
-    }
-
-    // Recording start is asynchronous (two capture-session configurations):
-    // these cover the window between startRecording and maybeStartRecorders
-    // so a second start is rejected instead of leaking live recorders, and
-    // a stop that lands mid-configuration aborts the start instead of being
-    // swallowed by the !isRecording early-return.
-    private var recordingStartPending = false
-    private var recordingStartAborted = false
-
-    // Watchdog armed alongside each pendingPhoto (always on primaryHandler,
-    // which owns the photo slot): if neither the JPEG listener nor
-    // onCaptureFailed resolves the capture in time, it fails and clears the
-    // pending state so later captures are not rejected forever. Cancelled on
-    // every normal resolution path; the identity check inside the runnable
-    // makes a missed cancellation harmless.
-    private var photoWatchdog: Runnable? = null
-
-    // Per-camera capture-control state (torch/zoom/metering regions),
-    // primary-thread-confined like all shared session state. Composed into
-    // EVERY repeating request via controlState.applyTo() — the single
-    // application point — so the controls survive preview/recording/
-    // analysis-surface rebuilds on either camera. Lazy because the
-    // characteristics lookups belong on the primary thread.
-    private val primaryControlState by lazy {
-        CameraControlState(characteristics(primaryCameraId)).also {
-            primaryTargetFps?.let(it::setTargetFps)
-            it.stabilization = primaryStabilization
-        }
-    }
-    private val secondaryControlState by lazy {
-        CameraControlState(characteristics(secondaryCameraId)).also {
-            secondaryTargetFps?.let(it::setTargetFps)
-            it.stabilization = secondaryStabilization
-        }
-    }
-
-    // The builders behind each camera's CURRENT repeating request (preview
-    // or record), stored in onConfigured so live control changes can
-    // re-apply the control state without a session rebuild. Primary-thread-
-    // confined (both cameras' session callbacks land on primaryHandler);
-    // stale builders are harmless because refreshRepeatingRequest() checks
-    // the session field first.
-    private var primaryRepeatingBuilder: CaptureRequest.Builder? = null
-    private var secondaryRepeatingBuilder: CaptureRequest.Builder? = null
-
-    /** The analysis surface inside each repeating request. Primary thread. */
-    private var primaryAnalysisTarget: AnalysisTarget? = null
-    private var secondaryAnalysisTarget: AnalysisTarget? = null
-
-    // -------------------------------------------------------------------------
-    // CameraSession interface
-    // -------------------------------------------------------------------------
+    /** One attempt to open both cameras; [waiting] have not answered yet. */
+    private class Opening(val waiting: MutableSet<CameraUnit>)
 
     override fun startPreview() {
-        runOnPrimaryThread { startPreviewOnPrimaryThread() }
+        thread.run { open() }
     }
 
-    @SuppressLint("MissingPermission")
-    private fun startPreviewOnPrimaryThread() {
-        if (released) return
-        if (openInFlight) return
-        // Idempotent: avoid reopening already-open devices (leak / max-in-use).
-        // After stopPreview() the devices stay open but the capture sessions
-        // are gone — re-arm them (each rebuild re-attaches that camera's
-        // analysis/streaming surface) instead of silently doing nothing.
-        if (primaryDevice != null || secondaryDevice != null) {
-            if (primarySession == null) {
-                primaryDevice?.let { rebuildPrimaryPreviewSession(it) }
-            }
-            if (secondarySession == null) {
-                secondaryDevice?.let { rebuildSecondaryPreviewSession(it) }
-            }
+    private fun open() {
+        if (released || opening != null) return
+        if (units.any { it.device != null }) {
+            units.filter { it.session == null }.forEach(::showPreview)
             return
         }
-        val cameraManager = context.getSystemService(Context.CAMERA_SERVICE) as CameraManager
-
-        // Verify concurrent camera support
-        val concurrentSets = cameraManager.concurrentCameraIds
-        val supportedPair = concurrentSets.any { set ->
-            set.contains(primaryCameraId) && set.contains(secondaryCameraId)
-        }
-        if (!supportedPair) {
-            sessionManager.sendError(
+        if (concurrentCameras(context).none { set -> units.all { it.cameraId in set } }) {
+            manager.sendError(
                 "dual_camera_unsupported",
-                "Cameras $primaryCameraId and $secondaryCameraId cannot run concurrently",
+                "Cameras ${back.cameraId} and ${front.cameraId} cannot run concurrently",
             )
             return
         }
+        val attempt = Opening(units.toMutableSet())
+        opening = attempt
+        handler.postDelayed({ if (opening === attempt) failOpen() }, OPEN_TIMEOUT_MS)
+        units.forEach { if (opening === attempt) open(it, attempt) }
+    }
 
-        // Both open callbacks are delivered on primaryHandler — the owner of
-        // all shared session state — so a plain counter replaces the old
-        // CountDownLatch (awaiting it here would deadlock now that this
-        // method itself runs on primaryHandler). The delayed runnable
-        // preserves the old 5-second await; opens landing after the timeout
-        // are closed immediately so they never block the camera.
-        var pendingOpens = 2
-        var timedOut = false
-        val generation = ++openGeneration
-        openInFlight = true
-        var primaryOpenSettled = false
-        var secondaryOpenSettled = false
-
-        fun settlePrimaryOpen() {
-            if (primaryOpenSettled) return
-            primaryOpenSettled = true
-            openCallbackSettled()
-        }
-
-        fun settleSecondaryOpen() {
-            if (secondaryOpenSettled) return
-            secondaryOpenSettled = true
-            openCallbackSettled()
-        }
-
-        // Closes whichever device opened during a failed settle and nulls
-        // its field — a half-open dual session would otherwise hold the
-        // camera hostage from other apps until release().
-        fun closePartiallyOpenedDevices() {
-            primaryDevice?.close()
-            primaryDevice = null
-            secondaryDevice?.close()
-            secondaryDevice = null
-        }
-
-        fun openSettled() {
-            if (pendingOpens == 0) return // late disconnect/error after open
-            pendingOpens--
-            if (pendingOpens > 0 || timedOut) return
-            openInFlight = false
-            if (primaryDevice != null && secondaryDevice != null) {
-                try {
-                    setupPhotoReaders()
-                    createPreviewSession(primaryDevice!!, true)
-                    createPreviewSession(secondaryDevice!!, false)
-                } catch (e: Exception) {
-                    openGeneration++
-                    closePartiallyOpenedDevices()
-                    sessionManager.sendError(
-                        "dual_camera_error",
-                        "Failed to start the preview: ${e.message}",
-                    )
-                }
-            } else {
-                openGeneration++
-                closePartiallyOpenedDevices()
-                sessionManager.sendError("dual_camera_error", "Failed to open both cameras")
-            }
-        }
-
-        primaryHandler.postDelayed({
-            if (generation == openGeneration && pendingOpens > 0) {
-                timedOut = true
-                openInFlight = false
-                closePartiallyOpenedDevices()
-                sessionManager.sendError("dual_camera_error", "Failed to open both cameras")
-            }
-        }, OPEN_TIMEOUT_MS)
-
-        unsettledOpens++
+    private fun open(unit: CameraUnit, attempt: Opening) {
         try {
-            cameraManager.openCamera(primaryCameraId, object : CameraDevice.StateCallback() {
-                override fun onOpened(camera: CameraDevice) {
-                    settlePrimaryOpen()
-                    if (timedOut || generation != openGeneration) {
-                        // The settle window already expired and failure was
-                        // reported, or this open is no longer wanted: a late
-                        // open must not linger half-alive.
-                        camera.close()
-                        return
-                    }
-                    primaryDevice = camera
-                    openSettled()
-                }
-                override fun onDisconnected(camera: CameraDevice) {
-                    settlePrimaryOpen()
-                    if (generation != openGeneration && camera !== primaryDevice) {
-                        camera.close()
-                        return
-                    }
-                    if (pendingOpens > 0) {
-                        camera.close()
-                        primaryDevice = null
-                        sessionManager.sendCameraLost(CameraLossReason.DISCONNECTED, "Primary camera disconnected", primaryCameraId)
-                        openSettled()
-                    } else {
-                        handleDualDeviceLost(camera, CameraLossReason.DISCONNECTED, "Primary camera disconnected", primaryCameraId)
-                    }
-                }
-                override fun onError(camera: CameraDevice, error: Int) {
-                    settlePrimaryOpen()
-                    val reason = CameraLossReason.fromStateError(error)
-                    if (generation != openGeneration && camera !== primaryDevice) {
-                        camera.close()
-                        return
-                    }
-                    if (pendingOpens > 0) {
-                        camera.close()
-                        primaryDevice = null
-                        sessionManager.sendCameraLost(reason, "Primary camera error: $error, ${CameraLossReason.describe(reason)}", primaryCameraId)
-                        openSettled()
-                    } else {
-                        handleDualDeviceLost(camera, reason, "Primary camera error: $error, ${CameraLossReason.describe(reason)}", primaryCameraId)
-                    }
-                }
-            }, primaryHandler)
+            opener.open(unit.cameraId, OpenResult(unit, attempt))
         } catch (e: Exception) {
-            settlePrimaryOpen()
+            cancelOpen()
             val reason = CameraLossReason.fromOpenFailure(e) ?: throw e
-            reportOpenRefused(reason, primaryCameraId)
-            closePartiallyOpenedDevices()
-            return
-        }
-
-        // Delivered on primaryHandler too: secondaryDevice is primary-owned
-        // shared state (the secondary thread only services that camera's YUV
-        // reader listener).
-        unsettledOpens++
-        try {
-            cameraManager.openCamera(secondaryCameraId, object : CameraDevice.StateCallback() {
-                override fun onOpened(camera: CameraDevice) {
-                    settleSecondaryOpen()
-                    if (timedOut || generation != openGeneration) {
-                        // See the primary onOpened: never keep a post-timeout
-                        // or unwanted open.
-                        camera.close()
-                        return
-                    }
-                    secondaryDevice = camera
-                    openSettled()
-                }
-                override fun onDisconnected(camera: CameraDevice) {
-                    settleSecondaryOpen()
-                    if (generation != openGeneration && camera !== secondaryDevice) {
-                        camera.close()
-                        return
-                    }
-                    if (pendingOpens > 0) {
-                        camera.close()
-                        secondaryDevice = null
-                        sessionManager.sendCameraLost(CameraLossReason.DISCONNECTED, "Secondary camera disconnected", secondaryCameraId)
-                        openSettled()
-                    } else {
-                        handleDualDeviceLost(camera, CameraLossReason.DISCONNECTED, "Secondary camera disconnected", secondaryCameraId)
-                    }
-                }
-                override fun onError(camera: CameraDevice, error: Int) {
-                    settleSecondaryOpen()
-                    val reason = CameraLossReason.fromStateError(error)
-                    if (generation != openGeneration && camera !== secondaryDevice) {
-                        camera.close()
-                        return
-                    }
-                    if (pendingOpens > 0) {
-                        camera.close()
-                        secondaryDevice = null
-                        sessionManager.sendCameraLost(reason, "Secondary camera error: $error, ${CameraLossReason.describe(reason)}", secondaryCameraId)
-                        openSettled()
-                    } else {
-                        handleDualDeviceLost(camera, reason, "Secondary camera error: $error, ${CameraLossReason.describe(reason)}", secondaryCameraId)
-                    }
-                }
-            }, primaryHandler)
-        } catch (e: Exception) {
-            settleSecondaryOpen()
-            val reason = CameraLossReason.fromOpenFailure(e) ?: throw e
-            reportOpenRefused(reason, secondaryCameraId)
-            closePartiallyOpenedDevices()
-            return
+            val message = "Camera open refused: ${CameraLossReason.describe(reason)}"
+            manager.sendCameraLost(reason, message, unit.cameraId)
         }
     }
 
-    override fun startRecording(
-        outputDirectory: String?,
-        videoBitrate: Long?,
-        maxDurationMs: Long?,
-        audioEnabled: Boolean?,
-        videoCodec: String?,
-        engine: String?,
-        timelapseSpeed: Double?,
-        composite: ApiCompositeConfig?,
-    ) {
-        runOnPrimaryThread {
-            if (engine == "mediaCodec" && composite == null) {
-                // The spike engine is single-camera only; record anyway on
-                // the production engine rather than failing the command.
-                sessionManager.sendCaptureEvent(
-                    ApiCaptureEvent(
-                        type = "info",
-                        message = "mediaCodec engine is single-camera-only " +
-                            "(spike): dual recording uses MediaRecorder",
-                    ),
-                )
+    private inner class OpenResult(
+        private val unit: CameraUnit,
+        private val attempt: Opening,
+    ) : CameraOpener.Result {
+        override fun onOpened(device: CameraDevice) {
+            if (opening !== attempt) {
+                device.close()
+                return
             }
-            startRecordingOnPrimaryThread(
-                outputDirectory, videoBitrate, maxDurationMs, audioEnabled,
-                videoCodec, timelapseSpeed, composite,
-            )
+            unit.device = device
+            answered()
+        }
+
+        override fun onLost(device: CameraDevice, reason: String, detail: String) {
+            val isBound = device === unit.device
+            device.close()
+            val message = "${if (unit === back) "Primary" else "Secondary"} camera $detail"
+            if (opening === attempt) {
+                unit.device = null
+                manager.sendCameraLost(reason, message, unit.cameraId)
+                attempt.waiting.remove(unit)
+                failOpen()
+                return
+            }
+            if (isBound) lose(unit, reason, message)
+        }
+
+        private fun answered() {
+            attempt.waiting.remove(unit)
+            if (attempt.waiting.isNotEmpty()) return
+            opening = null
+            try {
+                units.forEach { it.openPhotoReader(it.resolution) }
+                units.forEach(::showPreview)
+            } catch (e: Exception) {
+                cancelOpen()
+                val message = "Failed to start the preview: ${e.message}"
+                manager.sendError("dual_camera_error", message)
+            }
         }
     }
 
-    private fun startRecordingOnPrimaryThread(
-        outputDirectory: String?,
-        videoBitrate: Long?,
-        maxDurationMs: Long?,
-        audioEnabled: Boolean?,
-        videoCodec: String? = null,
-        timelapseSpeed: Double? = null,
-        composite: ApiCompositeConfig? = null,
-    ) {
-        // Timelapse (F3.2) is video-only by nature; the capture-rate path
-        // requires no audio source.
-        val speed = timelapseSpeed?.takeIf { it > 1.0 }
-        val primaryDev = primaryDevice ?: run {
-            sessionManager.sendError("no_camera", "Primary camera not opened", primaryCameraId)
-            recordingEnded()
-            return
-        }
-        val secondaryDev = secondaryDevice ?: run {
-            sessionManager.sendError("no_camera", "Secondary camera not opened", secondaryCameraId)
-            recordingEnded()
-            return
-        }
-        if (isRecording || recordingStartPending) {
-            // A second start would overwrite (and leak) the live recorders
-            // and orphan the first output files.
-            sessionManager.sendError(
-                "recording_error", "Recording already in progress",
-            )
-            return
-        }
-        recordingStartPending = true
-        recordingStartAborted = false
+    private fun failOpen() {
+        cancelOpen()
+        manager.sendError("dual_camera_error", "Failed to open both cameras")
+    }
 
-        val dir = if (outputDirectory != null) File(outputDirectory) else context.cacheDir
-        if (!dir.exists()) dir.mkdirs()
-
-        val timestamp = SimpleDateFormat("yyyyMMdd_HHmmss", Locale.US).format(Date())
-        val primaryFile = File(dir, "VID_${timestamp}_${primaryCameraId}.mp4")
-        val secondaryFile = File(dir, "VID_${timestamp}_${secondaryCameraId}.mp4")
-        primaryOutputPath = primaryFile.absolutePath
-        secondaryOutputPath = secondaryFile.absolutePath
-
-        // Neither recording session is configured yet; the recorders start
-        // only once both onConfigured callbacks have marked themselves ready.
-        primaryRecordingSessionReady = false
-        secondaryRecordingSessionReady = false
-
-        val recordAudio = audioEnabled != false
-        if (composite != null) {
-            startCompositeRecording(
-                composite, primaryDev, secondaryDev, dir, timestamp,
-                videoBitrate, videoCodec, timelapseSpeed, maxDurationMs,
-                recordAudio,
-            )
-            return
-        }
-        try {
-            primaryRecorder = prepareValidatedRecorder(
-                primaryDev, primaryFile, videoBitrate, isPrimary = true,
-                recordAudio = recordAudio && speed == null,
-                videoCodec = videoCodec, timelapseSpeed = speed,
-            )
-            secondaryRecorder = prepareValidatedRecorder(
-                secondaryDev, secondaryFile, videoBitrate, isPrimary = false,
-                recordAudio = recordAudio && speed == null,
-                videoCodec = videoCodec, timelapseSpeed = speed,
-            )
-
-            createRecordingSession(primaryDev, primaryRecorder!!.surface, true)
-            createRecordingSession(secondaryDev, secondaryRecorder!!.surface, false)
-            // Manual max-duration auto-stop arms the same timer slot the
-            // detection path uses (the detection path always passes null here
-            // and arms it itself), so VideoFileReady fires through the normal
-            // stopRecording path and a manual stop cancels it.
-            maxDurationMs?.let { autoStop.schedule(it) }
-        } catch (e: Exception) {
-            // Release whichever recorder was already prepared so a
-            // half-started dual recording never leaks an encoder, and clear
-            // the output paths so stopRecording cannot report phantom files.
-            recordingStartPending = false
-            recordingStartAborted = false
-            primaryRecorder?.reset()
-            primaryRecorder?.release()
-            primaryRecorder = null
-            secondaryRecorder?.reset()
-            secondaryRecorder?.release()
-            secondaryRecorder = null
-            primaryOutputPath = null
-            secondaryOutputPath = null
-            sessionManager.sendError("recording_error", "Failed to start dual recording: ${e.message}")
-            recordingEnded()
+    /** One camera alone is no use here, so the other one is closed as well. */
+    private fun cancelOpen() {
+        opening = null
+        units.forEach {
+            it.device?.close()
+            it.device = null
         }
     }
 
     /**
-     * Prepares one camera's [MediaRecorder] at that camera's effective
-     * resolution, then validates the full recording surface set (preview +
-     * recorder + analysis? + photo?) with [validateSessionConfiguration].
-     * When validation steps the resolution down, the recorder — already
-     * prepared at the old size — is released and rebuilt at the new size,
-     * looping until the resolution settles (it only ever decreases, so the
-     * loop is bounded by the preset ladder). Runs on the primary thread.
+     * One camera is gone, and the session with it: the other one closes too.
+     * What was recorded is announced first, then the reason, and the new state
+     * last, so the app sees why before it starts again.
      */
-    private fun prepareValidatedRecorder(
-        device: CameraDevice,
-        outputFile: File,
-        videoBitrate: Long?,
-        isPrimary: Boolean,
-        recordAudio: Boolean,
-        videoCodec: String? = null,
-        timelapseSpeed: Double? = null,
-    ): MediaRecorder {
-        val cameraId = if (isPrimary) primaryCameraId else secondaryCameraId
+    private fun lose(lost: CameraUnit, reason: String, message: String) {
+        lost.device = null
+        if (recorder.stop()) manager.sendStateChanged("previewing")
+        recorder.abandonStart()
+        units.forEach { it.close() }
+        stopSharedAnalysis()
+        autoCapture.stop()
+        detections.clear()
+        still.fail("Camera lost: $message")
+        manager.sendError(CameraLossReason.errorCode(reason), message, lost.cameraId, reason)
+        manager.sendStateChanged("initialized")
+    }
+
+    private fun showPreview(unit: CameraUnit) {
+        budget.fit(unit, recorder = null)
+        unit.startSession(
+            recorder = null,
+            events = object : CameraUnit.Events {
+                override fun onRunning() {
+                    if (unit === back) manager.sendStateChanged("previewing")
+                }
+
+                override fun onFailed(message: String) =
+                    manager.sendError("session_error", message, unit.cameraId)
+            },
+        )
+    }
+
+    /** Shows both previews after a recording; a camera may be gone by then. */
+    private fun restorePreviews(stopped: List<CameraUnit> = units) {
+        for (unit in stopped) {
+            if (unit.device == null) continue
+            try {
+                unit.feed.shrinkReader()
+                showPreview(unit)
+            } catch (e: Exception) {
+                val message = "Failed to restore the preview: ${e.message}"
+                manager.sendError("session_error", message, unit.cameraId)
+            }
+        }
+    }
+
+    private fun rebuildSession(unit: CameraUnit) {
+        val recording = recorder.current
+        if (recording == null) {
+            showPreview(unit)
+            return
+        }
+        showRecording(unit, recording)
+    }
+
+    override fun stopPreview() {
+        thread.run {
+            if (opening != null) cancelOpen()
+            still.fail("Preview stopped during the capture")
+            units.forEach { it.closeSession(dropPending = !recorder.isBusy) }
+            manager.sendStateChanged("initialized")
+        }
+    }
+
+    override fun startRecording(request: RecordingRequest) {
+        thread.run {
+            if (request.engine == "mediaCodec" && request.composite == null) {
+                val message = "mediaCodec engine is single-camera-only: " +
+                    "dual recording uses MediaRecorder"
+                manager.sendCaptureEvent(ApiCaptureEvent(type = "info", message = message))
+            }
+            beginRecording(request)
+        }
+    }
+
+    private fun beginRecording(request: RecordingRequest) {
+        val missing = units.firstOrNull { it.device == null }
+        if (missing != null) {
+            val name = if (missing === back) "Primary" else "Secondary"
+            manager.sendError("no_camera", "$name camera not opened", missing.cameraId)
+            recorder.refused()
+            return
+        }
+        if (!recorder.reserve()) {
+            manager.sendError("recording_error", "Recording already in progress")
+            return
+        }
+        try {
+            val recording = prepareRecording(request)
+            recorder.prepared(recording)
+            units.forEach { showRecording(it, recording) }
+            request.maxDurationMs?.let(recorder.autoStop::schedule)
+        } catch (e: Exception) {
+            recorder.fail("recording_error", "Failed to start dual recording: ${e.message}")
+            restorePreviews(units.filter { it.session == null })
+        }
+    }
+
+    private fun prepareRecording(request: RecordingRequest): ActiveRecording {
+        val files = VideoFiles(context, request.folder)
+        val composite = request.composite ?: return separateFiles(request, files)
+        val main = if (composite.frontIsMain == true) front else back
+        return compositeRecording(
+            main = main,
+            inset = if (main === back) front else back,
+            layout = composite,
+            spec = specOf(main, request, files.named("composite")),
+            reportAs = back.cameraId,
+        )
+    }
+
+    private fun specOf(unit: CameraUnit, request: RecordingRequest, file: File) = videoSpec(
+        unit = unit,
+        request = request,
+        file = file,
+        defaultBitrate = DEFAULT_BITRATE,
+        displayRotation = manager.displayRotationDegrees,
+    )
+
+    private fun separateFiles(request: RecordingRequest, files: VideoFiles): ActiveRecording {
+        val takes = mutableListOf<ActiveRecording.Take>()
+        try {
+            units.forEach { unit ->
+                val file = files.named(unit.cameraId)
+                takes += ActiveRecording.Take(fittingRecorder(unit, request, file), file, unit.cameraId)
+            }
+        } catch (e: Exception) {
+            ActiveRecording(takes, emptyMap()).abandon()
+            throw e
+        }
+        return ActiveRecording(takes, takes.associate { it.cameraId to it.engine.surface })
+    }
+
+    /**
+     * Prepares the recorder of [unit]. The size of a recorder cannot change, so
+     * when the camera has to go smaller to record, it is made again.
+     */
+    private fun fittingRecorder(
+        unit: CameraUnit,
+        request: RecordingRequest,
+        file: File,
+    ): RecordingEngine {
         while (true) {
-            val resolution =
-                if (isPrimary) effectivePrimaryResolution else effectiveSecondaryResolution
-            val recorder =
-                createMediaRecorder(
-                    outputFile, resolution, videoBitrate, cameraId,
-                    recordAudio, videoCodec, timelapseSpeed,
-                )
-            validateSessionConfiguration(device, isPrimary, recorder.surface)
-            val settled =
-                if (isPrimary) effectivePrimaryResolution else effectiveSecondaryResolution
-            if (settled == resolution) return recorder
-            // Resolution was stepped down: this recorder's surface is the
-            // old size, so rebuild it before configuring the session.
-            recorder.reset()
-            recorder.release()
+            val size = unit.resolution
+            val engine = MediaRecorderEngine(
+                preparedMediaRecorder(
+                    context, specOf(unit, request, file),
+                    onEvent = { code, text -> manager.sendError(code, text, unit.cameraId) },
+                    onLimit = ::endRecording,
+                ),
+            )
+            budget.fit(unit, engine.surface)
+            if (unit.resolution == size) return engine
+            engine.abandonAndRelease()
+        }
+    }
+
+    private fun showRecording(unit: CameraUnit, recording: ActiveRecording) {
+        readyToRecord -= unit
+        unit.startSession(recording.surfaceOf(unit.cameraId), RecordingEvents(unit, recording))
+    }
+
+    private inner class RecordingEvents(
+        private val unit: CameraUnit,
+        private val recording: ActiveRecording,
+    ) : CameraUnit.Events {
+        override fun accepts(): Boolean {
+            if (recorder.isCancelled) {
+                recorder.abandonStart()
+                restorePreviews()
+            }
+            return recorder.current === recording
+        }
+
+        override fun onRunning() {
+            readyToRecord += unit
+            if (readyToRecord.containsAll(units)) recorder.start()
+        }
+
+        override fun onFailed(message: String) {
+            recorder.fail("session_error", message, unit.cameraId)
+            restorePreviews()
+        }
+
+        override fun onStale(cameraGone: Boolean) {
+            if (cameraGone) recorder.abandonStart()
         }
     }
 
     override fun pauseRecording() {
-        runOnPrimaryThread {
-            if (!isRecording || isPaused) return@runOnPrimaryThread
-            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.N) {
-                primaryRecorder?.pause()
-                secondaryRecorder?.pause()
-                compositePipeline?.pause()
-                isPaused = true
-                autoStop.pause()
-                sessionManager.sendStateChanged("paused")
-            }
-        }
+        thread.run { recorder.pause() }
     }
 
     override fun resumeRecording() {
-        runOnPrimaryThread {
-            if (!isRecording || !isPaused) return@runOnPrimaryThread
-            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.N) {
-                primaryRecorder?.resume()
-                secondaryRecorder?.resume()
-                compositePipeline?.resume()
-                isPaused = false
-                autoStop.resume()
-                sessionManager.sendStateChanged("recording")
-            }
-        }
+        thread.run { recorder.resume() }
     }
 
     override fun stopRecording() {
-        // Runs inline when already on the primary thread (auto-stop timer,
-        // recorder info listeners, stopFrameAnalysis) so the stop stays
-        // synchronous there; external callers are posted.
-        runOnPrimaryThread { stopRecordingOnPrimaryThread() }
+        thread.run { endRecording() }
     }
 
-    private fun stopRecordingOnPrimaryThread() {
-        // Manual stop and detection auto-stop both land here: cancel any
-        // pending (or pause-held) auto-stop and clear the detection marker
-        // either way.
-        autoStop.reset()
-        if (!isRecording) {
-            // A start may still be configuring its capture sessions; mark
-            // it aborted so maybeStartRecorders tears it down instead of
-            // starting a recording nothing will ever stop.
-            if (recordingStartPending) recordingStartAborted = true
-            return
-        }
-
-        // Composited recording: one pipeline, one file, one event.
-        compositePipeline?.let { pipeline ->
-            val stopped = pipeline.stopAndRelease()
-            compositePipeline = null
-            compositePrimarySurface = null
-            compositeSecondarySurface = null
-            primaryRecordingSessionReady = false
-            secondaryRecordingSessionReady = false
-            isRecording = false
-            isPaused = false
-            recordingEnded()
-            if (stopped) {
-                compositeOutputPath?.let {
-                    sessionManager.sendVideoFileReady(it, primaryCameraId)
-                }
-            }
-            compositeOutputPath = null
-            sessionManager.sendStateChanged("previewing")
-            primaryDevice?.let { createPreviewSession(it, true) }
-            secondaryDevice?.let { createPreviewSession(it, false) }
-            return
-        }
-
-        // Per-recorder stop success: a recorder whose stop() threw wrote no
-        // playable file, so VideoFileReady must not be sent for its path.
-        val primaryStopped = stopRecorder(primaryRecorder)
-        val secondaryStopped = stopRecorder(secondaryRecorder)
-        primaryRecorder = null
-        secondaryRecorder = null
-        primaryRecordingSessionReady = false
-        secondaryRecordingSessionReady = false
-        isRecording = false
-        isPaused = false
-        recordingEnded()
-
-        if (primaryStopped) {
-            primaryOutputPath?.let { sessionManager.sendVideoFileReady(it, primaryCameraId) }
-        }
-        if (secondaryStopped) {
-            secondaryOutputPath?.let { sessionManager.sendVideoFileReady(it, secondaryCameraId) }
-        }
-        primaryOutputPath = null
-        secondaryOutputPath = null
-
-        sessionManager.sendStateChanged("previewing")
-
-        // Restart preview
-        primaryDevice?.let { createPreviewSession(it, true) }
-        secondaryDevice?.let { createPreviewSession(it, false) }
-    }
-
-    /**
-     * Closes both capture sessions and keeps the devices open. A dual open
-     * still in flight is made unwanted (its devices are closed, and the
-     * next startPreview opens again), and so are preview configurations
-     * still in flight, so neither can bring the preview back after this
-     * returns. Recording configurations are left alone: an in-flight
-     * recording start still has to resolve through its own callbacks.
-     */
-    override fun stopPreview() {
-        runOnPrimaryThread {
-            invalidateInFlightOpen()
-            if (!isRecording && !recordingStartPending) {
-                primarySessionGeneration++
-                secondarySessionGeneration++
-            }
-            failPendingPhoto("Preview stopped during the capture")
-            primarySession?.close()
-            primarySession = null
-            secondarySession?.close()
-            secondarySession = null
-            primaryRepeatingBuilder = null
-            secondaryRepeatingBuilder = null
-            sessionManager.sendStateChanged("initialized")
-        }
+    private fun endRecording() {
+        if (recorder.isRunning) units.forEach { it.stopFrames() }
+        if (!recorder.stop()) return
+        manager.sendStateChanged("previewing")
+        restorePreviews()
     }
 
     override fun takePicture(
         cameraId: String?,
-        jpegQuality: Long?,
-        flashMode: String?,
+        options: StillCapture.Options,
         onResult: (Result<String>) -> Unit,
-    ) {
-        val posted = runOnPrimaryThread {
-            capturePhoto(
-                cameraId,
-                directory = null,
-                jpegQuality = jpegQuality,
-                flashMode = flashMode,
-                onResult = onResult,
-            )
+    ) = thread.runFor(onResult) {
+        val unit = unitOf(cameraId)
+        if (unit != null) {
+            takePhoto(unit, options, onResult)
+            return@runFor
         }
-        // A rejected post (primary thread already quit during release) must
-        // still resolve the callback — exactly once, since the block never ran.
-        if (!posted) {
-            onResult(Result.failure(IllegalStateException("Camera session released")))
-        }
+        val message = "Unknown cameraId: $cameraId (session cameras: " +
+            "${back.cameraId}, ${front.cameraId})"
+        onResult(Result.failure(IllegalArgumentException(message)))
     }
 
-    /**
-     * Still-capture implementation shared by [takePicture] and detection
-     * auto-photos. [directory] overrides the default cache photo dir
-     * (created if missing); null keeps `cacheDir/photos`. [jpegQuality]
-     * (1–100) overrides the platform default JPEG compression; the detection
-     * path passes the action config's photoJpegQuality and manual captures
-     * pass the host-API value (null = default either way).
-     */
-    private fun capturePhoto(
-        cameraId: String?,
-        directory: String?,
-        jpegQuality: Long? = null,
-        flashMode: String? = null,
+    private fun takePhoto(
+        unit: CameraUnit,
+        options: StillCapture.Options,
         onResult: (Result<String>) -> Unit,
     ) {
-        // Default to primary camera if not specified; anything that is
-        // neither session camera is a caller bug — silently photographing
-        // the back camera for a typo'd id would be worse than failing.
-        val targetId = cameraId ?: primaryCameraId
-        if (targetId != primaryCameraId && targetId != secondaryCameraId) {
-            onResult(
-                Result.failure(
-                    IllegalArgumentException(
-                        "Unknown cameraId: $targetId (session cameras: " +
-                            "$primaryCameraId, $secondaryCameraId)",
-                    ),
-                ),
-            )
+        val source = unit.photoSource()
+        if (source == null) {
+            onResult(Result.failure(IllegalStateException("Camera not ready: ${unit.cameraId}")))
             return
         }
-        val isPrimaryTarget = targetId == primaryCameraId
+        still.take(source, options, onResult)
+    }
 
-        val device = if (isPrimaryTarget) primaryDevice else secondaryDevice
-        val session = if (isPrimaryTarget) primarySession else secondarySession
-        val reader = if (isPrimaryTarget) primaryPhotoReader else secondaryPhotoReader
-
-        if (device == null || session == null || reader == null) {
-            onResult(Result.failure(IllegalStateException("Camera not ready: $targetId")))
-            return
-        }
-        if (pendingPhoto != null) {
-            onResult(
-                Result.failure(
-                    IllegalStateException("A photo capture is already in progress"),
-                ),
-            )
-            return
-        }
-
-        val photoDir = if (directory != null) File(directory) else File(context.cacheDir, "photos")
-        if (!photoDir.exists()) photoDir.mkdirs()
-        val timestamp = SimpleDateFormat("yyyyMMdd_HHmmss_SSS", Locale.US).format(Date())
-        val photoFile = File(photoDir, "IMG_${timestamp}_${targetId}.jpg")
-
-        pendingPhoto = onResult
-        pendingPhotoPath = photoFile.absolutePath
-        pendingPhotoCameraId = targetId
-        // Set by onCaptureStarted once this capture's exposure begins; the
-        // JPEG listeners drop any image whose timestamp does not match.
-        pendingPhotoTimestamp = null
-        dropEarlyPhoto()
-
-        try {
-            // Still capture into the persistent JPEG target on the running
-            // multicam session — the concurrent preview/record is not torn down.
-            val builder = device.createCaptureRequest(CameraDevice.TEMPLATE_STILL_CAPTURE)
-            builder.addTarget(reader.surface)
-            // Stills must match what the user sees on that camera: zoom,
-            // torch, and AF/AE metering regions from the live controls
-            // (applyTo also picks the AF mode), not the template defaults.
-            (if (isPrimaryTarget) primaryControlState else secondaryControlState)
-                .applyTo(builder)
-            // Computed at capture time so the rotation in effect now — not at
-            // session build time — orients the JPEG.
-            builder.set(CaptureRequest.JPEG_ORIENTATION, captureOrientationDegrees(targetId))
-            applyOneShotFlash(
-                builder,
-                flashMode,
-                if (isPrimaryTarget) primaryControlState else secondaryControlState,
-            )
-            jpegQuality?.let {
-                builder.set(CaptureRequest.JPEG_QUALITY, it.coerceIn(1L, 100L).toByte())
-            }
-            session.capture(
-                builder.build(),
-                object : CameraCaptureSession.CaptureCallback() {
-                    override fun onCaptureStarted(
-                        session: CameraCaptureSession,
-                        request: CaptureRequest,
-                        timestamp: Long,
-                        frameNumber: Long,
-                    ) {
-                        // Runs on primaryHandler. Records this capture's
-                        // sensor timestamp for the JPEG listeners' identity
-                        // check.
-                        if (pendingPhoto === onResult) {
-                            pendingPhotoTimestamp = timestamp
-                            resolveEarlyPhoto(timestamp)
-                        }
-                    }
-
-                    override fun onCaptureFailed(
-                        session: CameraCaptureSession,
-                        request: CaptureRequest,
-                        failure: CaptureFailure,
-                    ) {
-                        // Runs on primaryHandler (which owns the photo slot,
-                        // whichever camera captured). Without this the
-                        // pending photo would never clear and every later
-                        // capture would be rejected as "already in progress".
-                        // Identity first: a stale capture's late failure
-                        // must not disarm the current capture's watchdog.
-                        if (pendingPhoto !== onResult) return
-                        cancelPhotoWatchdog()
-                        pendingPhoto = null
-                        pendingPhotoPath = null
-                        pendingPhotoCameraId = null
-                        pendingPhotoTimestamp = null
-                        dropEarlyPhoto()
-                        onResult(
-                            Result.failure(
-                                IllegalStateException(
-                                    "Capture failed (reason ${failure.reason})",
-                                ),
-                            ),
-                        )
-                    }
-                },
-                primaryHandler,
-            )
-            // Watchdog: the camera can drop a request without ever invoking a
-            // callback. Identity-checked against this capture's callback so a
-            // stale timer can never fail a newer capture.
-            val watchdog = Runnable {
-                if (pendingPhoto !== onResult) return@Runnable
-                pendingPhoto = null
-                pendingPhotoPath = null
-                pendingPhotoCameraId = null
-                pendingPhotoTimestamp = null
-                dropEarlyPhoto()
-                photoWatchdog = null
-                onResult(Result.failure(IllegalStateException("Photo capture timed out")))
-            }
-            photoWatchdog = watchdog
-            primaryHandler.postDelayed(watchdog, PHOTO_CAPTURE_TIMEOUT_MS)
-        } catch (e: Exception) {
-            pendingPhoto = null
-            pendingPhotoPath = null
-            pendingPhotoCameraId = null
-            pendingPhotoTimestamp = null
-            dropEarlyPhoto()
-            onResult(Result.failure(e))
+    private fun takeAutomaticPhoto() = takePhoto(back, StillCapture.Options()) { result ->
+        result.onFailure {
+            manager.sendError("auto_capture_error", it.message ?: "Unknown error", back.cameraId)
         }
     }
 
     override fun startAutoCapture(config: ApiAutoCaptureConfig) {
-        runOnPrimaryThread {
-            stopAutoCapture()
-
-            if (config.type == ApiAutoCaptureType.TIMED) {
-                val intervalMs = config.intervalMs ?: 3000L
-                autoCaptureHandler = Handler(primaryThread.looper)
-                val runnable = object : Runnable {
-                    override fun run() {
-                        takePicture(null, null, null) { result ->
-                            result.exceptionOrNull()?.let {
-                                sessionManager.sendError(
-                                    "auto_capture_error",
-                                    it.message ?: "Unknown",
-                                )
-                            }
-                        }
-                        autoCaptureHandler?.postDelayed(this, intervalMs)
-                    }
-                }
-                autoCaptureRunnable = runnable
-                autoCaptureHandler?.postDelayed(runnable, intervalMs)
-            } else if (config.type == ApiAutoCaptureType.FRAME_INTERVAL) {
-                // Counted by primaryRepeatingCaptureCallback on every
-                // completed primary (back) repeating-request frame; a
-                // photo fires each N frames.
-                autoCaptureFrameInterval =
-                    (config.frameCount ?: 30L).toInt().coerceAtLeast(1)
-                autoCaptureFrameCount = 0
-            }
-
-            sessionManager.sendStateChanged("autoCapturing")
+        thread.run {
+            autoCapture.start(config)
+            manager.sendStateChanged("autoCapturing")
         }
     }
 
     override fun stopAutoCapture() {
-        runOnPrimaryThread {
-            autoCaptureRunnable?.let { autoCaptureHandler?.removeCallbacks(it) }
-            autoCaptureRunnable = null
-            autoCaptureHandler = null
-            autoCaptureFrameCount = 0
-            autoCaptureFrameInterval = 0
-        }
+        thread.run { autoCapture.stop() }
     }
 
     override fun startFrameAnalysis(
         config: ApiFrameAnalysisConfig,
         flutterApi: DuetMediaFlutterApi,
         onReady: (Result<Unit>) -> Unit,
-    ) {
-        thermalEcoBias = config.powerProfile == "eco"
-        // The TFLite model load happens synchronously inside each
-        // FrameAnalyzer.configure on the primary thread, so completion is
-        // cheap to surface: onReady resolves right after configuration,
-        // failing when either configured analyzer's model did not load (the
-        // model_load_failed error events still fire per camera).
-        val posted = runOnPrimaryThread {
-            val result = try {
-                startFrameAnalysisOnPrimaryThread(config, flutterApi)
-            } catch (e: Exception) {
-                Result.failure(e)
+    ) = thread.runFor(onReady) {
+        startAnalysis(config, flutterApi)
+        onReady(Result.success(Unit))
+    }
+
+    private fun startAnalysis(config: ApiFrameAnalysisConfig, flutterApi: DuetMediaFlutterApi) {
+        stopAnalyzers()
+        thermal.eco = config.powerProfile == "eco"
+        detections.configure(
+            config,
+            photoIntervalMs = config.actions?.photoIntervalMs
+                ?: config.debounceMs
+                ?: DEFAULT_PHOTO_INTERVAL_MS,
+        )
+        val analyzed = unitsFor(config.camera)
+        val worker = if (analyzed.size > 1) startSharedAnalysis() else null
+        for (unit in units) {
+            if (unit !in analyzed) {
+                unit.feed.releaseReader()
+                continue
             }
-            onReady(result)
-        }
-        if (!posted) {
-            onReady(Result.failure(IllegalStateException("Camera session released")))
+            val analyzer = analyzerFor(unit, flutterApi, worker)
+            analyzer.configure(config)
+            unit.feed.startAnalysis(analyzer)
         }
     }
 
-    private fun startFrameAnalysisOnPrimaryThread(
-        config: ApiFrameAnalysisConfig,
+    private fun analyzerFor(
+        unit: CameraUnit,
         flutterApi: DuetMediaFlutterApi,
-    ): Result<Unit> {
-        stopAnalyzers()
-
-        // Primary is always the back camera and secondary the front (see
-        // CameraSessionManager.initializeDualSession). Each selected stream
-        // gets its own analyzer — FrameAnalyzer owns a per-instance
-        // NativeDetector, so the two never share native state.
-        val target = config.camera ?: ApiDetectionCamera.BACK
-        // Photo cadence: an explicit photoIntervalMs decouples photo frequency
-        // from the event debounce; unset keeps "one photo per debounced event".
-        autoPhotoIntervalMs =
-            config.actions?.photoIntervalMs ?: config.debounceMs ?: 3000L
-        lastAutoPhotoMs = 0L
-        detectionActions = config.actions
-        detectionClassActions = config.classActions
-            ?.associate { it.classId to it.actions } ?: emptyMap()
-        detectionStreamConfig = config.stream
-
-        // Models load asynchronously on each analyzer's worker thread (a
-        // synchronous load would freeze camera callbacks for hundreds of
-        // milliseconds), so a bad model no longer fails this call — it
-        // degrades to motion-only and surfaces as a `model_load_failed`
-        // error event. handleDetectionEvent posts itself to the primary
-        // thread, so firing from the worker is safe.
-        // Both cameras analysing: give the analyzers ONE worker so their
-        // inferences serialize (P5.3). A single-camera target keeps its
-        // own thread — there is nothing to contend with.
-        val worker =
-            if (target == ApiDetectionCamera.BOTH) sharedAnalysisWorker() else null
-
-        if (target == ApiDetectionCamera.BACK || target == ApiDetectionCamera.BOTH) {
-            val analyzer = FrameAnalyzer(
-                flutterApi, primaryCameraId, ApiLensDirection.BACK,
-                onDetectionEvent = { classId ->
-                    handleDetectionEvent(ApiLensDirection.BACK, classId)
-                },
-                onModelLoadError = { message ->
-                    sessionManager.sendError("model_load_failed", message, primaryCameraId)
-                },
-                sharedWorker = worker,
-            )
-            analyzer.configure(config)
-            analyzer.thermalSkipMultiplier =
-                ThermalLadder.analysisSkipMultiplier(thermalStatus, thermalEcoBias)
-            frameAnalyzer = analyzer
-            ensureYuvPipeline()
-        } else {
-            // Keep the primary reader only if a streamer still consumes it.
-            releaseYuvPipelineIfIdle()
-        }
-
-        if (target == ApiDetectionCamera.FRONT || target == ApiDetectionCamera.BOTH) {
-            val analyzer = FrameAnalyzer(
-                flutterApi, secondaryCameraId, ApiLensDirection.FRONT,
-                onDetectionEvent = { classId ->
-                    handleDetectionEvent(ApiLensDirection.FRONT, classId)
-                },
-                onModelLoadError = { message ->
-                    sessionManager.sendError("model_load_failed", message, secondaryCameraId)
-                },
-                sharedWorker = worker,
-            )
-            analyzer.configure(config)
-            analyzer.thermalSkipMultiplier =
-                ThermalLadder.analysisSkipMultiplier(thermalStatus, thermalEcoBias)
-            secondaryFrameAnalyzer = analyzer
-            ensureSecondaryYuvPipeline()
-        } else {
-            releaseSecondaryYuvPipelineIfIdle()
-        }
-
-        return Result.success(Unit)
-    }
-
-    // Thermal degradation (P3.2): the last applied PowerManager thermal
-    // status. Primary-thread confined; late-created analyzers/streamers
-    // inherit it at creation.
-    private var thermalStatus = 0
-
-    override fun onThermalStatusChanged(status: Int) {
-        runOnPrimaryThread { applyThermalStatusOnPrimaryThread(status) }
-    }
-
-    /** Applies the [ThermalLadder] for [status]. Primary thread only. */
-    private fun applyThermalStatusOnPrimaryThread(status: Int) {
-        if (status == thermalStatus) return
-        thermalStatus = status
-        val skipMultiplier = ThermalLadder.analysisSkipMultiplier(status, thermalEcoBias)
-        val streamMultiplier = ThermalLadder.streamIntervalMultiplier(status, thermalEcoBias)
-        frameAnalyzer?.thermalSkipMultiplier = skipMultiplier
-        secondaryFrameAnalyzer?.thermalSkipMultiplier = skipMultiplier
-        frameStreamer?.thermalIntervalMultiplier = streamMultiplier
-        secondaryFrameStreamer?.thermalIntervalMultiplier = streamMultiplier
-        if (ThermalLadder.isEmergency(status)) {
-            // Finalize an in-flight recording FIRST (mirrors the iOS
-            // system-pressure handler): stopping the session around open
-            // recorders would strand the files without a videoFileReady —
-            // and the already-written footage is exactly what the user
-            // wants from a thermal kill.
-            if (isRecording) stopRecording()
-            stopFrameAnalysis()
-            stopStreaming()
-        }
-    }
-
-    override fun setDetectionModel(
-        modelPath: String,
-        onDone: (Result<Unit>) -> Unit,
-    ) {
-        runOnPrimaryThread {
-            val analyzers =
-                listOfNotNull(frameAnalyzer, secondaryFrameAnalyzer)
-            if (analyzers.isEmpty()) {
-                onDone(
-                    Result.failure(
-                        FlutterError(
-                            "no_analysis",
-                            "setDetectionModel requires active frame analysis",
-                            null,
-                        ),
-                    ),
-                )
-                return@runOnPrimaryThread
+        worker: Handler?,
+    ) = FrameAnalyzer(
+        flutterApi, unit.cameraId,
+        if (unit === front) ApiLensDirection.FRONT else ApiLensDirection.BACK,
+        onDetectionEvent = { classId ->
+            thread.run {
+                detections.onDetection(classId, unit.feed) { takePhoto(unit, it) {} }
             }
-            // Each analyzer loads on its own worker; resolve once every
-            // load has landed, failing with the first error seen (the
-            // failed analyzer keeps its previous model).
-            var pending = analyzers.size
-            var firstError: String? = null
-            val lock = Any()
-            for (analyzer in analyzers) {
-                analyzer.setModel(modelPath) { loaded, error ->
-                    val finished: Boolean
-                    synchronized(lock) {
-                        if (!loaded && firstError == null) firstError = error
-                        pending--
-                        finished = pending == 0
-                    }
-                    if (finished) {
-                        val failure = firstError
-                        onDone(
-                            if (failure == null) {
-                                Result.success(Unit)
-                            } else {
-                                Result.failure(
-                                    FlutterError(
-                                        "model_load_failed", failure, null,
-                                    ),
-                                )
-                            },
-                        )
-                    }
-                }
-            }
-        }
+        },
+        onModelLoadError = { manager.sendError("model_load_failed", it, unit.cameraId) },
+        sharedWorker = worker,
+    )
+
+    private fun startSharedAnalysis(): Handler {
+        val worker = HandlerThread("DuetMedia-Dual-Analysis").apply { start() }
+        analysisThread = worker
+        return Handler(worker.looper)
     }
 
-    override fun setAnalysisSuspended(suspended: Boolean) {
-        runOnPrimaryThread {
-            frameAnalyzer?.suspended = suspended
-            secondaryFrameAnalyzer?.suspended = suspended
-            refreshAnalysisTarget(isPrimary = true)
-            refreshAnalysisTarget(isPrimary = false)
-        }
-    }
-
-    /** Whether the analyzer or the streamer of one camera reads frames now. */
-    private fun analysisFramesWanted(isPrimary: Boolean): Boolean {
-        val streamer = if (isPrimary) frameStreamer else secondaryFrameStreamer
-        val analyzer = if (isPrimary) frameAnalyzer else secondaryFrameAnalyzer
-        return streamer != null || analyzer?.suspended == false
-    }
-
-    private fun setAnalysisTarget(target: AnalysisTarget, isPrimary: Boolean) {
-        target.update(analysisFramesWanted(isPrimary))
-        if (isPrimary) primaryAnalysisTarget = target else secondaryAnalysisTarget = target
-    }
-
-    /** Stops a camera producing analysis frames nobody reads, and back. */
-    private fun refreshAnalysisTarget(isPrimary: Boolean) {
-        val target = if (isPrimary) primaryAnalysisTarget else secondaryAnalysisTarget
-        if (target?.update(analysisFramesWanted(isPrimary)) == true) {
-            refreshRepeatingRequest(isPrimary)
-        }
-    }
-
-    override fun stopFrameAnalysis() {
-        runOnPrimaryThread {
-            stopAnalyzers()
-
-            // With analysis gone there is no detection left to extend the auto-stop
-            // window, so a timed detection-triggered recording stops now — through
-            // the normal stopRecording path, so VideoFileReady still fires (and the
-            // shared timer is cancelled there). A null-duration detection recording
-            // keeps its documented "record until stopRecording()" contract and is
-            // left running — including any armed maxRecordingDurationMs cap, which
-            // is a hard limit independent of further detections. The timer is never
-            // cancelled unconditionally here: a manual recording's maxDurationMs
-            // auto-stop shares the slot and must survive analysis teardown.
-            if (autoStop.isDetectionRecording && detectionActions?.recordingDurationMs != null) {
-                stopRecording()
-            }
-            detectionActions = null
-            detectionClassActions = emptyMap()
-            detectionStreamConfig = null
-
-            // Keep each camera's YUV reader alive if its streamer still consumes it.
-            releaseYuvPipelineIfIdle()
-            releaseSecondaryYuvPipelineIfIdle()
-        }
-    }
-
-    override fun startStreaming(config: ApiStreamConfig) {
-        runOnPrimaryThread {
-            // Honor the manual camera selection: back = primary streamer,
-            // front = secondary streamer on the secondary YUV pipeline, both =
-            // both concurrently (frames carry cameraId so Dart can tell them
-            // apart). Each streamer takes its duration from the config (null =
-            // until stopStreaming, which already stops both).
-            when (config.camera ?: ApiDetectionCamera.BACK) {
-                ApiDetectionCamera.BACK ->
-                    startStreamer(config, defaultDurationMs = null)
-                ApiDetectionCamera.FRONT ->
-                    startSecondaryStreamer(config, defaultDurationMs = null)
-                ApiDetectionCamera.BOTH -> {
-                    startStreamer(config, defaultDurationMs = null)
-                    startSecondaryStreamer(config, defaultDurationMs = null)
-                }
-            }
-        }
-    }
-
-    override fun stopStreaming() {
-        runOnPrimaryThread {
-            frameStreamer?.let {
-                frameStreamer = null
-                it.stop()
-                releaseYuvPipelineIfIdle()
-            }
-            secondaryFrameStreamer?.let {
-                secondaryFrameStreamer = null
-                it.stop()
-                releaseSecondaryYuvPipelineIfIdle()
-            }
-        }
-    }
-
-    override fun perfStats(): Map<String, AnalyzerPerfStats> = buildMap {
-        frameAnalyzer?.let { put(primaryCameraId, it.perfStats()) }
-        secondaryFrameAnalyzer?.let { put(secondaryCameraId, it.perfStats()) }
-    }
-
-    override fun switchCamera(cameraId: String, onResult: (Result<Unit>) -> Unit) {
-        // A dual session already runs both cameras — there is nothing to
-        // switch to; the Flutter side picks which texture to feature.
-        onResult(
-            Result.failure(
-                FlutterError(
-                    "unsupported",
-                    "switchCamera is not available in dual mode",
-                ),
-            ),
-        )
-    }
-
-    override fun onPreviewSurfaceAvailable(isPrimary: Boolean) {
-        runOnPrimaryThread {
-            if (isPrimary) primaryPreviewSurfaceValid = true
-            else secondaryPreviewSurfaceValid = true
-            val device = if (isPrimary) primaryDevice else secondaryDevice
-            device ?: return@runOnPrimaryThread
-            // Recording-aware rebuild re-attaches the preview target to
-            // whichever session type is live for that camera.
-            if (isPrimary) rebuildPrimaryPreviewSession(device)
-            else rebuildSecondaryPreviewSession(device)
-        }
-    }
-
-    override fun onPreviewSurfaceCleanup(isPrimary: Boolean) {
-        runOnPrimaryThread {
-            if (isPrimary) primaryPreviewSurfaceValid = false
-            else secondaryPreviewSurfaceValid = false
-            val device = if (isPrimary) primaryDevice else secondaryDevice
-            device ?: return@runOnPrimaryThread
-            // Rebuild without the preview target: a live recording keeps
-            // encoding; a plain preview tears down until the surface is
-            // back. Either way the abandoned Surface is never targeted.
-            if (isPrimary) rebuildPrimaryPreviewSession(device)
-            else rebuildSecondaryPreviewSession(device)
-        }
-    }
-
-    // -------------------------------------------------------------------------
-    // Capture controls (torch / zoom / focus / exposure)
-    // -------------------------------------------------------------------------
-
-    override fun setTorch(
-        enabled: Boolean,
-        cameraId: String?,
-        onResult: (Result<Unit>) -> Unit,
-    ) {
-        dispatchControl(cameraId, onResult) { isPrimary ->
-            val state = if (isPrimary) primaryControlState else secondaryControlState
-            if (!state.hasFlashUnit) {
-                val camId = if (isPrimary) primaryCameraId else secondaryCameraId
-                onResult(
-                    Result.failure(
-                        FlutterError("torch_unavailable", "Camera $camId has no flash unit"),
-                    ),
-                )
-                return@dispatchControl
-            }
-            state.torchEnabled = enabled
-            onResult(refreshRepeatingRequest(isPrimary))
-        }
-    }
-
-    override fun setZoom(
-        zoom: Double,
-        cameraId: String?,
-        rampDurationMs: Long?,
-        onResult: (Result<Unit>) -> Unit,
-    ) {
-        dispatchControl(cameraId, onResult) { isPrimary ->
-            val controls =
-                if (isPrimary) primaryControlState else secondaryControlState
-            if (rampDurationMs == null || rampDurationMs <= 0) {
-                zoomRampGeneration++ // an instant set cancels any ramp
-                controls.setZoom(zoom)
-                onResult(refreshRepeatingRequest(isPrimary))
-            } else {
-                startZoomRamp(controls, isPrimary, zoom, rampDurationMs)
-                onResult(Result.success(Unit))
-            }
-        }
-    }
-
-    // Smooth zoom (F1.2): stepped CONTROL_ZOOM_RATIO interpolation on the
-    // primary handler (the owner of both control states). A newer setZoom
-    // bumps the generation, orphaning in-flight steps.
-    private var zoomRampGeneration = 0
-
-    /** Primary thread only. */
-    private fun startZoomRamp(
-        controls: CameraControlState,
-        isPrimary: Boolean,
-        target: Double,
-        durationMs: Long,
-    ) {
-        val generation = ++zoomRampGeneration
-        val from = controls.currentZoom.toDouble()
-        val steps =
-            (durationMs / ZOOM_RAMP_STEP_MS).coerceIn(1L, 120L).toInt()
-        fun step(i: Int) {
-            if (generation != zoomRampGeneration) return
-            val t = i / steps.toDouble()
-            controls.setZoom(from + (target - from) * t)
-            refreshRepeatingRequest(isPrimary)
-            if (i < steps) {
-                primaryHandler.postDelayed({ step(i + 1) }, ZOOM_RAMP_STEP_MS)
-            }
-        }
-        step(1)
-    }
-
-    override fun setExposureOffset(
-        offset: Double,
-        cameraId: String?,
-        onResult: (Result<Unit>) -> Unit,
-    ) {
-        dispatchControl(cameraId, onResult) { isPrimary ->
-            (if (isPrimary) primaryControlState else secondaryControlState)
-                .setExposureOffset(offset)
-            onResult(refreshRepeatingRequest(isPrimary))
-        }
-    }
-
-    override fun setFocusMode(
-        mode: String,
-        cameraId: String?,
-        onResult: (Result<Unit>) -> Unit,
-    ) {
-        dispatchControl(cameraId, onResult) { isPrimary ->
-            (if (isPrimary) primaryControlState else secondaryControlState)
-                .afLocked = mode == "locked"
-            onResult(refreshRepeatingRequest(isPrimary))
-        }
-    }
-
-    override fun setExposureMode(
-        mode: String,
-        cameraId: String?,
-        onResult: (Result<Unit>) -> Unit,
-    ) {
-        dispatchControl(cameraId, onResult) { isPrimary ->
-            (if (isPrimary) primaryControlState else secondaryControlState)
-                .aeLocked = mode == "locked"
-            onResult(refreshRepeatingRequest(isPrimary))
-        }
-    }
-
-    override fun setFocusPoint(
-        x: Double?,
-        y: Double?,
-        cameraId: String?,
-        onResult: (Result<Unit>) -> Unit,
-    ) {
-        dispatchControl(cameraId, onResult) { isPrimary ->
-            val state = if (isPrimary) primaryControlState else secondaryControlState
-            if (x == null || y == null) {
-                // Reset: clear regions, back to continuous auto-focus.
-                state.afRegions = null
-                onResult(refreshRepeatingRequest(isPrimary))
-                return@dispatchControl
-            }
-            val region = state.meteringRectangle(
-                x, y, sessionManager.displayRotationDegrees,
-            )
-            if (region == null) {
-                val camId = if (isPrimary) primaryCameraId else secondaryCameraId
-                onResult(
-                    Result.failure(
-                        FlutterError(
-                            "focus_unsupported",
-                            "Camera $camId reports no active array size",
-                        ),
-                    ),
-                )
-                return@dispatchControl
-            }
-            state.afRegions = arrayOf(region)
-            val refreshed = refreshRepeatingRequest(isPrimary)
-            if (refreshed.isSuccess) triggerAfScan(isPrimary)
-            onResult(refreshed)
-        }
-    }
-
-    override fun setExposurePoint(
-        x: Double?,
-        y: Double?,
-        cameraId: String?,
-        onResult: (Result<Unit>) -> Unit,
-    ) {
-        dispatchControl(cameraId, onResult) { isPrimary ->
-            val state = if (isPrimary) primaryControlState else secondaryControlState
-            if (x == null || y == null) {
-                state.aeRegions = null
-                onResult(refreshRepeatingRequest(isPrimary))
-                return@dispatchControl
-            }
-            val region = state.meteringRectangle(
-                x, y, sessionManager.displayRotationDegrees,
-            )
-            if (region == null) {
-                val camId = if (isPrimary) primaryCameraId else secondaryCameraId
-                onResult(
-                    Result.failure(
-                        FlutterError(
-                            "exposure_unsupported",
-                            "Camera $camId reports no active array size",
-                        ),
-                    ),
-                )
-                return@dispatchControl
-            }
-            state.aeRegions = arrayOf(region)
-            onResult(refreshRepeatingRequest(isPrimary))
-        }
-    }
-
-    /**
-     * Shared dispatch for the capture-control methods: resolves [cameraId]
-     * to a camera (null = primary, per the host-API contract) and hops onto
-     * the primary thread, the owner of all control state. [block] must
-     * resolve [onResult] exactly once; a thrown exception before it resolves
-     * is converted into a failure here. A rejected post (session released)
-     * also resolves.
-     */
-    private fun dispatchControl(
-        cameraId: String?,
-        onResult: (Result<Unit>) -> Unit,
-        block: (isPrimary: Boolean) -> Unit,
-    ) {
-        val isPrimary = when (cameraId) {
-            null, primaryCameraId -> true
-            secondaryCameraId -> false
-            else -> {
-                onResult(
-                    Result.failure(
-                        FlutterError(
-                            "invalid_camera_id",
-                            "Camera $cameraId is not part of this session " +
-                                "(primary: $primaryCameraId, secondary: $secondaryCameraId)",
-                        ),
-                    ),
-                )
-                return
-            }
-        }
-        val posted = runOnPrimaryThread {
-            try {
-                block(isPrimary)
-            } catch (e: Exception) {
-                onResult(Result.failure(e))
-            }
-        }
-        if (!posted) {
-            onResult(Result.failure(IllegalStateException("Camera session released")))
-        }
-    }
-
-    /**
-     * Re-applies the stored control state to the target camera's live
-     * repeating request. Success when no repeating request is live yet —
-     * the state is then picked up by the next session (re)build, which also
-     * runs [CameraControlState.applyTo]. Primary-thread-confined.
-     */
-    private fun refreshRepeatingRequest(isPrimary: Boolean): Result<Unit> {
-        val session = if (isPrimary) primarySession else secondarySession
-        val builder = if (isPrimary) primaryRepeatingBuilder else secondaryRepeatingBuilder
-        if (session == null || builder == null) return Result.success(Unit)
-        val state = if (isPrimary) primaryControlState else secondaryControlState
-        return try {
-            state.applyTo(builder)
-            session.setRepeatingRequest(
-                builder.build(),
-                if (isPrimary) primaryRepeatingCaptureCallback else null,
-                primaryHandler,
-            )
-            Result.success(Unit)
-        } catch (e: Exception) {
-            Result.failure(e)
-        }
-    }
-
-    /**
-     * Fires a one-shot AF_TRIGGER_START capture from the target camera's
-     * live repeating builder so AF_MODE_AUTO actually scans the freshly set
-     * regions; the trigger key is reset to IDLE immediately so later
-     * repeating rebuilds never re-trigger. Best-effort: a failed trigger
-     * only delays refocus, the regions themselves are already applied.
-     */
-    private fun triggerAfScan(isPrimary: Boolean) {
-        val session = (if (isPrimary) primarySession else secondarySession) ?: return
-        val builder =
-            (if (isPrimary) primaryRepeatingBuilder else secondaryRepeatingBuilder) ?: return
-        try {
-            builder.set(
-                CaptureRequest.CONTROL_AF_TRIGGER,
-                CameraMetadata.CONTROL_AF_TRIGGER_START,
-            )
-            session.capture(builder.build(), null, primaryHandler)
-        } catch (_: Exception) {
-            // Regions are applied; only the scan kick failed.
-        } finally {
-            builder.set(
-                CaptureRequest.CONTROL_AF_TRIGGER,
-                CameraMetadata.CONTROL_AF_TRIGGER_IDLE,
-            )
-        }
-    }
-
-    override fun release(onReleased: () -> Unit) {
-        // Fully async (P3.1): the teardown is posted onto the primary
-        // camera thread — the owner of all shared session state — and
-        // [onReleased] fires there once it completes (both devices'
-        // close() have returned, so reopening either id is as safe as it
-        // was behind the old joins). The caller is never blocked: the
-        // historical join(2000)x2 + 300 ms quit delays ran on the MAIN
-        // thread during re-init (createTextures -> dispose), freezing the
-        // UI for the whole mode switch. The quits are posted from inside
-        // the teardown block so everything teardown itself posts (Camera2
-        // close callbacks on primaryHandler, the secondary analyzer's
-        // close on secondaryHandler) is queued before either looper quits;
-        // the threads then die on their own, unjoined.
-        val posted = runOnPrimaryThread {
-            try {
-                releaseOnPrimaryThread()
-            } finally {
-                // Delay the quits behind any async Camera2 close callbacks
-                // (calling quitSafely() immediately can drop a late
-                // callback — "sending message to a dead thread").
-                val quitDelayMs =
-                    if (unsettledOpens > 0) OPEN_TIMEOUT_MS else 300L
-                primaryHandler.postDelayed(
-                    { primaryThread.quitSafely() }, quitDelayMs,
-                )
-                secondaryHandler.postDelayed(
-                    { secondaryThread.quitSafely() }, quitDelayMs,
-                )
-                onReleased()
-            }
-        }
-        // A dead looper (already released) means there is nothing left to
-        // tear down — complete immediately rather than never.
-        if (!posted) onReleased()
-    }
-
-    /**
-     * The body of [release], confined to the primary camera thread. Marks
-     * the session released and makes any open still in flight unwanted, so
-     * a device that arrives afterwards is closed rather than bound.
-     */
-    private fun releaseOnPrimaryThread() {
-        released = true
-        invalidateInFlightOpen()
-        stopAutoCapture()
-        autoStop.reset()
-        detectionActions = null
-        detectionClassActions = emptyMap()
-        detectionStreamConfig = null
-        stopAnalyzers()
-        frameStreamer?.stop()
-        frameStreamer = null
-        secondaryFrameStreamer?.stop()
-        secondaryFrameStreamer = null
-        yuvPipeline?.close()
-        yuvPipeline = null
-        secondaryYuvPipeline?.close()
-        secondaryYuvPipeline = null
-        closeRetiredYuvPipelines(isPrimary = true)
-        closeRetiredYuvPipelines(isPrimary = false)
-        if (isRecording) {
-            stopRecorder(primaryRecorder)
-            stopRecorder(secondaryRecorder)
-            primaryRecorder = null
-            secondaryRecorder = null
-            compositePipeline?.stopAndRelease()
-            compositePipeline = null
-            compositePrimarySurface = null
-            compositeSecondarySurface = null
-            compositeOutputPath = null
-            primaryRecordingSessionReady = false
-            secondaryRecordingSessionReady = false
-            isRecording = false
-            recordingEnded()
-        }
-        abandonPendingRecordingStart()
-        primarySession?.close()
-        secondarySession?.close()
-        primarySession = null
-        secondarySession = null
-        primaryRepeatingBuilder = null
-        secondaryRepeatingBuilder = null
-        primaryPhotoReader?.close()
-        secondaryPhotoReader?.close()
-        primaryPhotoReader = null
-        secondaryPhotoReader = null
-        failPendingPhoto("Camera session released")
-        primaryDevice?.close()
-        secondaryDevice?.close()
-        primaryDevice = null
-        secondaryDevice = null
-    }
-
-    // -------------------------------------------------------------------------
-    // Private helpers
-    // -------------------------------------------------------------------------
-
-    /**
-     * Confinement helper: runs [block] on the primary camera thread, the
-     * owner of all shared session state. Executes inline when already on it —
-     * timer runnables, primary Camera2 callbacks, recorder listeners, and
-     * primary-analyzer detection events land here, and e.g. an
-     * auto-stop-triggered [stopRecording] must stay synchronous rather than
-     * be re-posted (which could reorder it behind later work). Otherwise
-     * posts to [primaryHandler], catching exceptions there and reporting them
-     * through the event channel (they used to surface via the plugin
-     * executor's catch). Returns false when the post was rejected because the
-     * primary thread already quit (session released); callers holding a
-     * completion callback must then fail it inline.
-     */
-    private fun runOnPrimaryThread(block: () -> Unit): Boolean {
-        if (Looper.myLooper() == primaryHandler.looper) {
-            block()
-            return true
-        }
-        return primaryHandler.post {
-            try {
-                block()
-            } catch (e: Exception) {
-                sessionManager.sendError(
-                    "operation_error",
-                    e.message ?: "Unknown error",
-                )
-            }
-        }
-    }
-
-    /**
-     * Rebuilds the primary camera preview session, including the analysis
-     * [ImageReader] surface when frame analysis is active.
-     *
-     * A recording start whose sessions are still configuring counts as a
-     * recording here: a preview session built over it would supersede the
-     * recording configuration and abort the start.
-     */
-    private fun rebuildPrimaryPreviewSession(device: CameraDevice) {
-        // During a live recording the rebuilt session must keep feeding the
-        // recorder surface — a preview-only session would starve the
-        // MediaRecorder and corrupt the file (stop() would throw "no data").
-        // A composite recording (F3.1) feeds the composer surface instead;
-        // dropping it would freeze that camera's half of the composition.
-        val compositeSurface = compositePrimarySurface
-        val recorder = primaryRecorder
-        val recording = isRecording || recordingStartPending
-        if (recording && compositeSurface != null) {
-            createRecordingSession(device, compositeSurface, true)
-        } else if (recording && recorder != null) {
-            createRecordingSession(device, recorder.surface, true)
-        } else {
-            createPreviewSession(device, true)
-        }
-    }
-
-    /** Secondary-camera twin of [rebuildPrimaryPreviewSession]. */
-    private fun rebuildSecondaryPreviewSession(device: CameraDevice) {
-        val compositeSurface = compositeSecondarySurface
-        val recorder = secondaryRecorder
-        val recording = isRecording || recordingStartPending
-        if (recording && compositeSurface != null) {
-            createRecordingSession(device, compositeSurface, false)
-        } else if (recording && recorder != null) {
-            createRecordingSession(device, recorder.surface, false)
-        } else {
-            createPreviewSession(device, false)
-        }
-    }
-
-    /**
-     * Drops a recording start that can no longer complete because a camera
-     * it was configuring on is gone (device lost, session released):
-     * releases the prepared, never-started recorders or composite
-     * pipeline, deletes the empty output files, clears the start flags and
-     * tells the session manager no recording is coming. Unlike
-     * [cancelRecordingStart] it rebuilds no preview, since there is no
-     * device to rebuild it on. No-op unless a start is pending, and never
-     * touches a recording that is already live.
-     */
-    private fun abandonPendingRecordingStart() {
-        if (!recordingStartPending || isRecording) return
-        recordingStartPending = false
-        recordingStartAborted = false
-        autoStop.reset()
-        primaryRecordingSessionReady = false
-        secondaryRecordingSessionReady = false
-        stopRecorder(primaryRecorder)
-        stopRecorder(secondaryRecorder)
-        primaryRecorder = null
-        secondaryRecorder = null
-        compositePipeline?.abandonAndRelease()
-        compositePipeline = null
-        compositePrimarySurface = null
-        compositeSecondarySurface = null
-        compositeOutputPath?.let { File(it).delete() }
-        compositeOutputPath = null
-        primaryOutputPath?.let { File(it).delete() }
-        secondaryOutputPath?.let { File(it).delete() }
-        primaryOutputPath = null
-        secondaryOutputPath = null
-        recordingEnded()
-    }
-
-    /**
-     * Full-session teardown for a camera lost mid-session (disconnect or
-     * device error after the open settled). One camera of a multicam session
-     * is useless half-alive, so BOTH sides are torn down coherently and the
-     * session returns to the "initialized" state for Dart to re-arm via
-     * startPreview().
-     *
-     * Event order contract (one error + one terminal state event for the
-     * pair):
-     *   1. Any salvageable recording finalizes first through the normal
-     *      stopRecording path — VideoFileReady fires per recorder whose
-     *      stop() succeeded. Its transient "previewing" state event may
-     *      precede the events below; the terminal event is authoritative.
-     *   2. The error event tells Dart WHY the session died.
-     *   3. stateChanged("initialized") — sent last — tells Dart the session
-     *      must be re-armed (startPreview) before further use.
-     *
-     * Runs on [primaryHandler] (Camera2 device callbacks are delivered
-     * there), mutating only primary-owned state; the secondary analyzer's
-     * native close stays posted on [secondaryHandler] per the analyzer
-     * teardown contract.
-     *
-     * Only a currently bound camera tears the session down: a callback for
-     * a device that is neither [primaryDevice] nor [secondaryDevice] (one
-     * already replaced or closed) only closes that device.
-     */
-    private fun handleDualDeviceLost(
-        lostCamera: CameraDevice,
-        reason: String,
-        errorMessage: String,
-        lostCameraId: String,
-    ) {
-        val errorCode = CameraLossReason.errorCode(reason)
-        if (lostCamera !== primaryDevice && lostCamera !== secondaryDevice) {
-            lostCamera.close()
-            return
-        }
-        // Null the device fields first so stopRecording's preview rebuild
-        // no-ops, keeping the surviving device usable for recorder shutdown
-        // (its capture session is still alive) before it is closed below.
-        val survivor = if (lostCamera === primaryDevice) secondaryDevice else primaryDevice
-        primaryDevice = null
-        secondaryDevice = null
-
-        if (isRecording) {
-            // Normal stop path: finalizes the files and fires VideoFileReady
-            // for each recorder that had data.
-            stopRecordingOnPrimaryThread()
-        }
-        abandonPendingRecordingStart()
-
-        primarySession?.close()
-        primarySession = null
-        secondarySession?.close()
-        secondarySession = null
-        primaryRepeatingBuilder = null
-        secondaryRepeatingBuilder = null
-
-        // Stop analyzers/streamers via the normal teardown helpers (the
-        // posted-close contract for analyzers is preserved).
-        stopAnalyzers()
-        frameStreamer?.stop()
-        frameStreamer = null
-        secondaryFrameStreamer?.stop()
-        secondaryFrameStreamer = null
-        yuvPipeline?.close()
-        yuvPipeline = null
-        secondaryYuvPipeline?.close()
-        secondaryYuvPipeline = null
-        closeRetiredYuvPipelines(isPrimary = true)
-        closeRetiredYuvPipelines(isPrimary = false)
-
-        stopAutoCapture()
-        autoStop.reset()
-        detectionActions = null
-        detectionClassActions = emptyMap()
-        detectionStreamConfig = null
-
-        primaryPhotoReader?.close()
-        primaryPhotoReader = null
-        secondaryPhotoReader?.close()
-        secondaryPhotoReader = null
-        failPendingPhoto("Camera lost: $errorMessage")
-
-        lostCamera.close()
-        survivor?.close()
-
-        // Error FIRST (the cause), then the terminal state — see the KDoc.
-        sessionManager.sendError(errorCode, errorMessage, lostCameraId, reason)
-        sessionManager.sendStateChanged("initialized")
-    }
-
-    /**
-     * The camera service refused a dual open synchronously, for example
-     * "disabled by policy" while the app is covered. Invalidates the whole
-     * open, so the other camera's callbacks, the open timeout and any
-     * framework onError for this camera only close what they were handed,
-     * and reports the typed loss once.
-     */
-    private fun reportOpenRefused(reason: String, cameraId: String) {
-        openGeneration++
-        openInFlight = false
-        sessionManager.sendCameraLost(
-            reason,
-            "Camera open refused: ${CameraLossReason.describe(reason)}",
-            cameraId,
-        )
-    }
-
-    /**
-     * Executes every enabled detection action for one debounced detection
-     * event. Shared by both per-stream analyzers, which fire it on the
-     * detecting camera's callback thread; every action touches primary-owned
-     * shared state, so secondary-camera events hop to the primary thread
-     * (primary-camera events already arrive there and run inline).
-     * Each analyzer debounces independently, so with
-     * [ApiDetectionCamera.BOTH] the two streams can each fire within the
-     * other's debounce window; the session-level guards (auto-photo debounce,
-     * single in-flight photo, detection-recording marker, streamer
-     * extend-instead-of-restart) absorb the overlap.
-     */
-    private fun handleDetectionEvent(
-        sourceLens: ApiLensDirection,
-        classId: Long,
-    ) {
-        runOnPrimaryThread {
-            handleDetectionEventOnPrimaryThread(sourceLens, classId)
-        }
-    }
-
-    private fun handleDetectionEventOnPrimaryThread(
-        sourceLens: ApiLensDirection,
-        classId: Long,
-    ) {
-        // The winning class picks its per-class override (F2.4); classes
-        // without one use the config-level default set.
-        val actions =
-            detectionClassActions[classId] ?: detectionActions ?: return
-        val sourceCameraId =
-            if (sourceLens == ApiLensDirection.FRONT) secondaryCameraId else primaryCameraId
-
-        if (actions.takePhoto == true) {
-            val now = SystemClock.elapsedRealtime()
-            if (now - lastAutoPhotoMs >= autoPhotoIntervalMs) {
-                lastAutoPhotoMs = now
-                // Photograph the camera that detected, not the default primary.
-                capturePhoto(
-                    sourceCameraId,
-                    actions.photoOutputDirectory,
-                    actions.photoJpegQuality,
-                ) {}
-            }
-        }
-
-        if (actions.startRecording == true) {
-            if (autoStop.isDetectionRecording) {
-                autoStop.extendDetectionRecording(
-                    windowMs = actions.recordingDurationMs,
-                    capMs = actions.maxRecordingDurationMs,
-                )
-            } else if (!isRecording && !recordingStartPending) {
-                startDetectionRecording(actions)
-            }
-            // A recording started manually is left alone — never auto-stopped.
-        }
-
-        if (actions.startStreaming == true) {
-            // Stream the camera that detected; with `both` analyzing, each
-            // lens drives its own streamer concurrently.
-            val streamer =
-                if (sourceLens == ApiLensDirection.FRONT) secondaryFrameStreamer
-                else frameStreamer
-            if (streamer != null && streamer.isStreaming) {
-                // Each debounced re-detection extends the auto-stop.
-                streamer.extend()
-            } else if (sourceLens == ApiLensDirection.FRONT) {
-                startSecondaryStreamer(
-                    detectionStreamConfig,
-                    FrameStreamer.DETECTION_STREAM_DURATION_MS,
-                )
-            } else {
-                startStreamer(
-                    detectionStreamConfig,
-                    FrameStreamer.DETECTION_STREAM_DURATION_MS,
-                )
-            }
-        }
-    }
-
-    /**
-     * Starts a recording for a detection and arms its limits, unless the start
-     * failed at once. It has sound only when the app may use the microphone: a
-     * detection cannot ask for the permission, and a recording without sound is
-     * better than none.
-     */
-    private fun startDetectionRecording(actions: ApiDetectionActionConfig) {
-        autoStop.beginDetectionRecording()
-        startRecording(
-            actions.videoOutputDirectory,
-            actions.videoBitrate,
-            null,
-            if (context.canRecordSound()) null else false,
-        )
-        if (!autoStop.isDetectionRecording) return
-        autoStop.extendDetectionRecording(
-            windowMs = actions.recordingDurationMs,
-            capMs = actions.maxRecordingDurationMs,
-        )
-    }
-
-    /**
-     * Fails the photo in flight, if any. Call it whenever its capture session
-     * goes away: the image will never arrive, and until the slot is free every
-     * new photo is rejected.
-     */
-    private fun failPendingPhoto(message: String) {
-        cancelPhotoWatchdog()
-        val callback = pendingPhoto ?: return
-        pendingPhoto = null
-        pendingPhotoPath = null
-        pendingPhotoCameraId = null
-        pendingPhotoTimestamp = null
-        dropEarlyPhoto()
-        callback(Result.failure(IllegalStateException(message)))
-    }
-
-    /** Runs when a recording is over, or when one that was starting never will. */
-    private fun recordingEnded() {
-        autoStop.reset()
-        sessionManager.onRecordingEnded()
-    }
-
-    /**
-     * Starts (or reconfigures) the [FrameStreamer] on the primary camera and
-     * makes sure the shared YUV pipeline feeds it — in pass-through mode when
-     * analysis is inactive.
-     */
-    private fun startStreamer(config: ApiStreamConfig?, defaultDurationMs: Long?) {
-        val existing = frameStreamer
-        if (existing != null) {
-            existing.start(config, defaultDurationMs)
-            ensureYuvPipeline(allowShrink = !isRecording)
-            return
-        }
-        val streamer = FrameStreamer(
-            flutterApi = sessionManager.flutterApi,
-            cameraId = primaryCameraId,
-            rotationDegrees = sensorOrientation(primaryCameraId),
-            timerHandler = primaryHandler,
-            onAutoStop = {
-                // Runs on primaryHandler once durationMs elapses without a
-                // re-detection extending the window.
-                frameStreamer = null
-                releaseYuvPipelineIfIdle()
-            },
-        )
-        streamer.thermalIntervalMultiplier =
-            ThermalLadder.streamIntervalMultiplier(thermalStatus, thermalEcoBias)
-        streamer.start(config, defaultDurationMs)
-        frameStreamer = streamer
-        ensureYuvPipeline(allowShrink = !isRecording)
-    }
-
-    /**
-     * Starts (or reconfigures) the [FrameStreamer] on the secondary (front)
-     * camera and makes sure the secondary YUV pipeline feeds it — in
-     * pass-through mode when front analysis is inactive.
-     */
-    private fun startSecondaryStreamer(config: ApiStreamConfig?, defaultDurationMs: Long?) {
-        val existing = secondaryFrameStreamer
-        if (existing != null) {
-            existing.start(config, defaultDurationMs)
-            ensureSecondaryYuvPipeline(allowShrink = !isRecording)
-            return
-        }
-        val streamer = FrameStreamer(
-            flutterApi = sessionManager.flutterApi,
-            cameraId = secondaryCameraId,
-            rotationDegrees = sensorOrientation(secondaryCameraId),
-            // The timer lives on primaryHandler — the owner of the streamer
-            // fields — so an auto-stop can never race a concurrent extend()
-            // from a detection event (both run on the primary thread). The
-            // secondary frame path reads the streamer's @Volatile isStreaming
-            // flag, which needs no timer-thread affinity.
-            timerHandler = primaryHandler,
-            onAutoStop = {
-                // Runs on primaryHandler once durationMs elapses without a
-                // re-detection extending the window.
-                secondaryFrameStreamer = null
-                releaseSecondaryYuvPipelineIfIdle()
-            },
-        )
-        streamer.thermalIntervalMultiplier =
-            ThermalLadder.streamIntervalMultiplier(thermalStatus, thermalEcoBias)
-        streamer.start(config, defaultDurationMs)
-        secondaryFrameStreamer = streamer
-        ensureSecondaryYuvPipeline(allowShrink = !isRecording)
-    }
-
-    /**
-     * Makes sure the primary camera's shared [YuvFramePipeline] exists at the
-     * size its consumers need and rebuilds the primary session when the
-     * reader is created or replaced. [allowShrink] false keeps a bigger
-     * reader during a recording, so the recording is not reconfigured; it
-     * shrinks at the next stream or analysis change after the recording.
-     */
-    private fun ensureYuvPipeline(allowShrink: Boolean = true) {
-        refreshAnalysisTarget(isPrimary = true)
-        val wanted = pipelineSizeFor(primaryCameraId, frameStreamer, effectivePrimaryResolution)
-        val current = yuvPipeline
-        if (current != null && current.size == wanted) return
-        if (current != null && !allowShrink && current.size.area >= wanted.area) return
-        current?.let { retireYuvPipeline(it, isPrimary = true) }
-        yuvPipeline = YuvFramePipeline(wanted, primaryHandler, { frameAnalyzer }, { frameStreamer })
-        rebuildAfterPipelineChange(isPrimary = true)
-    }
-
-    /**
-     * Closes the primary YUV pipeline once neither the analyzer nor a
-     * streamer consumes it, or lets it shrink back to what remains.
-     */
-    private fun releaseYuvPipelineIfIdle() {
-        if (frameAnalyzer != null || frameStreamer != null) {
-            if (yuvPipeline != null) ensureYuvPipeline(allowShrink = !isRecording)
-            return
-        }
-        val pipeline = yuvPipeline ?: return
-        yuvPipeline = null
-        retireYuvPipeline(pipeline, isPrimary = true)
-        rebuildAfterPipelineChange(isPrimary = true)
-    }
-
-    /**
-     * The secondary (front) camera's counterpart of [ensureYuvPipeline]. Its
-     * listener runs on the secondary camera thread and reads the @Volatile
-     * secondary analyzer and streamer fields.
-     */
-    private fun ensureSecondaryYuvPipeline(allowShrink: Boolean = true) {
-        refreshAnalysisTarget(isPrimary = false)
-        val wanted = pipelineSizeFor(
-            secondaryCameraId, secondaryFrameStreamer, effectiveSecondaryResolution,
-        )
-        val current = secondaryYuvPipeline
-        if (current != null && current.size == wanted) return
-        if (current != null && !allowShrink && current.size.area >= wanted.area) return
-        current?.let { retireYuvPipeline(it, isPrimary = false) }
-        secondaryYuvPipeline = YuvFramePipeline(
-            wanted, secondaryHandler, { secondaryFrameAnalyzer }, { secondaryFrameStreamer },
-        )
-        rebuildAfterPipelineChange(isPrimary = false)
-    }
-
-    /**
-     * Closes the secondary YUV pipeline once neither the front analyzer nor a
-     * front streamer consumes it, or lets it shrink back to what remains.
-     */
-    private fun releaseSecondaryYuvPipelineIfIdle() {
-        if (secondaryFrameAnalyzer != null || secondaryFrameStreamer != null) {
-            if (secondaryYuvPipeline != null) ensureSecondaryYuvPipeline(allowShrink = !isRecording)
-            return
-        }
-        val pipeline = secondaryYuvPipeline ?: return
-        secondaryYuvPipeline = null
-        retireYuvPipeline(pipeline, isPrimary = false)
-        rebuildAfterPipelineChange(isPrimary = false)
-    }
-
-    /**
-     * Keeps [pipeline] draining until the session that still targets its
-     * surface has been replaced; [closeRetiredYuvPipelines] closes it then.
-     */
-    private fun retireYuvPipeline(pipeline: YuvFramePipeline, isPrimary: Boolean) {
-        pipeline.retire()
-        (if (isPrimary) retiredPrimaryPipelines else retiredSecondaryPipelines).add(pipeline)
-    }
-
-    /**
-     * Closes the retired pipelines of one camera. Called once a new session
-     * of that camera has configured (so nothing targets their surfaces any
-     * more), when there is no device to configure one on, and on teardown.
-     */
-    private fun closeRetiredYuvPipelines(isPrimary: Boolean) {
-        val retired = if (isPrimary) retiredPrimaryPipelines else retiredSecondaryPipelines
-        retired.forEach { it.close() }
-        retired.clear()
-    }
-
-    /**
-     * Rebuilds one camera's session after its YUV pipeline was swapped or
-     * dropped. Without a device there is no session to wait for, so the
-     * retired pipelines close at once.
-     */
-    private fun rebuildAfterPipelineChange(isPrimary: Boolean) {
-        val device = if (isPrimary) primaryDevice else secondaryDevice
-        if (device == null) {
-            closeRetiredYuvPipelines(isPrimary)
-            return
-        }
-        if (isPrimary) rebuildPrimaryPreviewSession(device) else rebuildSecondaryPreviewSession(device)
-    }
-
-    /** Reader size for [camId] given its streamer's live request. */
-    private fun pipelineSizeFor(camId: String, streamer: FrameStreamer?, resolution: Size): PixelSize =
-        YuvFramePipeline.sourceSizeFor(
-            characteristics(camId),
-            streamer?.liveRequest,
-            PixelSize(resolution.width, resolution.height),
-            dual = true,
-        )
-
-    /**
-     * Stops [analyzer] and posts its native teardown onto [handler] — the
-     * same handler that runs its frames — so the detector close is strictly
-     * ordered after any in-flight [FrameAnalyzer.analyzeYuvFrame] call (see
-     * the [FrameAnalyzer.stop]/[FrameAnalyzer.close] contract).
-     */
-    private fun stopAnalyzer(analyzer: FrameAnalyzer?, handler: Handler) {
-        if (analyzer == null) return
-        analyzer.stop()
-        handler.post { analyzer.close() }
-    }
-
-    // Single worker shared by both analyzers when analysing BOTH cameras
-    // (roadmap P5.3), so their inferences serialize rather than running
-    // two 4-thread XNNPACK pools against 8 cores.
-    private var sharedAnalysisThread: HandlerThread? = null
-
-    /** Starts (once) and returns the shared analysis worker. */
-    private fun sharedAnalysisWorker(): Handler {
-        val existing = sharedAnalysisThread
-        if (existing != null) return Handler(existing.looper)
-        val thread = HandlerThread("FrameAnalysis-dual").apply { start() }
-        sharedAnalysisThread = thread
-        return Handler(thread.looper)
-    }
-
-    /** Stops both analyzers and the worker they share. */
     private fun stopAnalyzers() {
-        stopAnalyzer(frameAnalyzer, primaryHandler)
-        frameAnalyzer = null
-        stopAnalyzer(secondaryFrameAnalyzer, secondaryHandler)
-        secondaryFrameAnalyzer = null
-        retireSharedAnalysisWorker()
+        units.forEach { it.feed.stopAnalyzer() }
+        stopSharedAnalysis()
     }
 
     /**
-     * Quits the shared worker, if one runs. Each analyzer closes its detector
-     * on the worker from its own camera thread, so the quit travels through
-     * both threads first and lands after both closes.
+     * Quits the shared analysis thread. Each analyzer closes its detector on
+     * it, from the thread of its own camera, so the quit takes the same way
+     * and arrives behind both.
      */
-    private fun retireSharedAnalysisWorker() {
-        val worker = sharedAnalysisThread ?: return
-        sharedAnalysisThread = null
-        primaryHandler.post {
-            val queued = secondaryHandler.post {
+    private fun stopSharedAnalysis() {
+        val worker = analysisThread ?: return
+        analysisThread = null
+        handler.post {
+            val queued = frontThread.handler.post {
                 Handler(worker.looper).post { worker.quitSafely() }
             }
             if (!queued) worker.quitSafely()
         }
     }
 
-    /** Cancels any armed photo-capture watchdog (always on [primaryHandler]). */
-    private fun cancelPhotoWatchdog() {
-        photoWatchdog?.let { primaryHandler.removeCallbacks(it) }
-        photoWatchdog = null
-    }
-
-    /**
-     * Orientation (degrees) for JPEG stills and recording orientation hints,
-     * per the Camera2 orientation contract:
-     * back `(sensor - display + 360) % 360`, front `(sensor + display) % 360`
-     * (mirrored). Reads the current display rotation so output renders
-     * upright for the rotation in effect when the capture starts.
-     */
-    private fun captureOrientationDegrees(cameraId: String): Int {
-        val facingFront = try {
-            val cm = context.getSystemService(Context.CAMERA_SERVICE) as CameraManager
-            cm.getCameraCharacteristics(cameraId).get(CameraCharacteristics.LENS_FACING) ==
-                CameraCharacteristics.LENS_FACING_FRONT
-        } catch (_: Exception) {
-            // Secondary is always the front camera (see
-            // CameraSessionManager.initializeDualSession).
-            cameraId == secondaryCameraId
-        }
-        // Camera2/CameraX relative-rotation formula (and the contract
-        // documented on onDeviceOrientationChanged):
-        //   back:  (sensor - display + 360) % 360
-        //   front: (sensor + display) % 360
-        val display = sessionManager.displayRotationDegrees
-        val sensor = sensorOrientation(cameraId).toInt()
-        return if (facingFront) {
-            (sensor + display) % 360
-        } else {
-            (sensor - display + 360) % 360
+    override fun stopFrameAnalysis() {
+        thread.run {
+            stopAnalyzers()
+            if (detections.ownsRecording) endRecording()
+            detections.clear()
+            units.forEach { it.feed.releaseReader() }
         }
     }
 
-    /** The given camera's [CameraCharacteristics] (camera-service lookup). */
-    private fun characteristics(camId: String): CameraCharacteristics {
-        val cm = context.getSystemService(Context.CAMERA_SERVICE) as CameraManager
-        return cm.getCameraCharacteristics(camId)
+    override fun setAnalysisSuspended(suspended: Boolean) {
+        thread.run { units.forEach { it.feed.suspendAnalysis(suspended) } }
     }
 
-    /** Sensor orientation reported for the camera's texture (degrees). */
-    private fun sensorOrientation(cameraId: String): Long {
-        return try {
-            val cm = context.getSystemService(Context.CAMERA_SERVICE) as CameraManager
-            (cm.getCameraCharacteristics(cameraId)
-                .get(CameraCharacteristics.SENSOR_ORIENTATION) ?: 0).toLong()
-        } catch (_: Exception) {
-            0L
+    override fun setDetectionModel(modelPath: String, onDone: (Result<Unit>) -> Unit) =
+        thread.runFor(onDone) {
+            swapModel(units.mapNotNull { it.feed.analyzer }, modelPath, onDone)
+        }
+
+    override fun startStreaming(config: ApiStreamConfig) {
+        thread.run {
+            unitsFor(config.camera).forEach { it.feed.startStream(config, defaultDurationMs = null) }
         }
     }
 
-    /**
-     * Creates the per-camera persistent JPEG readers (once), sized to each
-     * camera's effective resolution. NOT recreated after
-     * [validateSessionConfiguration] drops one — a configuration the device
-     * rejected once stays rejected for this session.
-     */
-    private fun setupPhotoReaders() {
-        if (primaryPhotoReader == null) {
-            primaryPhotoReader =
-                createPhotoReader(effectivePrimaryResolution, primaryCameraId)
+    override fun stopStreaming() {
+        thread.run { units.forEach { it.feed.stopStream() } }
+    }
+
+    override fun perfStats(): Map<String, AnalyzerPerfStats> = buildMap {
+        units.forEach { unit -> unit.feed.analyzer?.let { put(unit.cameraId, it.perfStats()) } }
+    }
+
+    override fun control(
+        cameraId: String?,
+        onResult: (Result<Unit>) -> Unit,
+        change: (CameraControls) -> Result<Unit>,
+    ) = thread.runFor(onResult) {
+        val unit = unitOf(cameraId)
+        if (unit != null) {
+            onResult(change(unit.controls))
+            return@runFor
         }
-        if (secondaryPhotoReader == null) {
-            secondaryPhotoReader =
-                createPhotoReader(effectiveSecondaryResolution, secondaryCameraId)
+        val message = "Camera $cameraId is not part of this session " +
+            "(primary: ${back.cameraId}, secondary: ${front.cameraId})"
+        onResult(Result.failure(FlutterError("invalid_camera_id", message)))
+    }
+
+    override fun switchCamera(cameraId: String, onResult: (Result<Unit>) -> Unit) {
+        val message = "switchCamera is not available in dual mode"
+        onResult(Result.failure(FlutterError("unsupported", message)))
+    }
+
+    override fun onPreviewSurfaceAvailable(isPrimary: Boolean) =
+        setPreviewSurface(if (isPrimary) back else front, true)
+
+    override fun onPreviewSurfaceCleanup(isPrimary: Boolean) =
+        setPreviewSurface(if (isPrimary) back else front, false)
+
+    private fun setPreviewSurface(unit: CameraUnit, available: Boolean) {
+        thread.run {
+            unit.hasPreviewSurface = available
+            if (unit.device != null) rebuildSession(unit)
         }
     }
 
-    private fun createPhotoReader(res: Size, camId: String): ImageReader {
-        val reader = ImageReader.newInstance(res.width, res.height, ImageFormat.JPEG, 2)
-        // Both readers' listeners run on primaryHandler: they resolve the
-        // shared pendingPhoto slot, which the primary thread owns.
-        reader.setOnImageAvailableListener({ r ->
-            val image = r.acquireLatestImage() ?: return@setOnImageAvailableListener
-            // Capture identity: both readers share the single pending slot,
-            // so only the image from the targeted camera whose sensor
-            // timestamp matches the pending capture's onCaptureStarted may
-            // resolve it. The other camera's frame, or a late JPEG from an
-            // earlier timed-out capture, is dropped and the watchdog stays
-            // armed. A JPEG that beats its own onCaptureStarted is held
-            // until that callback can check it (see earlyPhotoImage).
-            if (pendingPhoto == null || pendingPhotoCameraId != camId) {
-                image.close()
-                return@setOnImageAvailableListener
+    override fun onThermalStatusChanged(status: Int) {
+        thread.run {
+            if (status == thermal.status) return@run
+            thermal.status = status
+            units.forEach { it.feed.refreshThermal() }
+            if (!ThermalLadder.isEmergency(status)) return@run
+            endRecording()
+            stopFrameAnalysis()
+            stopStreaming()
+        }
+    }
+
+    override fun release(onReleased: () -> Unit) {
+        val posted = thread.run {
+            try {
+                close()
+            } finally {
+                if (opener.unsettled > 0) quitAfter(OPEN_TIMEOUT_MS)
+                quitWhenSettled()
+                onReleased()
             }
-            val expected = pendingPhotoTimestamp
-            if (expected == null) {
-                dropEarlyPhoto()
-                earlyPhotoImage = image
-                return@setOnImageAvailableListener
-            }
-            if (image.timestamp != expected) {
-                image.close()
-                return@setOnImageAvailableListener
-            }
-            deliverPhoto(image, camId)
-        }, primaryHandler)
-        return reader
+        }
+        if (!posted) onReleased()
     }
 
-    /**
-     * Whether [device] supports a session over [surfaces], per
-     * [CameraDevice.isSessionConfigurationSupported]. Devices that cannot
-     * answer the query (it may throw [UnsupportedOperationException] etc.)
-     * report `true` — i.e. proceed optimistically, exactly as before the
-     * validation existed, and let onConfigureFailed catch real failures.
-     */
-    private fun isSessionSupported(device: CameraDevice, surfaces: List<Surface>): Boolean {
-        return try {
-            val config = SessionConfiguration(
-                SessionConfiguration.SESSION_REGULAR,
-                surfaces.map { OutputConfiguration(it) },
-                { runnable -> runnable.run() },
-                object : CameraCaptureSession.StateCallback() {
-                    // Never invoked: the configuration is only queried.
-                    override fun onConfigured(session: CameraCaptureSession) {}
-                    override fun onConfigureFailed(session: CameraCaptureSession) {}
-                },
-            )
-            device.isSessionConfigurationSupported(config)
-        } catch (_: Exception) {
-            true
-        }
+    private fun close() {
+        released = true
+        opening = null
+        autoCapture.stop()
+        detections.clear()
+        recorder.close()
+        still.fail("Camera session released")
+        units.forEach { it.close() }
+        stopSharedAnalysis()
     }
 
-    /**
-     * Validates one dual camera's planned capture-session surface set before
-     * configuring it — concurrent-camera stream budgets vary by device, and
-     * an oversized set would otherwise die in onConfigureFailed with no
-     * recovery. On an unsupported configuration the session is downgraded in
-     * order of least harm, re-validating after each step:
-     *   1. The persistent JPEG photo surface is dropped first (that camera's
-     *      photo reader is closed and nulled, so stills report "not ready"
-     *      and later rebuilds omit the surface too).
-     *   2. The preview/record resolution is stepped down one preset at a
-     *      time (resizing the surface producer and updating the effective
-     *      resolution) until supported or the smallest preset is reached.
-     * Each downgrade emits an informational error event
-     * ("dual_configuration_downgraded") describing what was lost. Runs on
-     * the primary thread; mutates primary-owned state, which callers
-     * re-read after this returns.
-     */
-    private fun validateSessionConfiguration(
-        device: CameraDevice,
-        isPrimary: Boolean,
-        recorderSurface: Surface?,
-    ) {
-        val cameraId = if (isPrimary) primaryCameraId else secondaryCameraId
-        val producer = if (isPrimary) primarySurfaceProducer else secondarySurfaceProducer
-
-        fun plannedSurfaces(): List<Surface> {
-            val list = mutableListOf(producer.surface)
-            recorderSurface?.let { list.add(it) }
-            (if (isPrimary) yuvPipeline else secondaryYuvPipeline)
-                ?.surface?.let { list.add(it) }
-            (if (isPrimary) primaryPhotoReader else secondaryPhotoReader)
-                ?.surface?.let { list.add(it) }
-            return list
-        }
-
-        if (isSessionSupported(device, plannedSurfaces())) return
-
-        // Step 1: drop the photo surface — stills are the least essential
-        // output of a security preview/recording session.
-        val photoReader = if (isPrimary) primaryPhotoReader else secondaryPhotoReader
-        if (photoReader != null) {
-            photoReader.close()
-            if (isPrimary) primaryPhotoReader = null else secondaryPhotoReader = null
-            sessionManager.sendError(
-                "dual_configuration_downgraded",
-                "Camera $cameraId exceeds the concurrent-camera stream budget: " +
-                    "photo capture disabled for this session",
-                cameraId,
-            )
-            if (isSessionSupported(device, plannedSurfaces())) return
-        }
-
-        // Step 2: step the resolution down one preset at a time.
-        while (true) {
-            val current =
-                if (isPrimary) effectivePrimaryResolution else effectiveSecondaryResolution
-            // Smallest preset reached and still unsupported: configure anyway
-            // and let onConfigureFailed report the genuine failure.
-            val lower = stepDownResolution(current) ?: return
-            producer.setSize(lower.width, lower.height)
-            if (isPrimary) {
-                effectivePrimaryResolution = lower
-            } else {
-                effectiveSecondaryResolution = lower
-            }
-            sessionManager.sendError(
-                "dual_configuration_downgraded",
-                "Camera $cameraId exceeds the concurrent-camera stream budget: " +
-                    "resolution stepped down to ${lower.width}x${lower.height}",
-                cameraId,
-            )
-            if (isSessionSupported(device, plannedSurfaces())) return
-        }
+    private fun quitWhenSettled() {
+        if (released && opener.unsettled == 0) quitAfter(CLOSE_CALLBACKS_MS)
     }
 
-    /**
-     * (Re)builds one camera's preview session at the camera's effective
-     * resolution, validating the configuration first (see
-     * [validateSessionConfiguration]). The [CameraCaptureSession] state
-     * callbacks are delivered on [primaryHandler] for BOTH cameras: they
-     * mutate primary-owned shared state (the session fields).
-     */
-    private fun createPreviewSession(
-        device: CameraDevice,
-        isPrimary: Boolean,
-    ) {
-        val generation = nextSessionGeneration(isPrimary)
-        // Close the old session before creating a new one.
-        if (isPrimary) {
-            primarySession?.close()
-            primarySession = null
-        } else {
-            secondarySession?.close()
-            secondarySession = null
-        }
-
-        // Downgrade (photo surface, then resolution) before configuring, so
-        // the photo reader / producer reads below see the validated state.
-        validateSessionConfiguration(device, isPrimary, recorderSurface = null)
-
-        val surfaceValid =
-            if (isPrimary) primaryPreviewSurfaceValid else secondaryPreviewSurfaceValid
-        if (!surfaceValid) {
-            // Flutter destroyed this producer's Surface (app backgrounded
-            // with Impeller): stay torn down — the producer's
-            // onSurfaceAvailable rebuilds on resume.
-            if (isPrimary) primaryRepeatingBuilder = null
-            else secondaryRepeatingBuilder = null
-            return
-        }
-
-        // Snapshot the surfaces to guarantee the same references are used
-        // for both session configuration and CaptureRequest targets.
-        val surface =
-            (if (isPrimary) primarySurfaceProducer else secondarySurfaceProducer).surface
-        val analysisSurface =
-            if (isPrimary) yuvPipeline?.surface else secondaryYuvPipeline?.surface
-        val photoSurface =
-            (if (isPrimary) primaryPhotoReader else secondaryPhotoReader)?.surface
-
-        val surfaces = mutableListOf(surface)
-        analysisSurface?.let { surfaces.add(it) }
-        photoSurface?.let { surfaces.add(it) }
-
-        device.createCaptureSession(
-            surfaces,
-            object : CameraCaptureSession.StateCallback() {
-                override fun onConfigured(session: CameraCaptureSession) {
-                    if (isStaleConfiguration(generation, device, isPrimary)) {
-                        session.close()
-                        return
-                    }
-                    if (isPrimary) primarySession = session else secondarySession = session
-                    closeRetiredYuvPipelines(isPrimary)
-                    try {
-                        val builder = device.createCaptureRequest(CameraDevice.TEMPLATE_PREVIEW)
-                        builder.addTarget(surface)
-                        setAnalysisTarget(AnalysisTarget(builder, analysisSurface), isPrimary)
-                        // Central control-state application: torch/zoom/
-                        // regions (and the AF mode) survive every rebuild.
-                        (if (isPrimary) primaryControlState else secondaryControlState)
-                            .applyTo(builder)
-                        if (isPrimary) {
-                            primaryRepeatingBuilder = builder
-                        } else {
-                            secondaryRepeatingBuilder = builder
-                        }
-                        session.setRepeatingRequest(
-                            builder.build(),
-                            if (isPrimary) primaryRepeatingCaptureCallback else null,
-                            primaryHandler,
-                        )
-                        if (isPrimary) {
-                            sessionManager.sendStateChanged("previewing")
-                        }
-                    } catch (e: Exception) {
-                        val camId = if (isPrimary) primaryCameraId else secondaryCameraId
-                        sessionManager.sendError("session_error", "Session closed: ${e.message}", camId)
-                    }
-                }
-
-                override fun onConfigureFailed(session: CameraCaptureSession) {
-                    if (isStaleConfiguration(generation, device, isPrimary)) {
-                        session.close()
-                        return
-                    }
-                    val camId = if (isPrimary) primaryCameraId else secondaryCameraId
-                    sessionManager.sendError("session_error", "Failed to configure preview", camId)
-                }
-            },
-            primaryHandler,
-        )
+    private fun quitAfter(delayMs: Long) {
+        thread.quitAfter(delayMs)
+        frontThread.quitAfter(delayMs)
     }
 
-    /**
-     * Builds and prepares one camera's [MediaRecorder]. [videoBitrate]
-     * (bits/second) overrides the default video encoding bitrate; values
-     * below a sane minimum are coerced up so the encoder never chokes.
-     * [recordAudio] false skips the audio source AND encoder entirely
-     * (video-only files, no microphone access).
-     */
-    /**
-     * Frame rate this camera's encoder declares (F3.2): the configured
-     * target fps for that lens, or 30 when none was set. Recording at a
-     * rate the muxer does not match plays back at the wrong speed.
-     */
-    private fun recordingFpsFor(cameraId: String): Double {
-        val fps =
-            if (cameraId == primaryCameraId) primaryTargetFps else secondaryTargetFps
-        return (fps ?: DEFAULT_RECORDING_FPS).toDouble()
-    }
+    private companion object {
+        const val DEFAULT_BITRATE = 6_000_000
+        const val DEFAULT_PHOTO_INTERVAL_MS = 3000L
 
-    @SuppressLint("MissingPermission")
-    private fun createMediaRecorder(
-        outputFile: File,
-        resolution: Size,
-        videoBitrate: Long?,
-        cameraId: String,
-        recordAudio: Boolean,
-        videoCodec: String? = null,
-        timelapseSpeed: Double? = null,
-    ): MediaRecorder {
-        val recorder = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
-            MediaRecorder(context)
-        } else {
-            @Suppress("DEPRECATION")
-            MediaRecorder()
-        }
-        try {
-            recorder.apply {
-                if (recordAudio) setAudioSource(MediaRecorder.AudioSource.MIC)
-                setVideoSource(MediaRecorder.VideoSource.SURFACE)
-                setOutputFormat(MediaRecorder.OutputFormat.MPEG_4)
-                setOutputFile(outputFile.absolutePath)
-                setVideoEncodingBitRate(
-                    videoBitrate
-                        ?.coerceIn(MIN_VIDEO_BITRATE, Int.MAX_VALUE.toLong())
-                        ?.toInt()
-                        ?: DEFAULT_VIDEO_BITRATE,
-                )
-                // Encode at the rate this camera is actually delivering
-                // (F3.2) — a 60 fps session muxed as 30 plays back at
-                // half speed.
-                val fps = recordingFpsFor(cameraId)
-                setVideoFrameRate(fps.toInt())
-                // Timelapse (F3.2): capture at fps/speed, play at fps.
-                timelapseSpeed?.let { setCaptureRate(fps / it) }
-                setVideoSize(resolution.width, resolution.height)
-                setVideoEncoder(videoEncoderFor(videoCodec))
-                if (recordAudio) {
-                    setAudioEncoder(MediaRecorder.AudioEncoder.AAC)
-                    setAudioEncodingBitRate(128_000)
-                    setAudioSamplingRate(44_100)
-                }
-                // Computed at start time so the rotation in effect now — not
-                // at session build time — orients the recording.
-                setOrientationHint(captureOrientationDegrees(cameraId))
-                setOnErrorListener { _, what, extra ->
-                    sessionManager.sendError(
-                        "recording_error",
-                        "MediaRecorder error (what=$what, extra=$extra)",
-                        cameraId,
-                    )
-                }
-                setOnInfoListener { _, what, extra ->
-                    when (what) {
-                        MediaRecorder.MEDIA_RECORDER_INFO_MAX_DURATION_REACHED,
-                        MediaRecorder.MEDIA_RECORDER_INFO_MAX_FILESIZE_REACHED ->
-                            // The recorder already stopped writing; finish
-                            // through the normal stop path so VideoFileReady
-                            // still fires (for both cameras).
-                            stopRecording()
-                        else -> sessionManager.sendError(
-                            "recording_info",
-                            "MediaRecorder info (what=$what, extra=$extra)",
-                            cameraId,
-                        )
-                    }
-                }
-                prepare()
-            }
-        } catch (e: Exception) {
-            // A throwing configure/prepare must not leak the encoder.
-            recorder.release()
-            throw e
-        }
-        return recorder
-    }
+        /** How long both cameras may take to open. */
+        const val OPEN_TIMEOUT_MS = 5_000L
 
-    /**
-     * (Re)builds one camera's recording session. As with
-     * [createPreviewSession], the state callbacks run on [primaryHandler]
-     * for BOTH cameras — they mutate the recorders, recording flags, and
-     * session fields, all primary-owned. The recorder surface was already
-     * validated by [prepareValidatedRecorder].
-     *
-     * Recorder start gating: each onConfigured only marks its own readiness
-     * flag; [maybeStartRecorders] starts BOTH recorders once both flags are
-     * set, so the recording either starts on both cameras or — when either
-     * configuration fails — aborts cleanly via [abortRecordingStart].
-     */
-    private fun createRecordingSession(
-        device: CameraDevice,
-        recorderSurface: Surface,
-        isPrimary: Boolean,
-    ) {
-        val generation = nextSessionGeneration(isPrimary)
-        if (isPrimary) {
-            primarySession?.close()
-            primarySession = null
-            if (!isRecording) primaryRecordingSessionReady = false
-        } else {
-            secondarySession?.close()
-            secondarySession = null
-            if (!isRecording) secondaryRecordingSessionReady = false
-        }
-
-        // Snapshot the surfaces to prevent race conditions. The preview
-        // target is null while its producer's Surface is destroyed (app
-        // backgrounded with Impeller): the recording session then runs
-        // without a preview target and the recorder keeps encoding.
-        val surfaceValid =
-            if (isPrimary) primaryPreviewSurfaceValid else secondaryPreviewSurfaceValid
-        val previewSurface = if (surfaceValid) {
-            (if (isPrimary) primarySurfaceProducer else secondarySurfaceProducer).surface
-        } else {
-            null
-        }
-        val analysisSurface =
-            if (isPrimary) yuvPipeline?.surface else secondaryYuvPipeline?.surface
-        val photoSurface =
-            (if (isPrimary) primaryPhotoReader else secondaryPhotoReader)?.surface
-
-        val surfaces = mutableListOf(recorderSurface)
-        previewSurface?.let { surfaces.add(0, it) }
-        analysisSurface?.let { surfaces.add(it) }
-        photoSurface?.let { surfaces.add(it) }
-
-        device.createCaptureSession(
-            surfaces,
-            object : CameraCaptureSession.StateCallback() {
-                override fun onConfigured(session: CameraCaptureSession) {
-                    if (isStaleConfiguration(generation, device, isPrimary)) {
-                        session.close()
-                        val current = if (isPrimary) primaryDevice else secondaryDevice
-                        if (current !== device) abandonPendingRecordingStart()
-                        return
-                    }
-                    // The recording start may already have been aborted (the
-                    // other camera's configuration failed and the previews
-                    // were rebuilt): this late session is stale — close it
-                    // and leave the rebuilt preview alone. A composite
-                    // recording (F3.1) has no per-camera recorders — its
-                    // pipeline is the liveness marker (the abort paths
-                    // clear both).
-                    val recorder = if (isPrimary) primaryRecorder else secondaryRecorder
-                    if (recorder == null && compositePipeline == null) {
-                        session.close()
-                        return
-                    }
-                    if (isPrimary) primarySession = session else secondarySession = session
-                    closeRetiredYuvPipelines(isPrimary)
-                    try {
-                        val builder = device.createCaptureRequest(CameraDevice.TEMPLATE_RECORD)
-                        previewSurface?.let { builder.addTarget(it) }
-                        builder.addTarget(recorderSurface)
-                        setAnalysisTarget(AnalysisTarget(builder, analysisSurface), isPrimary)
-                        // Central control-state application: torch/zoom/
-                        // regions (and the AF mode) survive every rebuild.
-                        (if (isPrimary) primaryControlState else secondaryControlState)
-                            .applyTo(builder)
-                        if (isPrimary) {
-                            primaryRepeatingBuilder = builder
-                        } else {
-                            secondaryRepeatingBuilder = builder
-                        }
-                        session.setRepeatingRequest(
-                            builder.build(),
-                            if (isPrimary) primaryRepeatingCaptureCallback else null,
-                            primaryHandler,
-                        )
-
-                        if (isPrimary) {
-                            primaryRecordingSessionReady = true
-                        } else {
-                            secondaryRecordingSessionReady = true
-                        }
-                        maybeStartRecorders()
-                    } catch (e: Exception) {
-                        val camId = if (isPrimary) primaryCameraId else secondaryCameraId
-                        abortRecordingStart("session_error", "Session closed: ${e.message}", camId)
-                    }
-                }
-
-                override fun onConfigureFailed(session: CameraCaptureSession) {
-                    if (isStaleConfiguration(generation, device, isPrimary)) {
-                        session.close()
-                        val current = if (isPrimary) primaryDevice else secondaryDevice
-                        if (current !== device) abandonPendingRecordingStart()
-                        return
-                    }
-                    // The dual recording cannot proceed with one camera dead.
-                    val camId = if (isPrimary) primaryCameraId else secondaryCameraId
-                    abortRecordingStart("session_error", "Failed to configure recording", camId)
-                }
-            },
-            primaryHandler,
-        )
-    }
-
-    /**
-     * Starts both recorders once BOTH recording sessions have configured.
-     * No-op until then (each onConfigured calls this), and a no-op repeat
-     * once recording is live. If either start() throws, the whole recording
-     * aborts — never one camera recording alone.
-     */
-    /**
-     * Composited recording start (F3.1): one MediaCodec encoder, both
-     * cameras rendered into it by the GL composer. The two recording
-     * capture sessions target the composer's per-camera surfaces exactly
-     * where the two MediaRecorder surfaces would go, so all the
-     * double-ready gating, abort and auto-stop machinery is shared.
-     */
-    private fun startCompositeRecording(
-        composite: ApiCompositeConfig,
-        primaryDev: CameraDevice,
-        secondaryDev: CameraDevice,
-        dir: File,
-        timestamp: String,
-        videoBitrate: Long?,
-        videoCodec: String?,
-        timelapseSpeed: Double?,
-        maxDurationMs: Long?,
-        recordAudio: Boolean,
-    ) {
-        // The single output replaces the two per-camera paths.
-        val outputFile = File(dir, "VID_${timestamp}_composite.mp4")
-        compositeOutputPath = outputFile.absolutePath
-        primaryOutputPath = null
-        secondaryOutputPath = null
-
-        val mainIsPrimary = composite.frontIsMain != true
-        val mainCameraId =
-            if (mainIsPrimary) primaryCameraId else secondaryCameraId
-        val mainRes =
-            if (mainIsPrimary) primaryResolution else secondaryResolution
-        val insetRes =
-            if (mainIsPrimary) secondaryResolution else primaryResolution
-        // Relative sensor rotation composes the inset upright against the
-        // main camera (back/front sensors typically differ by 180°).
-        val relativeRotation = (
-            (
-                sensorOrientation(
-                    if (mainIsPrimary) secondaryCameraId else primaryCameraId,
-                ) - sensorOrientation(mainCameraId)
-                ).toInt() % 360 + 360
-            ) % 360
-
-        try {
-            val pipeline = CompositeRecordingPipeline(
-                outputPath = outputFile.absolutePath,
-                canvasWidth = mainRes.width,
-                canvasHeight = mainRes.height,
-                mainCameraWidth = mainRes.width,
-                mainCameraHeight = mainRes.height,
-                insetCameraWidth = insetRes.width,
-                insetCameraHeight = insetRes.height,
-                bitrate = videoBitrate
-                    ?.coerceIn(MIN_VIDEO_BITRATE, Int.MAX_VALUE.toLong())
-                    ?.toInt()
-                    ?: DEFAULT_VIDEO_BITRATE,
-                videoCodec = videoCodec,
-                orientationHintDegrees = captureOrientationDegrees(mainCameraId),
-                timelapseSpeed = timelapseSpeed?.takeIf { it > 1.0 },
-                layout = composite.layout,
-                pipPosition = composite.pipPosition ?: "bottomRight",
-                pipFraction = (composite.pipFraction ?: 0.3)
-                    .toFloat().coerceIn(0.15f, 0.5f),
-                insetRelativeRotationDegrees = relativeRotation,
-                frameRate = recordingFpsFor(mainCameraId).toInt(),
-                recordAudio = recordAudio,
-            )
-            compositePipeline = pipeline
-            compositePrimarySurface =
-                if (mainIsPrimary) pipeline.primarySurface
-                else pipeline.secondarySurface
-            compositeSecondarySurface =
-                if (mainIsPrimary) pipeline.secondarySurface
-                else pipeline.primarySurface
-            createRecordingSession(primaryDev, compositePrimarySurface!!, true)
-            createRecordingSession(
-                secondaryDev, compositeSecondarySurface!!, false,
-            )
-            maxDurationMs?.let { autoStop.schedule(it) }
-        } catch (e: Exception) {
-            recordingStartPending = false
-            recordingStartAborted = false
-            compositePipeline?.abandonAndRelease()
-            compositePipeline = null
-            compositePrimarySurface = null
-            compositeSecondarySurface = null
-            compositeOutputPath?.let { File(it).delete() }
-            compositeOutputPath = null
-            sessionManager.sendError(
-                "recording_error",
-                "Failed to start composite recording: ${e.message}",
-            )
-            recordingEnded()
-        }
-    }
-
-    private fun maybeStartRecorders() {
-        if (recordingStartAborted) {
-            // stopRecording arrived while the sessions were configuring:
-            // never start the recorders. Checked before the ready gates so
-            // the teardown runs on the first onConfigured after the abort
-            // even if the other session never configures.
-            recordingStartPending = false
-            recordingStartAborted = false
-            cancelRecordingStart()
-            return
-        }
-        if (!primaryRecordingSessionReady || !secondaryRecordingSessionReady) return
-        if (isRecording) return
-        if (compositePipeline != null) {
-            // The pipeline's encoder is already live; frames only started
-            // flowing when the recording sessions configured, so the file
-            // begins here for practical purposes.
-            isRecording = true
-            recordingStartPending = false
-            sessionManager.sendStateChanged("recording")
-            return
-        }
-        val primary = primaryRecorder ?: return
-        val secondary = secondaryRecorder ?: return
-        try {
-            primary.start()
-            secondary.start()
-            isRecording = true
-            recordingStartPending = false
-            sessionManager.sendStateChanged("recording")
-        } catch (e: Exception) {
-            abortRecordingStart("recording_error", "Failed to start recorders: ${e.message}")
-        }
-    }
-
-    /**
-     * Quiet teardown of a recording start that was aborted by a stop
-     * before the sessions finished configuring: releases the prepared
-     * (never-started) recorders, deletes the empty output files, and
-     * restores both previews. No error event — the caller asked for the
-     * stop, so this is the requested outcome, not a failure.
-     */
-    private fun cancelRecordingStart() {
-        primaryRecordingSessionReady = false
-        secondaryRecordingSessionReady = false
-        stopRecorder(primaryRecorder)
-        stopRecorder(secondaryRecorder)
-        primaryRecorder = null
-        secondaryRecorder = null
-        compositePipeline?.abandonAndRelease()
-        compositePipeline = null
-        compositePrimarySurface = null
-        compositeSecondarySurface = null
-        compositeOutputPath?.let { File(it).delete() }
-        compositeOutputPath = null
-        primaryOutputPath?.let { File(it).delete() }
-        secondaryOutputPath?.let { File(it).delete() }
-        primaryOutputPath = null
-        secondaryOutputPath = null
-        recordingEnded()
-        primaryDevice?.let { createPreviewSession(it, true) }
-        secondaryDevice?.let { createPreviewSession(it, false) }
-    }
-
-    /**
-     * Cleanup for a recording that cannot start or go on: releases every
-     * recorder, announces what was already filmed, sends the error, and
-     * rebuilds both previews so the app is not left without one.
-     */
-    private fun abortRecordingStart(code: String, message: String, cameraId: String? = null) {
-        val finished = finishFailedRecording()
-        recordingStartPending = false
-        recordingStartAborted = false
-        primaryRecordingSessionReady = false
-        secondaryRecordingSessionReady = false
-        isRecording = false
-        isPaused = false
-        finished.forEach { (path, id) -> sessionManager.sendVideoFileReady(path, id) }
-        sessionManager.sendError(code, message, cameraId)
-        recordingEnded()
-        primaryDevice?.let { createPreviewSession(it, true) }
-        secondaryDevice?.let { createPreviewSession(it, false) }
-    }
-
-    /**
-     * Releases every recorder of a recording that cannot go on. Returns the
-     * playable files with their camera, and deletes the others.
-     */
-    private fun finishFailedRecording(): List<Pair<String, String>> {
-        val pipeline = compositePipeline
-        val compositePlayable = isRecording && pipeline?.stopAndRelease() == true
-        if (!isRecording) pipeline?.abandonAndRelease()
-        val outcomes = listOf(
-            Triple(compositeOutputPath, primaryCameraId, compositePlayable),
-            Triple(primaryOutputPath, primaryCameraId, stopRecorder(primaryRecorder)),
-            Triple(secondaryOutputPath, secondaryCameraId, stopRecorder(secondaryRecorder)),
-        )
-        compositePipeline = null
-        compositePrimarySurface = null
-        compositeSecondarySurface = null
-        compositeOutputPath = null
-        primaryRecorder = null
-        secondaryRecorder = null
-        primaryOutputPath = null
-        secondaryOutputPath = null
-        return outcomes.mapNotNull { (path, id, playable) ->
-            if (path != null && !playable) File(path).delete()
-            path?.takeIf { playable }?.let { it to id }
-        }
-    }
-
-    /**
-     * Stops, resets, and releases [recorder]. Returns true only when stop()
-     * succeeded — i.e. the recorder was started and wrote data. A false
-     * return means the output file is junk (stop() throws when nothing was
-     * recorded, e.g. the start was gated off or the camera died at once)
-     * and callers must not announce it via VideoFileReady.
-     */
-    private fun stopRecorder(recorder: MediaRecorder?): Boolean {
-        if (recorder == null) return false
-        return try {
-            recorder.stop()
-            true
-        } catch (_: Exception) {
-            false
-        } finally {
-            recorder.reset()
-            recorder.release()
-        }
-    }
-
-    companion object {
-        /** Smooth-zoom step cadence (F1.2), ~30 request updates/sec. */
-        private const val ZOOM_RAMP_STEP_MS = 33L
-
-        /**
-         * Preset ladder used when [validateSessionConfiguration] steps a
-         * dual stream's resolution down (largest first; mirrors
-         * [CameraSessionManager.resolutionFromPreset]).
-         */
-        private val RESOLUTION_LADDER = listOf(
-            Size(3840, 2160),
-            Size(1920, 1080),
-            Size(1280, 720),
-            Size(640, 480),
-        )
-
-        /** One ladder step below [current] (by area), or null at the bottom. */
-        private fun stepDownResolution(current: Size): Size? {
-            val area = current.width.toLong() * current.height
-            return RESOLUTION_LADDER.firstOrNull { it.width.toLong() * it.height < area }
-        }
-
-        /**
-         * Default per-camera video encoding bitrate when none is configured
-         * (bits/sec) — lower than single mode since two encoders run at once.
-         */
-        // Encoder frame rate when a camera was initialized without an
-        // explicit fps (F3.2).
-        private const val DEFAULT_RECORDING_FPS = 30
-
-        private const val DEFAULT_VIDEO_BITRATE = 6_000_000
-
-        /** Floor for configured video bitrates (bits/sec). */
-        private const val MIN_VIDEO_BITRATE = 100_000L
-
-        /** How long a still capture may stay pending before the watchdog fails it. */
-        private const val PHOTO_CAPTURE_TIMEOUT_MS = 5_000L
-
-        /**
-         * How long the dual open may take before it is reported as failed —
-         * the async replacement for the old CountDownLatch.await(5s).
-         */
-        private const val OPEN_TIMEOUT_MS = 5_000L
+        /** How long the camera service may still call back after a close. */
+        const val CLOSE_CALLBACKS_MS = 300L
     }
 }

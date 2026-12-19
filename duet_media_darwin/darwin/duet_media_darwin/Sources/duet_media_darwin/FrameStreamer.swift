@@ -26,8 +26,8 @@ import QuartzCore
 /// swaps the retained pixel buffer into a 1-deep "latest frame" slot
 /// (dropping any unprocessed previous frame), so a slow encode can never back
 /// up frame delivery. At most two buffers from the camera's finite pool are
-/// held at once — one pending in the slot, one being encoded. Only the
-/// FlutterApi call hops to the main queue — mirroring how analysis results
+/// held at once - one pending in the slot, one being encoded. Only the
+/// FlutterApi call hops to the main queue - mirroring how analysis results
 /// are delivered.
 final class FrameStreamer {
 

@@ -1,35 +1,13 @@
+import 'package:duet_media_platform_interface/src/models/duet_composite_layout.dart';
+import 'package:duet_media_platform_interface/src/models/duet_pip_position.dart';
 import 'package:equatable/equatable.dart';
 
-/// Layout for a composited dual recording ([DuetCompositeConfig.layout]).
-enum DuetCompositeLayout {
-  /// One camera fills the canvas; the other renders as a corner inset.
-  pictureInPicture,
-
-  /// Vertical split: each camera fills half the canvas.
-  sideBySide,
-}
-
-/// Corner for the picture-in-picture inset.
-enum DuetPipPosition {
-  /// Top-left corner.
-  topLeft,
-
-  /// Top-right corner.
-  topRight,
-
-  /// Bottom-left corner.
-  bottomLeft,
-
-  /// Bottom-right corner (the default).
-  bottomRight,
-}
-
-/// Configuration for a composited dual recording (roadmap F3.1): both
+/// Configuration for a composited dual recording: both
 /// cameras encoded into ONE output file, composited natively into a
 /// single encoder surface.
 ///
 /// Android-only for now (OpenGL compositor; the iOS Metal stage is gated
-/// on physical-device validation — iOS rejects with `unsupported`).
+/// on physical-device validation - iOS rejects with `unsupported`).
 /// Composited recordings run on the MediaCodec engine and carry the
 /// microphone sound unless recording is started with `audioEnabled: false`.
 /// Only valid in dual mode.

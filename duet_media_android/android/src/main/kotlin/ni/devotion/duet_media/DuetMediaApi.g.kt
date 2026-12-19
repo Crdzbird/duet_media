@@ -293,7 +293,7 @@ data class ApiDetectionActionConfig (
    */
   val recordingDurationMs: Long? = null,
   /**
-   * JPEG quality 1–100 for auto-captured photos. Null uses the platform
+   * JPEG quality 1-100 for auto-captured photos. Null uses the platform
    * default.
    */
   val photoJpegQuality: Long? = null,
@@ -375,7 +375,7 @@ data class ApiDetectionActionConfig (
 }
 
 /**
- * Binds one raw model class id to its own action set (F2.4). Carried in
+ * Binds one raw model class id to its own action set. Carried in
  * [ApiFrameAnalysisConfig.classActions]; when the winning detection's
  * class has an entry, that entry's [actions] replace the config-level
  * default for the event.
@@ -429,7 +429,7 @@ data class ApiClassActionOverride (
 }
 
 /**
- * Composited dual recording (F3.1): both cameras encoded into ONE
+ * Composited dual recording: both cameras encoded into ONE
  * output file, composited natively into a single encoder surface.
  * Android-only for now (GL compositor; the iOS Metal stage is gated on
  * physical-device validation). Composited recordings use the MediaCodec
@@ -507,7 +507,7 @@ data class ApiCompositeConfig (
  *
  * Android denies camera access to background apps, so surviving a
  * backgrounding requires a foreground service with a visible, ongoing
- * notification — the fields below configure it. The service is started
+ * notification - the fields below configure it. The service is started
  * when recording starts (Android 12+ forbids starting a camera-type
  * service from the background) and stopped when it ends.
  *
@@ -605,13 +605,13 @@ data class ApiCameraDescription (
   val hasFlash: Boolean? = null,
   /**
    * Highest frame rate the camera sustains in a normal capture session
-   * (F3.2) — the ceiling for `ApiResolutionConfig.fps`. Null when the
+   * - the ceiling for `ApiResolutionConfig.fps`. Null when the
    * platform did not report frame-rate ranges.
    */
   val maxFps: Long? = null,
   /**
    * Highest frame rate reachable through the platform's dedicated
-   * high-speed (slow-motion) capture path — Android's constrained
+   * high-speed (slow-motion) capture path - Android's constrained
    * high-speed session, iOS's high-frame-rate formats. Null when the
    * camera has none. Not selectable through this plugin: reported so
    * apps can tell "this device cannot" from "this plugin caps at
@@ -620,12 +620,12 @@ data class ApiCameraDescription (
   val maxHighSpeedFps: Long? = null,
   /**
    * The physical sensors behind this camera, when it is a logical
-   * multi-camera (roadmap N4).
+   * multi-camera.
    *
    * Android only, and usually the reason a phone with four visible
    * lenses reports two cameras: a Pixel 7 Pro hides five back sensors
    * behind logical id `0`. These ids are NOT usable with this plugin's
-   * camera-id parameters — they are reported so an app can tell "this
+   * camera-id parameters - they are reported so an app can tell "this
    * device has one back camera" from "this device has five back sensors
    * presented as one".
    *
@@ -761,7 +761,7 @@ data class ApiResolutionConfig (
   /**
    * Video stabilization: 'off', 'standard', 'cinematic' or 'auto'
    * (null = auto, the historical behavior). Android has no cinematic
-   * tier — 'cinematic' maps to stabilization ON.
+   * tier - 'cinematic' maps to stabilization ON.
    */
   val stabilization: String? = null
 )
@@ -863,16 +863,16 @@ data class ApiDeviceCapabilities (
    * field sends nothing, and the Dart side treats absent as false rather
    * than failing to decode.
    *
-   * False is a statement about the BUILD, not the device — an app that
+   * False is a statement about the BUILD, not the device - an app that
    * omits `duet_media_detection` does not ship the TFLite runtime, so
    * `startFrameAnalysis(modelPath: ...)` will report it unavailable while
    * motion, human and low-light analysis keep working.
    */
   val supportsObjectDetection: Boolean? = null,
   /**
-   * How many cameras this device can stream at once (roadmap N4).
+   * How many cameras this device can stream at once.
    *
-   * At least 1 — every device with a camera can run one. Measured on a
+   * At least 1 - every device with a camera can run one. Measured on a
    * Galaxy Tab Active5 Pro: three cameras, `maxConcurrentCameras` 1,
    * because the platform advertises no concurrent combination at all.
    * **The camera count says nothing about this number**, which is
@@ -886,7 +886,7 @@ data class ApiDeviceCapabilities (
    * Which specific combinations can run together, when the platform
    * enumerates them (Android's `getConcurrentCameraIds()`).
    *
-   * Empty on iOS and macOS, which expose no equivalent enumeration —
+   * Empty on iOS and macOS, which expose no equivalent enumeration -
    * there [maxConcurrentCameras] is the only answer available. Empty on
    * Android too when the device advertises no concurrent support.
    */
@@ -1070,7 +1070,7 @@ data class ApiAutoCaptureConfig (
 data class ApiStreamConfig (
   /** Target frames per second (default 5). */
   val fps: Long? = null,
-  /** JPEG compression quality 1–100 (default 70). */
+  /** JPEG compression quality 1-100 (default 70). */
   val jpegQuality: Long? = null,
   /** Longest-side cap in pixels; frames are downscaled to fit (default 640). */
   val maxWidth: Long? = null,
@@ -1082,7 +1082,7 @@ data class ApiStreamConfig (
   /**
    * For MANUAL streaming: which camera(s) to stream (default back).
    * In dual mode, [ApiDetectionCamera.both] streams both cameras
-   * concurrently — frames are distinguished by [ApiStreamFrame.cameraId].
+   * concurrently - frames are distinguished by [ApiStreamFrame.cameraId].
    * Ignored for detection-triggered streams, which always follow the
    * detecting camera.
    */
@@ -1305,7 +1305,7 @@ data class ApiFrameAnalysisConfig (
   val skipFrames: Long? = null,
   /** Whether to run human shape detection (heavier, ~5-15ms). */
   val enableHumanDetection: Boolean? = null,
-  /** Motion sensitivity 0.0–1.0 (default 0.05 = 5% pixel change). */
+  /** Motion sensitivity 0.0-1.0 (default 0.05 = 5% pixel change). */
   val motionThreshold: Double? = null,
   /** Pixel diff threshold to ignore sensor noise (default 15). */
   val motionDeadZone: Long? = null,
@@ -1314,7 +1314,7 @@ data class ApiFrameAnalysisConfig (
    * the model on analyzed frames (in addition to motion). Null disables it.
    */
   val modelPath: String? = null,
-  /** Minimum detection score (0.0–1.0, default 0.5) to report/act on. */
+  /** Minimum detection score (0.0-1.0, default 0.5) to report/act on. */
   val detectionThreshold: Double? = null,
   /**
    * Actions to auto-trigger when an object is detected. Null or all-false
@@ -1323,8 +1323,8 @@ data class ApiFrameAnalysisConfig (
    */
   val actions: ApiDetectionActionConfig? = null,
   /**
-   * Per-class action overrides (F2.4): the winning detection's class id
-   * picks its entry here, falling back to [actions] when absent — e.g.
+   * Per-class action overrides: the winning detection's class id
+   * picks its entry here, falling back to [actions] when absent - e.g.
    * "person records, dog takes a photo". The event debounce stays global
    * across classes. Null or empty applies [actions] to every class.
    */
@@ -1355,15 +1355,15 @@ data class ApiFrameAnalysisConfig (
    */
   val preferredDelegate: String? = null,
   /**
-   * Adaptive analysis cadence (P2.4). When set (0.05-0.9), skipFrames
+   * Adaptive analysis cadence. When set (0.05-0.9), skipFrames
    * becomes the FLOOR and the analyzer auto-tunes the effective skip so
-   * the analysis worker's busy fraction stays near this target — e.g.
+   * the analysis worker's busy fraction stays near this target - e.g.
    * 0.5 keeps analysis to about half of wall time regardless of model
    * speed or thermal throttling. Null keeps the fixed skipFrames.
    */
   val analysisLoadTarget: Double? = null,
   /**
-   * Average-luminance threshold (0.0–1.0, default 0.15) below which a
+   * Average-luminance threshold (0.0-1.0, default 0.15) below which a
    * frame is reported as low-light. Detection models are unreliable in
    * the dark; callers can surface a warning or switch behavior.
    */
@@ -1376,7 +1376,7 @@ data class ApiFrameAnalysisConfig (
    */
   val maxDetections: Long? = null,
   /**
-   * Duty-cycled analysis (roadmap P5.4): analyse for this many ms,
+   * Duty-cycled analysis: analyse for this many ms,
    * then idle for [analysisDutyOffMs] before analysing again. Null (or
    * a non-positive off period) analyses continuously.
    */
@@ -1393,13 +1393,13 @@ data class ApiFrameAnalysisConfig (
   val powerProfile: String? = null,
   /**
    * Runs the object-detection model only on frames where motion was
-   * detected (roadmap P5.1). Null/false keeps the historical behavior
+   * detected. Null/false keeps the historical behavior
    * of inferring on every analyzed frame.
    *
    * Motion costs ~0.7 ms; inference costs tens of ms, so a static
    * scene otherwise pays full inference to find nothing. While the
-   * scene is still, the previous frame's detections are replayed —
-   * nothing moved, so they remain the best estimate — and detection
+   * scene is still, the previous frame's detections are replayed -
+   * nothing moved, so they remain the best estimate - and detection
    * ACTIONS fire only on frames that actually ran inference.
    */
   val modelOnMotionOnly: Boolean? = null,
@@ -1522,7 +1522,7 @@ data class ApiFrameAnalysisConfig (
  * Box coordinates are normalized to `[0,1]` relative to the analyzed frame
  * in sensor orientation (the same space the preview texture is rendered
  * from), ymin/xmin top-left, ymax/xmax bottom-right. An overlay drawn in
- * texture space — inside the preview's rotation/mirror transform — can use
+ * texture space - inside the preview's rotation/mirror transform - can use
  * them directly.
  *
  * Generated class from Pigeon that represents data sent in messages.
@@ -1530,7 +1530,7 @@ data class ApiFrameAnalysisConfig (
 data class ApiDetectionBox (
   /** Raw model class id (COCO 90-slot index). */
   val classId: Long,
-  /** Detection confidence (0.0–1.0). */
+  /** Detection confidence (0.0-1.0). */
   val score: Double,
   val ymin: Double,
   val xmin: Double,
@@ -1595,10 +1595,10 @@ data class ApiAnalysisResult (
   val objectDetected: Boolean,
   /**
    * Raw model class id of the top detected object (COCO 90-slot index).
-   * Mapped to a typed enum on the Dart side — natives stay label-free.
+   * Mapped to a typed enum on the Dart side - natives stay label-free.
    */
   val objectClassId: Long? = null,
-  /** Score of the top detected object (0.0–1.0). */
+  /** Score of the top detected object (0.0-1.0). */
   val objectScore: Double,
   /**
    * Lens of the camera stream this result came from. Lets callers tell
@@ -1607,7 +1607,7 @@ data class ApiAnalysisResult (
   val lensDirection: ApiLensDirection? = null,
   /** Platform id of the source camera. */
   val cameraId: String? = null,
-  /** Average frame luminance, 0.0 (black) – 1.0 (white). */
+  /** Average frame luminance, 0.0 (black) - 1.0 (white). */
   val luminance: Double? = null,
   /** Whether [luminance] is below the configured low-light threshold. */
   val lowLight: Boolean? = null,
@@ -1686,7 +1686,7 @@ data class ApiAnalysisResult (
 }
 
 /**
- * Rolling analysis-path measurements for one camera stream (P0 roadmap).
+ * Rolling analysis-path measurements for one camera stream.
  * All timing values are exponential moving averages in microseconds.
  *
  * Generated class from Pigeon that represents data sent in messages.
@@ -1696,15 +1696,15 @@ data class ApiCameraPerfStats (
   /** Frames fully analyzed since analysis started. */
   val analyzedFrames: Long,
   /**
-   * Frames skipped by the latest-wins gate because the worker was busy —
+   * Frames skipped by the latest-wins gate because the worker was busy -
    * the honest "model is slower than the requested cadence" signal.
    */
   val droppedFrames: Long,
   /** Analyzed frames per second (EMA). */
   val analyzedFps: Double,
-  /** Camera-thread staging copy cost (EMA, µs; 0 on zero-copy platforms). */
+  /** Camera-thread staging copy cost (EMA, us; 0 on zero-copy platforms). */
   val stagingCopyUs: Double,
-  /** Worker-thread analysis cost — motion + human + model (EMA, µs). */
+  /** Worker-thread analysis cost - motion + human + model (EMA, us). */
   val nativeAnalysisUs: Double,
   /**
    * Delegate the detector runs on ('xnnpack'/'cpu'; 'none' when
@@ -1778,7 +1778,7 @@ data class ApiCaptureEvent (
   val cameraId: String? = null,
   /**
    * For videoFileReady: path of a JPEG poster frame generated from the
-   * finalized recording (F3.5). Null when generation failed or the
+   * finalized recording. Null when generation failed or the
    * platform does not produce one.
    */
   val thumbnailPath: String? = null,
@@ -2088,15 +2088,15 @@ interface DuetMediaHostApi {
   fun getPlatformName(): String
   /**
    * Async so camera-characteristics enumeration can run off the platform
-   * main thread — a synchronous handler would block it for tens of ms and
+   * main thread - a synchronous handler would block it for tens of ms and
    * drop preview frames when queried while previewing.
    */
   fun queryDeviceCapabilities(callback: (Result<ApiDeviceCapabilities>) -> Unit)
   /**
    * [previewEnabled] false builds an analysis-only session: the capture
    * session never targets the preview surface, so the camera produces
-   * only the analysis stream (roadmap P5.6). Android single-camera
-   * only — iOS feeds preview and analysis from one video output, so
+   * only the analysis stream. Android single-camera
+   * only - iOS feeds preview and analysis from one video output, so
    * there is nothing to switch off there.
    */
   fun initialize(mode: ApiCameraMode, primaryResolution: ApiResolutionConfig?, secondaryResolution: ApiResolutionConfig?, previewEnabled: Boolean?, callback: (Result<ApiTextureIds>) -> Unit)
@@ -2113,7 +2113,7 @@ interface DuetMediaHostApi {
   fun switchCamera(cameraId: String, callback: (Result<Unit>) -> Unit)
   /**
    * Rolling analysis-path measurements per analyzing camera (empty while
-   * no frame analysis runs). Cheap lock-free snapshots — poll at ~1 Hz
+   * no frame analysis runs). Cheap lock-free snapshots - poll at ~1 Hz
    * for perf overlays and the benchmark harness.
    */
   fun getPerfStats(callback: (Result<List<ApiCameraPerfStats>>) -> Unit)
@@ -2123,22 +2123,22 @@ interface DuetMediaHostApi {
    * file-ready events. [audioEnabled] false records video-only (null=true);
    * otherwise every file carries the microphone sound, both files in dual
    * mode, and the videoFileReady event says so in hasAudio.
-   * [videoCodec] is 'h264' (default) or 'hevc' (F3.3 — roughly half the
+   * [videoCodec] is 'h264' (default) or 'hevc' (roughly half the
    * file size at equal quality; Android falls back to H.264 below
    * API 24).
-   * [engine] selects the Android recording backend (P3.4 spike):
+   * [engine] selects the Android recording backend:
    * null/'mediaRecorder' is the production default; 'mediaCodec' opts
    * into the experimental MediaCodec+MediaMuxer engine (sound included) with
    * gapless pause (single-camera only; dual falls back with an info
-   * event). iOS ignores it — AVAssetWriter already provides per-frame
+   * event). iOS ignores it - AVAssetWriter already provides per-frame
    * control.
-   * [timelapseSpeed] (>= 1.0, F3.2) records a timelapse: playback runs
+   * [timelapseSpeed] (>= 1.0) records a timelapse: playback runs
    * that many times faster than wall time. Timelapse recordings are
-   * video-only — [audioEnabled] is ignored (sped-up audio is noise).
+   * video-only - [audioEnabled] is ignored (sped-up audio is noise).
    * Null records in real time.
    * [background] keeps the recording running while the app is
    * backgrounded via an Android foreground service; null (default)
-   * stops with the app. iOS ignores it — see
+   * stops with the app. iOS ignores it - see
    * [ApiBackgroundRecordingConfig].
    */
   fun startRecording(outputDirectory: String?, videoBitrate: Long?, maxDurationMs: Long?, audioEnabled: Boolean?, videoCodec: String?, engine: String?, timelapseSpeed: Double?, composite: ApiCompositeConfig?, background: ApiBackgroundRecordingConfig?, callback: (Result<Unit>) -> Unit)
@@ -2148,7 +2148,7 @@ interface DuetMediaHostApi {
   fun stopPreview(callback: (Result<Unit>) -> Unit)
   fun disposeCamera(callback: (Result<Unit>) -> Unit)
   /**
-   * [flashMode] is 'off', 'auto' or 'always' (null keeps off) — one-shot
+   * [flashMode] is 'off', 'auto' or 'always' (null keeps off) - one-shot
    * flash for this still only, independent of the torch state.
    */
   fun takePicture(cameraId: String?, jpegQuality: Long?, flashMode: String?, callback: (Result<String>) -> Unit)
@@ -2166,14 +2166,14 @@ interface DuetMediaHostApi {
   fun stopFrameAnalysis(callback: (Result<Unit>) -> Unit)
   /**
    * Suspends or resumes frame analysis without discarding the loaded
-   * model or analyzer state (roadmap P5.5). A suspended analyzer drops
+   * model or analyzer state. A suspended analyzer drops
    * frames at the cheapest possible gate; resuming is immediate.
    */
   fun setAnalysisSuspended(suspended: Boolean, callback: (Result<Unit>) -> Unit)
   /**
-   * Copies a finished capture into the device gallery (F3.4):
+   * Copies a finished capture into the device gallery:
    * Android inserts into MediaStore (Pictures/<album> or
-   * Movies/<album>, scoped storage — no permission needed on API 29+),
+   * Movies/<album>, scoped storage - no permission needed on API 29+),
    * iOS adds to the photo library (requires
    * NSPhotoLibraryAddUsageDescription). Photos get GPS EXIF written
    * when [latitude]/[longitude] are provided; on iOS the location is
@@ -2184,12 +2184,12 @@ interface DuetMediaHostApi {
   fun saveToGallery(filePath: String, album: String?, latitude: Double?, longitude: Double?, callback: (Result<String>) -> Unit)
   /**
    * Hot-swaps the object-detection model on every active analyzer without
-   * restarting analysis (F2.5). The load runs on the analyzer's worker
+   * restarting analysis. The load runs on the analyzer's worker
    * thread; motion detection and frame delivery continue on the old model
    * until the swap completes, and a failed load keeps the old model
    * running (the native swap is atomic) while the future rejects with
    * `model_load_failed`. Rejects with `no_analysis` when no analyzer is
-   * active. The consecutive-hit filter resets — class ids change meaning
+   * active. The consecutive-hit filter resets - class ids change meaning
    * with the model.
    */
   fun setDetectionModel(modelPath: String, callback: (Result<Unit>) -> Unit)
@@ -2221,7 +2221,7 @@ interface DuetMediaHostApi {
   /**
    * Sets the exposure-compensation offset in EV stops, clamped (and on
    * Android quantized to the compensation step) to the camera's
-   * supported range — see ApiCameraDescription.min/maxExposureOffset.
+   * supported range - see ApiCameraDescription.min/maxExposureOffset.
    * 0.0 resets to default exposure.
    */
   fun setExposureOffset(offset: Double, cameraId: String?, callback: (Result<Unit>) -> Unit)
@@ -2238,7 +2238,7 @@ interface DuetMediaHostApi {
   fun setExposureMode(mode: String, cameraId: String?, callback: (Result<Unit>) -> Unit)
   /**
    * Sets the auto-focus/metering point in normalized preview coordinates
-   * (0.0–1.0, x right, y down, relative to the upright preview). Null
+   * (0.0-1.0, x right, y down, relative to the upright preview). Null
    * coordinates reset to continuous auto-focus. [cameraId] selects the
    * camera in dual mode (null = primary).
    */
@@ -2842,7 +2842,7 @@ class DuetMediaFlutterApi(private val binaryMessenger: BinaryMessenger, private 
   }
   /**
    * Called from native with motion/human detection results.
-   * No pixel data — only small result struct.
+   * No pixel data - only small result struct.
    */
   fun onAnalysisResult(resultArg: ApiAnalysisResult, callback: (Result<Unit>) -> Unit)
 {

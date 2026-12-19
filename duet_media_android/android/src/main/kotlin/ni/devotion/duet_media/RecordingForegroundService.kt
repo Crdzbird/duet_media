@@ -21,8 +21,8 @@ import android.os.Process
  * Android denies camera access to background apps (API 28+), so a
  * recording that must survive a backgrounding needs a foreground service
  * holding the `camera` (and, with audio, `microphone`) service type. The
- * service owns nothing but the notification and the type claim — the
- * capture session stays in the plugin — so its whole job is to keep the
+ * service owns nothing but the notification and the type claim - the
+ * capture session stays in the plugin - so its whole job is to keep the
  * process foreground-eligible.
  *
  * Started when recording starts, NOT when the app pauses: API 31+ forbids
@@ -105,7 +105,7 @@ internal class RecordingForegroundService : Service() {
             NotificationChannel(
                 CHANNEL_ID,
                 "Recording",
-                // LOW: ongoing and silent — a recording indicator should
+                // LOW: ongoing and silent - a recording indicator should
                 // not buzz or peek.
                 NotificationManager.IMPORTANCE_LOW,
             ).apply {
@@ -150,7 +150,7 @@ internal class RecordingForegroundService : Service() {
 
     /**
      * Resolves [iconName] as a drawable in the host app, falling back to a
-     * system camera icon — a missing or misnamed drawable must not crash a
+     * system camera icon - a missing or misnamed drawable must not crash a
      * recording.
      */
     private fun resolveIcon(iconName: String?): Int {

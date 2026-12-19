@@ -1,6 +1,6 @@
 name: camera_only
 description: >
-  duet_media without the detection runtime — the smaller half of the
+  duet_media without the detection runtime - the smaller half of the
   plugin, and the smaller binary.
 publish_to: none
 version: 1.0.0+1
@@ -24,7 +24,7 @@ dependencies:
   # preview, photos, recording, camera controls, and motion/human/
   # low-light frame analysis, none of which touch TFLite.
   #
-  # Add it back and object detection starts working with no code change —
+  # Add it back and object detection starts working with no code change -
   # see ../detection.
 
 dev_dependencies:

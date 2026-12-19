@@ -34,8 +34,6 @@ void main() {
     final umbrella = File('lib/duet_media.dart').readAsStringSync();
     expect(umbrella, contains("export 'camera.dart';"));
     expect(umbrella, contains("export 'detection.dart';"));
-    // Any other export would make the umbrella more than the union, so
-    // the two focused libraries would no longer describe the package.
     final exports = RegExp(
       "^export '([^']+)';",
       multiLine: true,

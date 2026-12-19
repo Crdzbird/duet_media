@@ -5,20 +5,19 @@ import android.os.Build
 import android.view.Surface
 
 /**
- * Recording engine abstraction (roadmap P3.4 spike).
+ * What encodes a recording.
  *
  * The session records by adding [surface] to its capture session and
- * driving the lifecycle below — it never sees which encoder stack is
+ * driving the lifecycle below - it never sees which encoder stack is
  * behind it. Two engines exist:
  *
  * - [MediaRecorderEngine]: the production default. Full-featured (audio,
  *   max-duration/size info callbacks) but a black box: no per-frame
  *   control, coarse pause behavior, and the codec surface is limited to
  *   what MediaRecorder exposes.
- * - [MediaCodecRecorder]: the P3.4 engine, MediaCodec + MediaMuxer with
+ * - [MediaCodecRecorder]: MediaCodec + MediaMuxer with
  *   the encoder's input Surface and the microphone on a second track,
- *   with per-frame timestamp control (gapless pause, the F3.1
- *   composition prerequisite).
+ *   with per-frame timestamp control and so a pause without a gap.
  *
  * All methods run on the session's camera thread, matching every other
  * recording field's confinement.
@@ -52,8 +51,8 @@ internal interface RecordingEngine {
 
 /**
  * The production engine: wraps an already-configured (prepared)
- * [MediaRecorder]. Configuration — sources, encoders, listeners,
- * prepare() — stays with the session, which knows the session-specific
+ * [MediaRecorder]. Configuration - sources, encoders, listeners,
+ * prepare() - stays with the session, which knows the session-specific
  * wiring; this wrapper only owns the lifecycle.
  */
 internal class MediaRecorderEngine(
@@ -77,7 +76,7 @@ internal class MediaRecorderEngine(
             recorder.stop()
             true
         } catch (_: Exception) {
-            // stop() throws when no data was recorded — the file is junk.
+            // stop() throws when no data was recorded - the file is junk.
             false
         }
         recorder.reset()

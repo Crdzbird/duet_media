@@ -2,7 +2,7 @@
 
 This package is the shared contract of the federated
 [`duet_media`](https://pub.dev/packages/duet_media) plugin and is not
-used directly. Depend on `duet_media` instead — its example app
+used directly. Depend on `duet_media` instead - its example app
 demonstrates every feature:
 
 ```yaml

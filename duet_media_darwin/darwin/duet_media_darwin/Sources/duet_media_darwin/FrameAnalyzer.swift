@@ -9,7 +9,7 @@ import duet_media_native
 /// Delegates frame analysis to the embedded duet_media_native C++ bridge.
 ///
 /// Runs motion detection on every analyzed frame and, when a TFLite model is
-/// configured, object detection too — feeding the full-color BGRA frame
+/// configured, object detection too - feeding the full-color BGRA frame
 /// directly (`detect_objects_bgra`), which scores far better than grayscale.
 /// When an object is detected above the threshold it emits the result to Dart
 /// and (when the winning class's action set enables any detection action)
@@ -26,7 +26,7 @@ import duet_media_native
 /// can tell streams apart.
 ///
 /// Threading: analysis runs on the analyzer's OWN serial queue, never the
-/// capture queue — model inference takes tens of milliseconds, and inline in
+/// capture queue - model inference takes tens of milliseconds, and inline in
 /// `captureOutput` it makes `alwaysDiscardsLateVideoFrames` drop the next
 /// frames (preview stutter AND recording judder, since dropped frames never
 /// reach the writer). `analyzeBGRAPixelBuffer` retains the CVPixelBuffer and
@@ -47,7 +47,7 @@ final class FrameAnalyzer {
     private let busyLock = NSLock()
     private var workerBusy = false
 
-    // Perf counters (P0 roadmap): guarded by `busyLock` (already taken on
+    // Perf counters: guarded by `busyLock` (already taken on
     // both the capture-queue gate and the worker), read via [perfStats].
     // iOS hands the CVPixelBuffer over zero-copy, so stagingCopyUs is 0.
     private var perfAnalyzedFrames: Int64 = 0
@@ -77,7 +77,7 @@ final class FrameAnalyzer {
         current == 0 ? sample : current * 0.8 + sample * 0.2
     }
 
-    /// Invoked with (code, message) when the analyzer hits a load-time error —
+    /// Invoked with (code, message) when the analyzer hits a load-time error -
     /// currently only a failed TFLite model load during [configure]. Never
     /// fired per frame, so the owning session can forward it to Dart as a
     /// capture error event without spam. Set before calling [configure].
@@ -94,7 +94,7 @@ final class FrameAnalyzer {
     private var frameCounter: Int = 0
     private var skipFrames: Int = 3
 
-    // Adaptive cadence (P2.4). When `loadTarget` is set, the effective skip
+    // Adaptive cadence. When `loadTarget` is set, the effective skip
     // is re-solved on every delivered frame so the worker's busy fraction
     // (nativeAnalysisUs / (skip * frameIntervalUs)) tracks the target;
     // `skipFrames` becomes the floor. The cadence EMA lives on the capture
@@ -116,7 +116,7 @@ final class FrameAnalyzer {
     private var motionThreshold: Float = 0.05
     private var deadZone: Int = 15
     private var enableHumanDetection: Bool = false
-    /// Average-luminance threshold (0.0–1.0) below which a frame is
+    /// Average-luminance threshold (0.0-1.0) below which a frame is
     /// reported as low-light.
     private var lowLightThreshold: Double = 0.15
 
@@ -128,7 +128,7 @@ final class FrameAnalyzer {
     private var classActions: [Int64: ApiDetectionActionConfig] = [:]
     private var lastActionUptime: TimeInterval = 0
     private var actionDebounceSeconds: TimeInterval = 3.0
-    /// Max detections reported per analyzed frame (P2.3 knob; 1...64).
+    /// Max detections reported per analyzed frame (1...64).
     private var maxDetections = 16
 
     /// Classes eligible to win a frame. Empty accepts every class.
@@ -173,17 +173,17 @@ final class FrameAnalyzer {
     /// 3 is the plain CPU, 0 lets the runtime choose.
     private var delegatePreference: Int32 = 0
 
-    // Motion-gated inference (roadmap P5.1). The model runs only on
+    // Motion-gated inference. The model runs only on
     // frames that saw motion, plus a forced run every
     // `modelKeepAliveSeconds`, so a still scene stops paying tens of
     // milliseconds per frame to find nothing. While inference is skipped
-    // the last detection set is replayed — nothing moved, so it is still
+    // the last detection set is replayed - nothing moved, so it is still
     // the best estimate and overlays/trackers stay steady.
-    /// Suspended analysis (roadmap P5.5): frames are dropped at the
+    /// Suspended analysis: frames are dropped at the
     /// cheapest gate while the model stays loaded, so resuming is free.
     var suspended = false
 
-    // Duty-cycled analysis (roadmap P5.4): analyse for dutyOn seconds,
+    // Duty-cycled analysis: analyse for dutyOn seconds,
     // rest for dutyOff. dutyOff <= 0 analyses continuously.
     private var dutyOnSeconds: Double = 0
     private var dutyOffSeconds: Double = 0
@@ -200,7 +200,7 @@ final class FrameAnalyzer {
     func configure(config: ApiFrameAnalysisConfig) {
         // Analyze 1 of every N frames (N >= 1). N = 1 analyzes every frame.
         skipFrames = max(1, config.skipFrames.map { Int($0) } ?? 3)
-        // Adaptive cadence (P2.4): outside the valid band means fixed.
+        // Adaptive cadence: outside the valid band means fixed.
         let target = config.analysisLoadTarget ?? 0
         loadTarget =
             (Self.minLoadTarget...Self.maxLoadTarget).contains(target) ? target : 0
@@ -229,7 +229,7 @@ final class FrameAnalyzer {
         // state move to the analysis queue: a model load takes hundreds of
         // milliseconds and must never stall the calling camera queue, and
         // the queue hop also serializes it against any in-flight inference.
-        // Inference thread cap (roadmap P3.6): 0 = the native auto
+        // Inference thread cap: 0 = the native auto
         // policy. Stored so a model hot-swap keeps the same cap.
         analysisThreads = Int32(config.analysisThreads ?? 0)
         delegatePreference = config.preferredDelegate == "cpu" ? 3 : 0
@@ -288,11 +288,11 @@ final class FrameAnalyzer {
         isAnalyzing = false
     }
 
-    /// Hot-swaps the detection model (F2.5) without restarting analysis:
+    /// Hot-swaps the detection model without restarting analysis:
     /// the load runs on the worker queue (strictly ordered after any
     /// in-flight inference), motion analysis and the current model keep
     /// running until it lands, and a failed load keeps the previous model
-    /// (the native swap is atomic). The consecutive-hit run resets — class
+    /// (the native swap is atomic). The consecutive-hit run resets - class
     /// ids change meaning with the model. `onDone` fires on the worker
     /// queue with success and, on failure, the native error message.
     func setModel(
@@ -337,7 +337,7 @@ final class FrameAnalyzer {
     func analyzeBGRAPixelBuffer(_ pixelBuffer: CVPixelBuffer) {
         guard isAnalyzing, !suspended else { return }
 
-        // Duty cycle (P5.4): checked before any per-frame work, so an
+        // Duty cycle: checked before any per-frame work, so an
         // idle span costs a subtraction. The camera keeps streaming;
         // only analysis rests.
         if dutyOffSeconds > 0 {
@@ -349,7 +349,7 @@ final class FrameAnalyzer {
         }
 
         // Arrival cadence is measured on every DELIVERED frame (before skip
-        // gating) — it is the camera's rate, not the analysis rate.
+        // gating) - it is the camera's rate, not the analysis rate.
         let nowNs = DispatchTime.now().uptimeNanoseconds
         if lastArrivalNs != 0 {
             let gapUs = Double(nowNs - lastArrivalNs) / 1_000.0
@@ -360,7 +360,7 @@ final class FrameAnalyzer {
         }
         lastArrivalNs = nowNs
 
-        // Adaptive skip (P2.4): busy fraction = analysisUs/(skip*intervalUs);
+        // Adaptive skip: busy fraction = analysisUs/(skip*intervalUs);
         // solve for the skip that puts it at the target. Configured
         // skipFrames is the floor, maxAdaptiveSkip the ceiling.
         busyLock.lock()
@@ -408,7 +408,7 @@ final class FrameAnalyzer {
     private func runAnalysis(on pixelBuffer: CVPixelBuffer) {
         guard isAnalyzing else { return }
 
-        // Perf: frame cadence + section timing (P0 roadmap).
+        // Perf: frame cadence + section timing.
         let startNs = DispatchTime.now().uptimeNanoseconds
         busyLock.lock()
         if perfLastStart != 0 {
@@ -486,7 +486,7 @@ final class FrameAnalyzer {
         var objectScore: Double = 0.0
         var detectionBoxes: [ApiDetectionBox]?
 
-        // Motion gate (P5.1): inference costs 50-150x what motion
+        // Motion gate: inference costs 50-150x what motion
         // detection does, so a still scene must not pay for it. The
         // keep-alive still forces a periodic run, and the first frame
         // after configure always runs (lastInferenceUptime == 0).
@@ -499,7 +499,7 @@ final class FrameAnalyzer {
         if modelLoaded && !runModel {
             // Static scene: replay the last detections unchanged. The
             // consecutive-hit run and detection actions are deliberately
-            // NOT re-evaluated — there is no new evidence, and a frozen
+            // NOT re-evaluated - there is no new evidence, and a frozen
             // scene must not re-trigger a photo or recording.
             detectionBoxes = cachedBoxes
             objectDetected = cachedObjectDetected
@@ -569,7 +569,7 @@ final class FrameAnalyzer {
     /// (with an empty allowlist that is simply the top detection).
     ///
     /// `bgra` must point into a pixel buffer the caller has locked with
-    /// CVPixelBufferLockBaseAddress — runAnalysis holds one lock scope
+    /// CVPixelBufferLockBaseAddress - runAnalysis holds one lock scope
     /// around every native call on the frame.
     private func detectObjects(
         bgra: UnsafePointer<UInt8>, width: Int, height: Int, bytesPerRow: Int
@@ -610,7 +610,7 @@ final class FrameAnalyzer {
     /// Fires the detection-event callback for `classId` at most once per
     /// debounce window. A class with a per-class override uses that
     /// override's enablement; others use the default action set's. The
-    /// debounce window is global across classes — an event for one class
+    /// debounce window is global across classes - an event for one class
     /// holds the window for all.
     private func maybeTriggerEvent(classId: Int64) {
         guard let actions = classActions[classId] ?? defaultActions,

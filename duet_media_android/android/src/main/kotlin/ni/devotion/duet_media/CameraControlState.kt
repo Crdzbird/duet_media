@@ -11,21 +11,21 @@ import android.util.Range
  * Per-camera capture-control state: torch, zoom, and focus/exposure metering
  * regions.
  *
- * Owned by the session's camera (or primary) handler thread — the same
+ * Owned by the session's camera (or primary) handler thread - the same
  * confinement as every other mutable session field. Control setters mutate
  * the fields here; [applyTo] is the ONE place this state is turned into
- * [CaptureRequest] keys. Every repeating-request (re)build — preview start,
+ * [CaptureRequest] keys. Every repeating-request (re)build - preview start,
  * recording start/stop, analysis-surface add/remove, and live control
- * refreshes — calls [applyTo] on its builder, so a control set once survives
+ * refreshes - calls [applyTo] on its builder, so a control set once survives
  * every session rebuild and the individual controls always compose (changing
  * the zoom never drops the torch, etc.).
  */
 /**
- * Applies a one-shot photo flash (F1.4) to a still-capture [builder]:
+ * Applies a one-shot photo flash to a still-capture [builder]:
  * 'auto' -> CONTROL_AE_MODE_ON_AUTO_FLASH, 'always' ->
  * CONTROL_AE_MODE_ON_ALWAYS_FLASH; anything else leaves the request as
  * [CameraControlState.applyTo] configured it (flash off / torch state).
- * Best-effort single-request flash — no AE precapture sequence is run, so
+ * Best-effort single-request flash - no AE precapture sequence is run, so
  * exposure convergence matches what the HAL does for a plain flash still.
  * No-op on cameras without a flash unit, and while the torch is on the
  * torch wins (the still is lit continuously anyway).
@@ -75,18 +75,18 @@ internal class CameraControlState(
     private var aeCompensationSteps: Int = 0
 
     /**
-     * Focus lock (F1.3): switching the repeating request from the
+     * Focus lock: switching the repeating request from the
      * continuous AF mode to AF_MODE_AUTO without firing a trigger freezes
      * the lens at its current position; releasing restores the normal
      * region/continuous logic.
      */
     var afLocked: Boolean = false
 
-    /** AE lock (F1.3): freezes exposure at its current values. */
+    /** AE lock: freezes exposure at its current values. */
     var aeLocked: Boolean = false
 
     /**
-     * Video stabilization request from the init config (F1.6): "off"
+     * Video stabilization request from the init config: "off"
      * disables, anything else enables when the device supports it
      * (Android has no cinematic tier). Null keeps the template default.
      */
@@ -123,7 +123,7 @@ internal class CameraControlState(
     }
 
     /**
-     * Picks the AE target fps range for [fps] (F1.5): the tightest
+     * Picks the AE target fps range for [fps]: the tightest
      * supported range containing it, preferring the fixed [fps, fps]
      * range so the sensor holds cadence instead of dipping in low light.
      * No containing range leaves the template default untouched.
@@ -194,7 +194,7 @@ internal class CameraControlState(
         // Focus: explicit regions switch to AF_MODE_AUTO (the one-shot
         // trigger is fired separately by the owning session); no regions
         // keeps the continuous mode this plugin's repeating requests have
-        // always used (CONTINUOUS_VIDEO — the session is video-centric, so
+        // always used (CONTINUOUS_VIDEO - the session is video-centric, so
         // it doubles as the "reset to continuous" state).
         val maxAf = characteristics.get(CameraCharacteristics.CONTROL_MAX_REGIONS_AF) ?: 0
         val af = afRegions
@@ -219,24 +219,24 @@ internal class CameraControlState(
             builder.set(CaptureRequest.CONTROL_AE_REGIONS, aeRegions ?: NO_REGIONS)
         }
 
-        // Exposure compensation (F1.1); 0 is the neutral default.
+        // Exposure compensation; 0 is the neutral default.
         builder.set(
             CaptureRequest.CONTROL_AE_EXPOSURE_COMPENSATION,
             aeCompensationSteps,
         )
 
-        // AE lock (F1.3); false is the neutral default.
+        // AE lock; false is the neutral default.
         builder.set(CaptureRequest.CONTROL_AE_LOCK, aeLocked)
 
-        // Target fps range (F1.5), when the config's fps mapped onto a
+        // Target fps range, when the config's fps mapped onto a
         // supported range.
         targetFpsRange?.let {
             builder.set(CaptureRequest.CONTROL_AE_TARGET_FPS_RANGE, it)
         }
 
-        // Video stabilization (F1.6). Only set when requested AND the
+        // Video stabilization. Only set when requested AND the
         // device advertises the ON mode; otherwise the template default
-        // stands (matching the pre-F1.6 behavior).
+        // stands.
         val stab = stabilization
         if (stab != null) {
             val modes = characteristics.get(
@@ -273,7 +273,7 @@ internal class CameraControlState(
     }
 
     /**
-     * Converts a normalized upright-preview point (0.0–1.0, x right, y down,
+     * Converts a normalized upright-preview point (0.0-1.0, x right, y down,
      * relative to what the user sees upright) into a sensor-active-array
      * [MeteringRectangle], or null when the device reports no active array.
      *
@@ -287,21 +287,21 @@ internal class CameraControlState(
      * the orientation contract documented on
      * [DuetMediaFlutterApi.onDeviceOrientationChanged]). To map a display
      * point back into sensor space the transform is inverted in reverse
-     * order: un-mirror first (x → 1 − x, front only), then undo the
+     * order: un-mirror first (x -> 1 - x, front only), then undo the
      * rotation. A clockwise image rotation by rot sends sensor point
      * (xs, ys) to display point (xd, yd):
      *
      *   rot 0:   (xd, yd) = (xs, ys)
-     *   rot 90:  (xd, yd) = (1 − ys, xs)
-     *   rot 180: (xd, yd) = (1 − xs, 1 − ys)
-     *   rot 270: (xd, yd) = (ys, 1 − xs)
+     *   rot 90:  (xd, yd) = (1 - ys, xs)
+     *   rot 180: (xd, yd) = (1 - xs, 1 - ys)
+     *   rot 270: (xd, yd) = (ys, 1 - xs)
      *
      * so the inverse applied here is
      *
      *   rot 0:   xs = xd       ys = yd
-     *   rot 90:  xs = yd       ys = 1 − xd
-     *   rot 180: xs = 1 − xd   ys = 1 − yd
-     *   rot 270: xs = 1 − yd   ys = xd
+     *   rot 90:  xs = yd       ys = 1 - xd
+     *   rot 180: xs = 1 - xd   ys = 1 - yd
+     *   rot 270: xs = 1 - yd   ys = xd
      *
      * The sensor-normalized point is scaled into
      * SENSOR_INFO_ACTIVE_ARRAY_SIZE ((0,0) = top-left of the active array,
@@ -321,11 +321,7 @@ internal class CameraControlState(
         val front = characteristics.get(CameraCharacteristics.LENS_FACING) ==
             CameraCharacteristics.LENS_FACING_FRONT
 
-        val rot = if (front) {
-            (sensorOrientation + displayRotationDegrees) % 360
-        } else {
-            (sensorOrientation - displayRotationDegrees + 360) % 360
-        }
+        val rot = uprightRotation(sensorOrientation, displayRotationDegrees, front)
 
         var xd = x.coerceIn(0.0, 1.0)
         val yd = y.coerceIn(0.0, 1.0)

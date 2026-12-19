@@ -1,3 +1,7 @@
+# 0.12.0
+
+- No changes. The version follows the other packages.
+
 # 0.11.0
 
 - Swift Package Manager: LiteRT 2.4.1 for iOS and for macOS 12 or newer.
@@ -31,7 +35,7 @@
 
 - **Gained an iOS side**: a podspec carrying the `TensorFlowLiteC`
   dependency and a no-op registrar. Its presence in the app is also what
-  `duet_media_ios.podspec` looks for at `pod install` time — iOS links
+  `duet_media_ios.podspec` looks for at `pod install` time - iOS links
   the runtime statically, so the opt-in has to reach the compiler.
 - Depending on this package is what puts `libtensorflowlite_jni.so` in
   an Android APK, links `TensorFlowLiteC` into an iOS binary, and makes

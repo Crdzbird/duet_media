@@ -36,13 +36,8 @@ void main() {
 
   group('DuetDetectionZone', () {
     test('rect containment via bottom-center anchor', () {
-      // Box bottom edge at y=0.6 -> anchor inside the lower half even
-      // though most of the box is above it.
       expect(lowerHalf.containsBox(box(0.4, 0.4)), isTrue);
-      // Bottom edge at 0.3 -> outside.
       expect(lowerHalf.containsBox(box(0.4, 0.1)), isFalse);
-      // Center anchor flips the first case: center y = 0.5 boundary case
-      // resolves by ray casting (0.5 crossing counts as inside here).
       expect(
         lowerHalf.containsBox(box(0.4, 0.4), anchor: DuetZoneAnchor.center),
         isTrue,
@@ -50,7 +45,6 @@ void main() {
     });
 
     test('concave polygon containment', () {
-      // A "U" shape: the notch (0.4..0.6 above y=0.5) is outside.
       final u = DuetDetectionZone(
         name: 'u',
         polygon: const [
@@ -64,10 +58,10 @@ void main() {
           Offset(0.2, 0.8),
         ],
       );
-      expect(u.contains(const Offset(0.3, 0.5)), isTrue); // left arm
-      expect(u.contains(const Offset(0.5, 0.3)), isFalse); // the notch
-      expect(u.contains(const Offset(0.5, 0.7)), isTrue); // the base
-      expect(u.contains(const Offset(0.1, 0.5)), isFalse); // outside
+      expect(u.contains(const Offset(0.3, 0.5)), isTrue);
+      expect(u.contains(const Offset(0.5, 0.3)), isFalse);
+      expect(u.contains(const Offset(0.5, 0.7)), isTrue);
+      expect(u.contains(const Offset(0.1, 0.5)), isFalse);
     });
   });
 
@@ -75,23 +69,19 @@ void main() {
     test('enter and exit fire on crossings with stable ids', () {
       final monitor = DuetZoneMonitor(zones: [lowerHalf]);
 
-      // Track 7 above the zone: nothing.
       var f = monitor.update(frame([td(7, box(0.4, 0.1))]));
       expect(f.events, isEmpty);
       expect(f.occupancy['lower'], isEmpty);
 
-      // Moves down into the zone: entered.
       f = monitor.update(frame([td(7, box(0.4, 0.5))]));
       final entered = f.events.whereType<DuetZoneEntered>().single;
       expect(entered.trackId, 7);
       expect(entered.zone.name, 'lower');
       expect(f.occupancy['lower']!.single.trackId, 7);
 
-      // Stays in: no repeat events.
       f = monitor.update(frame([td(7, box(0.45, 0.55))]));
       expect(f.events, isEmpty);
 
-      // Moves out: exited.
       f = monitor.update(frame([td(7, box(0.4, 0.1))]));
       final exited = f.events.whereType<DuetZoneExited>().single;
       expect(exited.trackId, 7);
@@ -101,11 +91,9 @@ void main() {
       final monitor = DuetZoneMonitor(zones: [lowerHalf]);
       monitor.update(frame([td(3, box(0.4, 0.6))]));
 
-      // Coasting (track missing but not yet exited): membership holds.
       var f = monitor.update(frame([]));
       expect(f.events, isEmpty);
 
-      // Tracker declares the exit: zone exit follows.
       f = monitor.update(
         frame(
           [],
@@ -148,7 +136,6 @@ void main() {
           changePercentage: 0.2,
           humanDetected: false,
           humanConfidence: 0,
-          // Bottom edge slides 0.45 -> 0.55 (IoU 0.33 keeps the id).
           detections: [box(0.4, 0.35)],
         ),
       ]);

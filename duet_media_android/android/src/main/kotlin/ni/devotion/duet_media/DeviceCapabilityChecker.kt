@@ -78,8 +78,8 @@ object DeviceCapabilityChecker {
             val hasCompensation = compStep > 0.0 && compRange != null &&
                 (compRange.lower != 0 || compRange.upper != 0)
 
-            // Frame-rate ceilings (F3.2). The AE target ranges are what a
-            // NORMAL capture session can sustain — the ceiling for
+            // Frame-rate ceilings. The AE target ranges are what a
+            // NORMAL capture session can sustain - the ceiling for
             // ApiResolutionConfig.fps. High-speed (slow-motion) rates live
             // in a separate table and need a constrained high-speed
             // session, which this plugin does not create; they are
@@ -132,8 +132,8 @@ object DeviceCapabilityChecker {
         }
 
         // Concurrent camera support (API 30+). The full set list is
-        // reported now (roadmap N4), not just "is one of them a
-        // front+back pair" — a device can allow {0,1} and {0,2} without
+        // reported now, not just "is one of them a
+        // front+back pair" - a device can allow {0,1} and {0,2} without
         // allowing {1,2}, and no app can reconstruct that from a bool.
         var supportsDualCamera = false
         var maxDualResolution: ApiResolutionPreset? = null
@@ -142,7 +142,7 @@ object DeviceCapabilityChecker {
 
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
             try {
-                for (set in cameraManager.concurrentCameraIds) {
+                for (set in concurrentCameras(context)) {
                     concurrentSets.add(ApiConcurrentCameraSet(cameraIds = set.toList()))
                     if (set.size > maxConcurrent) maxConcurrent = set.size
 
@@ -193,7 +193,7 @@ object DeviceCapabilityChecker {
      * This is why a Pixel 7 Pro reports two cameras for four visible
      * lenses: five sensors sit behind logical id `0`. Reported so an app
      * can tell that apart from a device that genuinely has one back
-     * camera — the ids themselves are not usable as a `cameraId` here.
+     * camera - the ids themselves are not usable as a `cameraId` here.
      */
     private fun physicalIdsOf(
         characteristics: CameraCharacteristics,
@@ -223,7 +223,7 @@ object DeviceCapabilityChecker {
      * compiles the same library and simply has no runtime to open.
      *
      * A capability query must never throw, and every failure mode here means
-     * the same thing — no native analysis at all, so certainly no detection.
+     * the same thing - no native analysis at all, so certainly no detection.
      * `UnsatisfiedLinkError` is a missing/mismatched
      * `libduet_media_native.so`; the two initializer errors are that library
      * failing `System.loadLibrary` in [NativeDetector]'s companion (first

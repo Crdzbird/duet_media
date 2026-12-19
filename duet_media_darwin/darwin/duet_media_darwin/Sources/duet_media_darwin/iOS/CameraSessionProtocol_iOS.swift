@@ -6,10 +6,10 @@ import UIKit
 
 /// Builds the photo settings for a detection-triggered capture.
 ///
-/// When [jpegQuality] (1–100) is provided and [photoOutput] supports the
+/// When [jpegQuality] (1-100) is provided and [photoOutput] supports the
 /// JPEG codec, an explicit JPEG format with `AVVideoQualityKey` set to
-/// quality/100 is requested. A nil or out-of-range quality — or an output
-/// without JPEG support — falls back to the platform-default settings.
+/// quality/100 is requested. A nil or out-of-range quality - or an output
+/// without JPEG support - falls back to the platform-default settings.
 func detectionPhotoSettings(
     for photoOutput: AVCapturePhotoOutput, jpegQuality: Int64?
 ) -> AVCapturePhotoSettings {
@@ -66,16 +66,16 @@ func describeInterruptionReason(
 
 /// iOS camera sensors are landscape-native: AVFoundation video data buffers
 /// arrive oriented as if the device were held in landscapeRight, which maps
-/// to a sensor orientation of 90° in the Android convention the Dart layer
+/// to a sensor orientation of 90 deg in the Android convention the Dart layer
 /// documents. This constant encodes that assumption.
 let iosSensorOrientationDegrees: Int64 = 90
 
 /// Clockwise rotation (degrees) a consumer must apply to a sensor-oriented
 /// frame so it displays upright, given the current display rotation. Uses
 /// the same formulas the Dart layer documents (sensor-to-display delta):
-///   back  — (sensorOrientation - displayRotation + 360) % 360
-///   front — (sensorOrientation + displayRotation) % 360
-/// e.g. the landscape-native back camera needs 90° in portrait.
+///   back  - (sensorOrientation - displayRotation + 360) % 360
+///   front - (sensorOrientation + displayRotation) % 360
+/// e.g. the landscape-native back camera needs 90 deg in portrait.
 func uprightRotationDegrees(
     lensDirection: ApiLensDirection, displayRotationDegrees: Int64
 ) -> Int64 {
@@ -94,13 +94,13 @@ func uprightRotationDegrees(
 /// device orientation or output mirroring.
 ///
 /// The preview is the sensor frame rotated `uprightRotationDegrees` clockwise
-/// (90° for the back camera in portrait), with the front stream additionally
+/// (90 deg for the back camera in portrait), with the front stream additionally
 /// mirrored at its video connection. Inverting that pipeline:
-///   1. Undo the clockwise rotation R — preview (x, y) → buffer (u, v):
-///      R=0 → (x, y); R=90 → (y, 1-x); R=180 → (1-x, 1-y); R=270 → (1-y, x).
+///   1. Undo the clockwise rotation R - preview (x, y) -> buffer (u, v):
+///      R=0 -> (x, y); R=90 -> (y, 1-x); R=180 -> (1-x, 1-y); R=270 -> (1-y, x).
 ///      For the back camera in portrait this is the standard
 ///      sensorPoint = (y, 1 - x) mapping.
-///   2. Undo the horizontal mirror applied to front streams: u → 1 - u
+///   2. Undo the horizontal mirror applied to front streams: u -> 1 - u
 ///      (point-of-interest coordinates are device-space; mirroring is an
 ///      output-stage transform that the user's tap has baked in).
 func sensorPointOfInterest(
@@ -187,8 +187,8 @@ func applyZoom(
 }
 
 /// Sets [device]'s exposure-compensation bias (EV stops), clamped to
-/// [minExposureTargetBias, maxExposureTargetBias] (F1.1). iOS bias is
-/// continuous — no step quantization.
+/// [minExposureTargetBias, maxExposureTargetBias]. iOS bias is
+/// continuous - no step quantization.
 func applyExposureOffset(
     _ offset: Double, to device: AVCaptureDevice
 ) -> Result<Void, Error> {
@@ -206,8 +206,8 @@ func applyExposureOffset(
     }
 }
 
-/// Maps the host-API one-shot flash mode onto [settings] for [output]
-/// (F1.4): 'auto'/'always' request flash when the output supports it;
+/// Maps the host-API one-shot flash mode onto [settings] for [output]:
+/// 'auto'/'always' request flash when the output supports it;
 /// anything else (or an unsupported mode) keeps flash off.
 func applyFlashMode(
     _ flashMode: String?,
@@ -225,7 +225,7 @@ func applyFlashMode(
     }
 }
 
-/// Ramps [device]'s zoom to [zoom] over [durationMs] (F1.2) using the
+/// Ramps [device]'s zoom to [zoom] over [durationMs] using the
 /// native exponential ramp; the rate is derived from the current factor
 /// so the ramp lands on schedule. Falls back to an instant set when the
 /// distance is negligible.
@@ -256,8 +256,8 @@ func applyZoomRamp(
     }
 }
 
-/// Maps the config's stabilization request onto AVFoundation (F1.6).
-/// Nil/unknown keeps .auto — the historical behavior.
+/// Maps the config's stabilization request onto AVFoundation.
+/// Nil/unknown keeps .auto - the historical behavior.
 func stabilizationMode(
     from name: String?
 ) -> AVCaptureVideoStabilizationMode {
@@ -269,8 +269,8 @@ func stabilizationMode(
     }
 }
 
-/// Extracts the recording's first frame into `<video>.thumb.jpg`
-/// (F3.5). Nil on any failure — the thumbnail is a convenience, never a
+/// Extracts the recording's first frame into `<video>.thumb.jpg`.
+/// Nil on any failure - the thumbnail is a convenience, never a
 /// reason to degrade the videoFileReady event. Runs synchronously on the
 /// caller (writer completion queues, post-recording).
 func generateVideoThumbnail(for videoURL: URL) -> String? {
@@ -293,8 +293,8 @@ func generateVideoThumbnail(for videoURL: URL) -> String? {
     }
 }
 
-/// Locks or releases [device]'s focus at the current lens position
-/// (F1.3). Best-effort: devices without the mode keep their behavior.
+/// Locks or releases [device]'s focus at the current lens position.
+/// Best-effort: devices without the mode keep their behavior.
 func applyFocusLock(
     _ locked: Bool, to device: AVCaptureDevice
 ) -> Result<Void, Error> {
@@ -311,8 +311,8 @@ func applyFocusLock(
     }
 }
 
-/// Locks or releases [device]'s auto-exposure at its current values
-/// (F1.3). Best-effort: devices without the mode keep their behavior.
+/// Locks or releases [device]'s auto-exposure at its current values.
+/// Best-effort: devices without the mode keep their behavior.
 func applyExposureLock(
     _ locked: Bool, to device: AVCaptureDevice
 ) -> Result<Void, Error> {
@@ -330,7 +330,7 @@ func applyExposureLock(
 }
 
 /// Sets (or, with a nil [point], resets) [device]'s focus point of interest.
-/// [point] must already be in AVFoundation's landscape sensor space — see
+/// [point] must already be in AVFoundation's landscape sensor space - see
 /// `sensorPointOfInterest`. The point is set before the mode change because
 /// AVFoundation only honors it on the next focus-mode transition.
 func applyFocusPoint(
@@ -340,7 +340,7 @@ func applyFocusPoint(
         try device.lockForConfiguration()
         defer { device.unlockForConfiguration() }
         guard let point = point else {
-            // Reset: center point + continuous auto-focus, best effort —
+            // Reset: center point + continuous auto-focus, best effort -
             // devices without support keep their current behavior.
             if device.isFocusPointOfInterestSupported {
                 device.focusPointOfInterest = CGPoint(x: 0.5, y: 0.5)
@@ -412,7 +412,7 @@ protocol CameraSessionProtocol: AnyObject {
     /// Starts recording video to files in the given directory.
     ///
     /// [videoBitrate] (bits/second; nil = platform default) is applied to the
-    /// video encoder — dual mode applies it to both writers. [maxDurationMs]
+    /// video encoder - dual mode applies it to both writers. [maxDurationMs]
     /// auto-stops the recording through the normal stopRecording path, so
     /// videoFileReady events still fire; nil records until stopRecording().
     /// [audioEnabled] false records video-only (nil = true); otherwise every
@@ -440,7 +440,7 @@ protocol CameraSessionProtocol: AnyObject {
     func stopPreview()
 
     /// Rolling analysis-path measurements per analyzing camera (empty
-    /// while no analyzer runs). Lock-free snapshots — any thread.
+    /// while no analyzer runs). Lock-free snapshots - any thread.
     func perfStats() -> [ApiCameraPerfStats]
 
     /// Switches a single session to [cameraId] in place: the video input is
@@ -455,7 +455,7 @@ protocol CameraSessionProtocol: AnyObject {
     )
 
     /// Captures a still photo from the specified camera. [jpegQuality]
-    /// (1–100) requests an explicit JPEG quality; nil keeps the
+    /// (1-100) requests an explicit JPEG quality; nil keeps the
     /// platform-default settings.
     /// [flashMode] ('off'/'auto'/'always', nil = off) requests one-shot
     /// flash for this still only, independent of the torch.
@@ -476,10 +476,10 @@ protocol CameraSessionProtocol: AnyObject {
     func startFrameAnalysis(config: ApiFrameAnalysisConfig, flutterApi: DuetMediaFlutterApi)
 
     /// Hot-swaps the detection model on every analyzer this session runs
-    /// (F2.5) without restarting analysis. `completion` resolves once the
+    /// without restarting analysis. `completion` resolves once the
     /// load has completed on the worker(s): failure when no analyzer is
     /// active (`no_analysis`) or when the load failed on any analyzer
-    /// (`model_load_failed` — the previous model keeps running there).
+    /// (`model_load_failed` - the previous model keeps running there).
     func setDetectionModel(
         modelPath: String,
         completion: @escaping (Result<Void, Error>) -> Void
@@ -488,7 +488,7 @@ protocol CameraSessionProtocol: AnyObject {
     /// Stops frame analysis.
     func stopFrameAnalysis()
 
-    /// Suspends/resumes analysis without unloading the model (P5.5).
+    /// Suspends/resumes analysis without unloading the model.
     func setAnalysisSuspended(_ suspended: Bool)
 
     /// Starts (or replaces) JPEG frame streaming with the given configuration,
@@ -519,8 +519,8 @@ protocol CameraSessionProtocol: AnyObject {
     )
 
     /// Sets the focus point of interest from normalized upright-preview
-    /// coordinates (0.0–1.0, x right, y down). Nil coordinates reset to
-    /// continuous auto-focus at the sensor center. The preview→sensor
+    /// coordinates (0.0-1.0, x right, y down). Nil coordinates reset to
+    /// continuous auto-focus at the sensor center. The preview->sensor
     /// coordinate transform is `sensorPointOfInterest`.
     func setFocusPoint(
         x: Double?, y: Double?, cameraId: String?,

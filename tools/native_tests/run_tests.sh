@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # Builds and runs the host-side native unit tests against the Android copy
-# of the C++ core (the iOS copy is byte-identical — enforced by
+# of the C++ core (the iOS copy is byte-identical - enforced by
 # tools/check_native_sync.sh).
 set -euo pipefail
 

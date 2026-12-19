@@ -1,15 +1,10 @@
-// Hardware smoke test (roadmap F4.5): drives the REAL plugin on a
-// physical device through the lifecycle this project has repeatedly
-// seen break only on hardware — init, preview, photo, record (with
-// thumbnail + gallery save), switch, dispose.
-//
-// Run via tools/hardware_smoke.sh (grants camera/mic permissions with
-// adb first) or:
-//
-//   flutter test integration_test/hardware_smoke_test.dart -d <device>
-//
-// The test is capability-aware: steps without hardware support (front
-// camera, gallery) are skipped, never failed.
+/// Drives the plugin through one complete session: preview, photo, recording
+/// with a thumbnail, gallery, camera switch and dispose.
+///
+/// `tools/hardware_smoke.sh` grants the permissions and runs it. Steps the
+/// device has no hardware for are skipped.
+library;
+
 import 'dart:async';
 import 'dart:io';
 
@@ -39,34 +34,25 @@ void main() {
         .where((c) => c.lensDirection == DuetLensDirection.front)
         .firstOrNull;
 
-    // Collect capture events for the whole run.
     final events = <DuetCaptureEvent>[];
     final sub = media.captureEventStream.listen(events.add);
     addTearDown(sub.cancel);
 
-    // --- init + preview ---
     final ids = await media.initialize(
       mode: SingleCameraMode(cameraId: back.id),
     );
     expect(ids.primary, greaterThanOrEqualTo(0));
-    // Subscribe BEFORE starting: the state can land before the await.
-    // Waiting for the real 'previewing' state instead of a blind delay
-    // is what keeps this honest — a denied camera permission or a slow
-    // open surfaces here, with a clear reason, rather than as a
-    // confusing "Camera not ready" at the first capture.
     final previewing = media.stateStream.firstWhere((s) => s is DuetPreviewing);
     await media.startPreview();
     await previewing.timeout(
       const Duration(seconds: 15),
       onTimeout: () => throw StateError(
-        'camera never reached previewing — check that CAMERA permission is '
+        'camera never reached previewing - check that CAMERA permission is '
         'granted (tools/hardware_smoke.sh grants it while the test runs)',
       ),
     );
-    // Brief settle for 3A convergence before the first capture.
     await Future<void>.delayed(const Duration(seconds: 1));
 
-    // --- photo ---
     final photoPath = await media.takePicture();
     expect(
       File(photoPath).existsSync(),
@@ -79,7 +65,6 @@ void main() {
       reason: 'photo suspiciously small',
     );
 
-    // --- record 3 s, expect a playable file + poster thumbnail ---
     final videoReady = Completer<VideoFileReady>();
     final videoSub = media.captureEventStream.listen((e) {
       if (e is VideoFileReady && !videoReady.isCompleted) {
@@ -100,7 +85,6 @@ void main() {
     );
     expect(File(video.thumbnailPath!).existsSync(), isTrue);
 
-    // --- gallery save (Android scoped MediaStore / iOS PhotoKit) ---
     if (Platform.isAndroid) {
       final galleryId = await media.saveToGallery(
         video.filePath,
@@ -113,20 +97,14 @@ void main() {
       );
     }
 
-    // --- in-place camera switch (front hardware permitting) ---
     if (front != null) {
       await media.switchCamera(front.id);
-      // The future resolves on the NEW camera's first frame, so the
-      // switch is complete here by contract.
       await media.switchCamera(back.id);
     }
 
-    // --- teardown; resolves only after full native teardown (P3.1) ---
     await media.dispose();
 
     final errors = events.whereType<CaptureError>().where(
-      // Permission prompts on first-ever runs can surface benign
-      // informational codes; a smoke failure is a lifecycle error.
       (e) => e.code != DuetErrorCode.recordingInfo,
     );
     expect(

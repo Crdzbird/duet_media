@@ -55,41 +55,22 @@ final class DuetCameraDescription extends Equatable {
   /// Whether the camera has a flash unit (one-shot photo flash + torch).
   final bool? hasFlash;
 
-  /// Highest frame rate this camera sustains in a normal capture session
-  /// — the ceiling for `DuetResolutionConfig.fps`. Requesting more is not
-  /// an error: the platform simply keeps the rate it can deliver, so read
-  /// this before offering a 60 fps option. Null when the platform did not
-  /// report frame-rate ranges.
+  /// Highest frame rate of a normal session, the limit of
+  /// `DuetResolutionConfig.fps`. The camera keeps the rate it can deliver when
+  /// more is asked for. Null when the platform does not report it.
   final int? maxFps;
 
-  /// Highest frame rate this camera reaches through the platform's
-  /// dedicated high-speed (slow-motion) capture path. Null when it has
-  /// none.
+  /// Highest frame rate of the slow-motion mode, or null without one.
   ///
-  /// Recording at these rates is NOT supported by this plugin — they
-  /// require a separate capture session type that cannot run the
-  /// analysis stream. The value is reported so an app can tell "this
-  /// device cannot do 240 fps" apart from "this plugin stops at
-  /// [maxFps]".
+  /// This plugin cannot record at these rates. The value tells an app whether
+  /// the device or the plugin sets the limit.
   final int? maxHighSpeedFps;
 
-  /// The physical sensors behind this camera when it is a logical
-  /// multi-camera (Android).
+  /// The sensors behind this camera when Android joins several into one.
   ///
-  /// This is usually why a phone with four visible lenses reports two
-  /// cameras: a Pixel 7 Pro hides five back sensors behind logical id
-  /// `0` and two front sensors behind `1`. A Galaxy Tab Active5 Pro
-  /// hides none — its three cameras are three independent sensors.
-  ///
-  /// **These ids are not usable as a `cameraId`** anywhere in this
-  /// plugin; reaching an individual physical sensor needs a capture
-  /// topology this plugin does not implement. They are reported so an
-  /// app can tell "one back camera" from "five back sensors presented as
-  /// one", which is otherwise indistinguishable.
-  ///
-  /// Empty when the camera is not a logical multi-camera, and always
-  /// empty on Apple platforms, where every lens is already its own
-  /// camera.
+  /// A phone with four lenses often reports two cameras for this reason. The
+  /// ids are for information and do not work as a `cameraId`. Empty for a
+  /// single sensor, and always on Apple platforms.
   final List<String> physicalCameraIds;
 
   @override

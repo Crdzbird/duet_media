@@ -5,14 +5,14 @@ import Foundation
 ///
 /// `AVCapturePhotoOutput` does not retain its capture delegate, and a shared
 /// single-slot delegate (one completion/cameraId/directory set of vars on the
-/// session) gets overwritten when captures overlap — manual takePicture,
+/// session) gets overwritten when captures overlap - manual takePicture,
 /// detection photos and timer auto-captures are triggered from different
 /// queues and can all be in flight at once, which crossed directories and
 /// camera ids and hung Dart futures whose completion was overwritten. Each
 /// capture therefore gets its own delegate carrying its own target camera,
 /// directory and result handler, kept alive by the owning session in a map
 /// keyed by `AVCapturePhotoSettings.uniqueID` until `didFinishCaptureFor`
-/// (always the final callback of a capture) releases it — the same pattern
+/// (always the final callback of a capture) releases it - the same pattern
 /// the official camera plugin uses.
 final class PhotoCaptureDelegate: NSObject, AVCapturePhotoCaptureDelegate {
 

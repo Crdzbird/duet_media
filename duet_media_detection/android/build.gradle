@@ -1,5 +1,5 @@
-// Provider package (roadmap Part 3): contains no plugin logic and no
-// native sources of its own. Its only purpose is the dependency below —
+// Provider package: contains no plugin logic and no
+// native sources of its own. Its only purpose is the dependency below -
 // depending on this package is what puts libLiteRt.so in the
 // APK. duet_media_android resolves those symbols at runtime (dlopen), so
 // an app that omits this package builds and runs without them.
