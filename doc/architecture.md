@@ -44,6 +44,14 @@ class per area, and not a class with mixins. With mixins a mock of them gets nul
 instead of the default value of an argument, so the mocks of an app would stop
 matching. `duet_media/test/mock_defaults_test.dart` checks this.
 
+`DuetCamera` (`duet_media/lib/src/widgets/camera`) is made of the public parts:
+`camera_session.dart` joins a controller, the lifecycle helper and the recovery, and
+`analysis_keeper.dart` starts the analysis again on another camera.
+
+There is one native session for the whole app. `controller_ownership.dart` knows which
+controller opened it last, so that a page that closes does not close the camera of the
+page that replaced it.
+
 `channel_events.dart` receives everything native code sends, and
 `session_state.dart` turns it into the state of the session. `channel/mapping` has
 one file per type that crosses the channel.
@@ -56,6 +64,7 @@ classes they share do the work, so a fix in one of them is a fix in both modes:
 | Class | What it does |
 |---|---|
 | `CameraUnit` | One camera: device, capture session, outputs |
+| `PendingCommands` | Keeps a photo or a recording that comes before the camera is ready |
 | `CameraOpener` | Opens a camera and waits until every open has an answer |
 | `CameraControls`, `CameraControlState` | Zoom, torch, focus and exposure, also for the next session |
 | `StillCapture`, `PhotoSlot` | A photo, and which image belongs to which request |

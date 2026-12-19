@@ -1,0 +1,11 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512" role="img" aria-label="duet_media">
+  <defs>
+    <clipPath id="left"><circle cx="194" cy="256" r="130"/></clipPath>
+  </defs>
+  <rect width="512" height="512" rx="116" fill="#15131C"/>
+  <circle cx="194" cy="256" r="130" fill="#F7B24A"/>
+  <circle cx="318" cy="256" r="130" fill="#2FB7A3"/>
+  <circle cx="318" cy="256" r="130" fill="#FFF6E3" clip-path="url(#left)"/>
+  <circle cx="256" cy="256" r="34" fill="#15131C"/>
+  <circle cx="268" cy="244" r="10" fill="#FFF6E3"/>
+</svg>

@@ -37,7 +37,15 @@ android {
     dependencies {
         // The runtime itself. The headers duet_media_android compiles
         // against come from the same release: update both together.
-        implementation "com.google.ai.edge.litert:litert:${project.ext.litertVersion}"
+        /*
+         * Google Play is left out. It is for downloading models, which this
+         * does not do, and it adds WorkManager and Room. Those start with the
+         * app and crash it in a release build, because the code shrinker
+         * removes a constructor that Room looks up by name.
+         */
+        implementation("com.google.ai.edge.litert:litert:${project.ext.litertVersion}") {
+            exclude group: 'com.google.android.play'
+        }
     }
 }
 

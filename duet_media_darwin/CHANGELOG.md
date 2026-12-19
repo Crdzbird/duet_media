@@ -1,3 +1,8 @@
+# 0.15.0
+
+- iOS reports the orientation of the camera with the textures. It said 0, so a preview
+  that used it was stretched on a phone held upright.
+
 # 0.14.0
 
 - No changes. The version follows the other packages.

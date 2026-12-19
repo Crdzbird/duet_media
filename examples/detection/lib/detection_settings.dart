@@ -29,7 +29,7 @@ final class DetectionSettings {
       DuetFrameAnalysisConfig.forProfile(
         profile,
         modelPath: modelPath,
-        detectionThreshold: 0.55,
+        detectionThreshold: 0.4,
         consecutiveHits: 2,
         debounce: const Duration(seconds: 5),
         allowedObjects: personOnly ? const {DuetDetectedObject.person} : {},

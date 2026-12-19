@@ -1,5 +1,4 @@
 import 'package:duet_media/duet_media.dart';
-import 'package:duet_media_example/common/camera_targets.dart';
 import 'package:duet_media_example/common/safe_notifier.dart';
 import 'package:duet_media_example/common/status_line.dart';
 import 'package:duet_media_example/recording/recording_option.dart';

@@ -10,8 +10,9 @@
 /// import 'package:duet_media/camera.dart';
 /// import 'package:duet_media/detection.dart';
 ///
-/// await controller.media.startFrameAnalysis(
-///   DuetFrameAnalysisConfig.forProfile(DuetPowerProfile.eco, modelPath: m),
+/// final model = await detectionModelFromAsset('assets/model.tflite');
+/// await controller.startFrameAnalysis(
+///   DuetFrameAnalysisConfig(modelPath: model),
 /// );
 /// ```
 ///
@@ -40,6 +41,7 @@ export 'package:duet_media_platform_interface/duet_media_platform_interface.dart
         DuetFrameAnalysisConfigCopy,
         DuetPowerProfile;
 
+export 'src/extensions/detection_model_from_asset.dart';
 export 'src/extensions/duet_analysis_stream.dart';
 export 'src/extensions/duet_detection_box_geometry.dart';
 export 'src/extensions/duet_tracked_stream.dart';

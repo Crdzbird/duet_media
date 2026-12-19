@@ -402,6 +402,7 @@ final class CameraSessionCoordinator {
 
         return ApiTextureIds(
             primary: textureId,
+            primaryOrientation: iosSensorOrientationDegrees,
             primaryWidth: Int64(width),
             primaryHeight: Int64(height)
         )
@@ -450,6 +451,8 @@ final class CameraSessionCoordinator {
         return ApiTextureIds(
             primary: backTexId,
             secondary: frontTexId,
+            primaryOrientation: iosSensorOrientationDegrees,
+            secondaryOrientation: iosSensorOrientationDegrees,
             primaryWidth: Int64(width),
             primaryHeight: Int64(height),
             secondaryWidth: Int64(secondaryWidth),

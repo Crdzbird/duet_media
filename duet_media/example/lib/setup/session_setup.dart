@@ -1,7 +1,6 @@
 import 'package:duet_media/duet_media.dart';
 import 'package:duet_media_example/common/safe_notifier.dart';
 import 'package:duet_media_example/common/status_line.dart';
-import 'package:duet_media_example/setup/camera_permissions.dart';
 import 'package:duet_media_example/setup/setup_options.dart';
 
 /// Opens the camera session and starts and stops its preview.
@@ -21,7 +20,7 @@ final class SessionSetup extends SafeNotifier<SetupOptions> {
   /// Asks which cameras the device has. This needs no permission and no
   /// open session.
   Future<void> loadCapabilities() => _status.guard('Error', () async {
-    final found = await _controller.media.queryDeviceCapabilities();
+    final found = await _controller.queryDeviceCapabilities();
     value = value.copyWith(capabilities: found);
     final dual = found.supportsDualCamera ? ', dual supported' : '';
     _status.value = '${found.cameras.length} camera(s) found$dual';
@@ -34,15 +33,12 @@ final class SessionSetup extends SafeNotifier<SetupOptions> {
   /// Chooses the frame rate for the next single session.
   void selectFps(int fps) => value = value.copyWith(fps: fps);
 
-  /// Opens the chosen session. The preview is not running yet.
+  /// Opens the chosen session, after the plugin asked for the permission. The
+  /// preview is not running yet.
   Future<void> initialize() => _status.guard('Init error', () async {
     final mode = value.mode;
     if (mode == null) {
       _status.value = 'No cameras available';
-      return;
-    }
-    if (!await requestCameraPermissions()) {
-      _status.value = 'Camera/microphone permission denied';
       return;
     }
     await _controller.initialize(

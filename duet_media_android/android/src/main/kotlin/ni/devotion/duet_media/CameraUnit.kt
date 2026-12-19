@@ -88,6 +88,15 @@ internal class CameraUnit(
     /** Raised to make a capture session that is still being made stale. */
     private var generation = 0
 
+    private val giveUpWaiting = Runnable { commands.settled() }
+
+    /** What the app asked for while this camera was not ready. */
+    val commands: PendingCommands = PendingCommands(
+        arm = { handler.postDelayed(giveUpWaiting, SETTLE_TIMEOUT_MS) },
+        disarm = { handler.removeCallbacks(giveUpWaiting) },
+        onError = { manager.sendError("operation_error", it, cameraId) },
+    )
+
     val controls = CameraControls(
         cameraId = cameraId,
         handler = handler,
@@ -156,12 +165,16 @@ internal class CameraUnit(
      */
     fun startSession(recorder: Surface?, events: Events) {
         val camera = device ?: return
-        closeSession()
+        dropSession(dropPending = true)
         val preview = previewSurface
-        if (recorder == null && setup.showsPreview && preview == null) return
         val streams = listOfNotNull(preview, recorder)
         val analysis = feed.surface
-        if (streams.isEmpty() && analysis == null) return
+        val lacksPreview = recorder == null && setup.showsPreview && preview == null
+        if (lacksPreview || (streams.isEmpty() && analysis == null)) {
+            commands.settled()
+            return
+        }
+        commands.settling()
         val mine = generation
         val template = templateFor(recorder)
         camera.createCaptureSession(
@@ -171,6 +184,7 @@ internal class CameraUnit(
                     if (closeIfStale(configured, camera, mine, events)) return
                     if (!events.accepts()) {
                         configured.close()
+                        settle(mine)
                         return
                     }
                     session = configured
@@ -184,11 +198,13 @@ internal class CameraUnit(
                     } catch (e: Exception) {
                         events.onFailed("Session closed: ${e.message}")
                     }
+                    settle(mine)
                 }
 
                 override fun onConfigureFailed(failed: CameraCaptureSession) {
                     if (closeIfStale(failed, camera, mine, events)) return
                     events.onFailed("Failed to configure the capture session")
+                    settle(mine)
                 }
             },
             handler,
@@ -218,6 +234,11 @@ internal class CameraUnit(
      *   that is starting needs its session to report back.
      */
     fun closeSession(dropPending: Boolean = true) {
+        dropSession(dropPending)
+        if (dropPending) commands.settled()
+    }
+
+    private fun dropSession(dropPending: Boolean) {
         if (dropPending) generation++
         session?.close()
         session = null
@@ -229,11 +250,17 @@ internal class CameraUnit(
      * writes to a reader that is gone.
      */
     fun close() {
-        closeSession()
+        dropSession(dropPending = true)
         device?.close()
         device = null
         feed.close()
         closePhotoReader()
+        commands.settled()
+    }
+
+    /** Ends the wait, unless the session [mine] already has a successor. */
+    private fun settle(mine: Int) {
+        if (mine == generation) commands.settled()
     }
 
     private val previewSurface: Surface?
@@ -256,5 +283,8 @@ internal class CameraUnit(
 
     private companion object {
         const val DEFAULT_FPS = 30
+
+        /** Longer than any camera takes, so a command never waits forever. */
+        const val SETTLE_TIMEOUT_MS = 5_000L
     }
 }

@@ -1,60 +1,43 @@
-import 'dart:async';
-
 import 'package:detection_demo/detection_page.dart';
 import 'package:detection_demo/detection_panel.dart';
 import 'package:detection_demo/object_detector.dart';
 import 'package:duet_media/camera.dart';
-import 'package:duet_media/detection.dart';
 import 'package:material_ui/material_ui.dart';
 
-/// Shows the camera with animated boxes over it, and the panel below.
+/// Shows the camera with a box around each object, and the panel below.
 ///
-/// The overlay moves the boxes smoothly between analyzed frames. This
-/// matters because a power profile may analyze only a few frames per second.
+/// Giving [DuetCamera] an `analysis` is all it takes: it starts the detection,
+/// draws the boxes, and starts it again when the camera is flipped.
 final class DetectionPageState extends State<DetectionPage> {
-  final _controller = DuetCameraController();
-  late final _lifecycle = DuetCameraLifecycle(controller: _controller);
-  late final _detector = ObjectDetector(_controller);
-
-  @override
-  void initState() {
-    super.initState();
-    _lifecycle.attach();
-    unawaited(_detector.openCamera());
-  }
+  final _detector = ObjectDetector();
 
   @override
   void dispose() {
-    _lifecycle.dispose();
     _detector.dispose();
-    unawaited(_controller.dispose());
     super.dispose();
   }
 
   @override
   Widget build(BuildContext context) => Scaffold(
     appBar: AppBar(title: const Text('Object detection')),
-    body: Column(
-      children: [
-        Expanded(
-          child: Center(
-            child: DuetCameraView(
-              controller: _controller,
-              overlay: DuetAnimatedDetectionOverlay(
-                results: _controller.media.analysisStream,
+    body: ListenableBuilder(
+      listenable: _detector,
+      builder: (context, _) => DuetCamera(
+        analysis: _detector.analysis,
+        builder: (context, controller) => Align(
+          alignment: Alignment.bottomCenter,
+          child: ColoredBox(
+            color: Colors.black54,
+            child: SafeArea(
+              top: false,
+              child: DetectionPanel(
+                detector: _detector,
+                controller: controller,
               ),
             ),
           ),
         ),
-        ListenableBuilder(
-          listenable: Listenable.merge([_controller, _detector]),
-          builder: (context, _) => DetectionPanel(
-            detector: _detector,
-            camera: _controller.value,
-            media: _controller.media,
-          ),
-        ),
-      ],
+      ),
     ),
   );
 }

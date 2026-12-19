@@ -1,8 +1,9 @@
-import 'package:duet_media/src/controller/controller_base.dart';
+import 'package:duet_media/src/controller/capture_error_of.dart';
+import 'package:duet_media/src/controller/controller_streams.dart';
 import 'package:duet_media_platform_interface/duet_media_platform_interface.dart';
 
 /// Opens, previews and reopens the cameras.
-abstract class ControllerSession extends ControllerBase {
+abstract class ControllerSession extends ControllerStreams {
   DuetCameraMode? _lastMode;
   DuetResolutionConfig? _lastPrimaryResolution;
   DuetResolutionConfig? _lastSecondaryResolution;
@@ -19,6 +20,7 @@ abstract class ControllerSession extends ControllerBase {
     DuetResolutionConfig? secondaryResolution,
     bool previewEnabled = true,
   }) async {
+    takeCamera();
     listen();
     try {
       final capabilities = await media.queryDeviceCapabilities();
@@ -28,6 +30,7 @@ abstract class ControllerSession extends ControllerBase {
         secondaryResolution: secondaryResolution,
         previewEnabled: previewEnabled,
       );
+      await closeIfDisposed();
       final activeId = switch (mode) {
         SingleCameraMode(:final cameraId) => cameraId,
         DualCameraMode(:final backCameraId) => backCameraId,
@@ -46,7 +49,7 @@ abstract class ControllerSession extends ControllerBase {
         ),
       );
     } on Exception catch (e) {
-      update((v) => v.copyWith(lastError: CaptureError(message: e.toString())));
+      update((v) => v.copyWith(lastError: captureErrorOf(e)));
       rethrow;
     }
   }

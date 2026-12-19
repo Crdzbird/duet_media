@@ -18,13 +18,13 @@ final class AutoCapture extends SafeNotifier<AutoCapturePlan> {
   Future<void> toggle() => value.isRunning ? _stop() : _start();
 
   Future<void> _start() => _status.guard('Auto-capture error', () async {
-    await _controller.media.startAutoCapture(value.config);
+    await _controller.startAutoCapture(value.config);
     value = value.copyWith(isRunning: true);
     _status.value = 'Auto-capture started';
   });
 
   Future<void> _stop() => _status.guard('Auto-capture error', () async {
-    await _controller.media.stopAutoCapture();
+    await _controller.stopAutoCapture();
     value = value.copyWith(isRunning: false);
     _status.value = 'Auto-capture stopped';
   });

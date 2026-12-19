@@ -1,69 +1,70 @@
 import 'package:duet_media/camera.dart';
 import 'package:material_ui/material_ui.dart';
 
-/// Photo, record, flip and analysis, enabled once the camera is open.
+/// Photo, record, flip and motion analysis.
 final class CameraButtons extends StatelessWidget {
   const factory CameraButtons({
-    required DuetCameraValue camera,
-    required VoidCallback onPhoto,
-    required VoidCallback onRecord,
-    required VoidCallback onFlip,
-    required VoidCallback onAnalysis,
+    required DuetCameraController controller,
+    required VoidCallback onMotion,
+    required VoidCallback onBoth,
     Key? key,
   }) = CameraButtons._;
 
   const CameraButtons._({
-    required this.camera,
-    required this.onPhoto,
-    required this.onRecord,
-    required this.onFlip,
-    required this.onAnalysis,
+    required this.controller,
+    required this.onMotion,
+    required this.onBoth,
     super.key,
   });
 
-  /// What the camera is doing now. It comes from the camera itself, so the
-  /// labels are right even when a recording stops on its own.
-  final DuetCameraValue camera;
+  final DuetCameraController controller;
+  final VoidCallback onMotion;
 
-  final VoidCallback onPhoto;
-  final VoidCallback onRecord;
-  final VoidCallback onFlip;
-  final VoidCallback onAnalysis;
-
-  VoidCallback? _ifReady(VoidCallback action) =>
-      camera.isInitialized ? action : null;
+  /// Changes between one camera and both. Few devices can run both.
+  final VoidCallback onBoth;
 
   @override
-  Widget build(BuildContext context) => Padding(
-    padding: const EdgeInsets.all(12),
-    child: Wrap(
-      spacing: 8,
-      runSpacing: 8,
-      alignment: WrapAlignment.center,
-      children: [
-        FilledButton.icon(
-          onPressed: _ifReady(onPhoto),
-          icon: const Icon(Icons.photo_camera),
-          label: const Text('Photo'),
-        ),
-        FilledButton.icon(
-          onPressed: _ifReady(onRecord),
-          icon: Icon(camera.isRecording ? Icons.stop : Icons.videocam),
-          label: Text(camera.isRecording ? 'Stop' : 'Record'),
-        ),
-        OutlinedButton.icon(
-          onPressed: _ifReady(onFlip),
-          icon: const Icon(Icons.flip_camera_ios),
-          label: const Text('Flip'),
-        ),
-        OutlinedButton.icon(
-          onPressed: _ifReady(onAnalysis),
-          icon: Icon(
-            camera.isAnalyzing ? Icons.motion_photos_off : Icons.sensors,
+  Widget build(BuildContext context) {
+    final camera = controller.value;
+    return Padding(
+      padding: const EdgeInsets.all(12),
+      child: Wrap(
+        spacing: 8,
+        runSpacing: 8,
+        alignment: WrapAlignment.center,
+        children: [
+          FilledButton.icon(
+            onPressed: controller.takePicture,
+            icon: const Icon(Icons.photo_camera),
+            label: const Text('Photo'),
           ),
-          label: Text(camera.isAnalyzing ? 'Stop analysis' : 'Motion analysis'),
-        ),
-      ],
-    ),
-  );
+          FilledButton.icon(
+            onPressed: camera.isRecording
+                ? controller.stopRecording
+                : controller.startRecording,
+            icon: Icon(camera.isRecording ? Icons.stop : Icons.videocam),
+            label: Text(camera.isRecording ? 'Stop' : 'Record'),
+          ),
+          FilledButton.tonalIcon(
+            onPressed: camera.isRecording || camera.isDualSession
+                ? null
+                : controller.flipCamera,
+            icon: const Icon(Icons.flip_camera_ios),
+            label: const Text('Flip'),
+          ),
+          FilledButton.tonalIcon(
+            onPressed: onMotion,
+            icon: const Icon(Icons.sensors),
+            label: Text(camera.isAnalyzing ? 'Stop motion' : 'Motion'),
+          ),
+          if (camera.capabilities?.supportsDualCamera ?? false)
+            FilledButton.tonalIcon(
+              onPressed: camera.isRecording ? null : onBoth,
+              icon: const Icon(Icons.picture_in_picture),
+              label: Text(camera.isDualSession ? 'One camera' : 'Both cameras'),
+            ),
+        ],
+      ),
+    );
+  }
 }

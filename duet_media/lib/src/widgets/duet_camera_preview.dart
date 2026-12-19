@@ -2,17 +2,16 @@ import 'package:duet_media/src/duet_camera_controller.dart';
 import 'package:duet_media/src/duet_media.dart';
 import 'package:duet_media/src/widgets/duet_camera_preview_state.dart';
 import 'package:duet_media/src/widgets/duet_preview_camera.dart';
+import 'package:duet_media/src/widgets/duet_preview_fit.dart';
 import 'package:duet_media_platform_interface/duet_media_platform_interface.dart'
     show DuetTextureIds;
 import 'package:flutter/widgets.dart';
 
 export 'duet_preview_camera.dart';
+export 'duet_preview_fit.dart';
 
-/// Live camera preview with gestures: pinch to zoom, double-tap to reset
-/// the zoom, tap to focus, and long-press to lock focus and exposure.
-///
-/// It turns and mirrors the image as configured, and takes the camera's
-/// aspect ratio inside whatever constraints it is given.
+/// Live preview with gestures: pinch to zoom, double-tap to reset the zoom,
+/// tap to focus, and long-press to lock focus and exposure.
 class DuetCameraPreview extends StatefulWidget {
   /// Creates an interactive camera preview.
   const DuetCameraPreview({
@@ -23,6 +22,7 @@ class DuetCameraPreview extends StatefulWidget {
     this.cameraId,
     this.rotationDegrees,
     this.mirror = false,
+    this.fit = DuetPreviewFit.contain,
     this.enablePinchZoom = true,
     this.enableTapToFocus = true,
     this.tapAlsoSetsExposure = true,
@@ -41,8 +41,7 @@ class DuetCameraPreview extends StatefulWidget {
   /// The plugin instance the gestures drive.
   final DuetMedia media;
 
-  /// When set, gestures go through this controller, so its value stays
-  /// current. Pass `controller.media` as [media].
+  /// When set, the gestures go through it and its value stays current.
   final DuetCameraController? controller;
 
   /// Texture ids returned by [DuetMedia.initialize].
@@ -51,8 +50,7 @@ class DuetCameraPreview extends StatefulWidget {
   /// Which texture of [textureIds] to render.
   final DuetPreviewCamera camera;
 
-  /// Camera the gestures drive; null is the primary one. Set it when
-  /// [camera] is the secondary camera of a dual session.
+  /// Camera the gestures drive; null is the primary one.
   final String? cameraId;
 
   /// Clockwise rotation (0/90/180/270); null uses that of [textureIds].
@@ -60,6 +58,9 @@ class DuetCameraPreview extends StatefulWidget {
 
   /// Mirrors the preview, but not the focus point, for front cameras.
   final bool mirror;
+
+  /// Whether to show the whole image or to fill the space with it.
+  final DuetPreviewFit fit;
 
   /// Enables pinch-to-zoom.
   final bool enablePinchZoom;
@@ -82,8 +83,7 @@ class DuetCameraPreview extends StatefulWidget {
   /// Highest pinch zoom; pass the `maxZoom` the camera reports.
   final double maxZoom;
 
-  /// Stacked over the preview, inside its rotation and mirror, where
-  /// detection boxes line up. Use `DuetPreviewOrientation` for upright text.
+  /// Stacked over the image and turned with it, so detection boxes line up.
   final Widget? overlay;
 
   /// Called whenever a gesture changes the zoom level.

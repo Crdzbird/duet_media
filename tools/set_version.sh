@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # Sets one version for every package: the pubspecs, the constraints between
-# them, the podspecs and the versions shown in the READMEs and the guides.
+# them, the podspecs and the versions shown in the detection guide.
 #
 # Usage: tools/set_version.sh 0.8.0
 set -euo pipefail
@@ -15,6 +15,5 @@ for p in $PACKAGES; do
 done
 find . -name '*.podspec' -path './duet_media_*' -not -path '*/Pods/*' -not -path '*/.symlinks/*' \
   -exec perl -pi -e "s/^(  s\.version\s+= )'.*'/\${1}'$NEW'/" {} +
-perl -pi -e "s/^(  duet_media(?:_detection)?: )\^[\d.]+/\${1}^$NEW/" README.md duet_media/README.md \
-  duet_media/doc/detection.md duet_media_detection/README.md
+perl -pi -e "s/^(  duet_media(?:_detection)?: )\^[\d.]+/\${1}^$NEW/" duet_media/doc/detection.md
 echo "all packages at $NEW"

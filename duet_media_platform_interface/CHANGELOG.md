@@ -1,3 +1,7 @@
+# 0.15.0
+
+- No changes. The version follows the other packages.
+
 # 0.14.0
 
 - No changes. The version follows the other packages.

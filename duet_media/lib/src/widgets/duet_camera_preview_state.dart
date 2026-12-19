@@ -4,6 +4,7 @@ import 'package:duet_media/src/widgets/duet_camera_preview.dart';
 import 'package:duet_media/src/widgets/focus_ring_display.dart';
 import 'package:duet_media/src/widgets/long_press_detector.dart';
 import 'package:duet_media/src/widgets/preview_focus.dart';
+import 'package:duet_media/src/widgets/preview_frame.dart';
 import 'package:duet_media/src/widgets/preview_layers.dart';
 import 'package:duet_media/src/widgets/preview_source.dart';
 import 'package:duet_media/src/widgets/preview_zoom.dart';
@@ -59,7 +60,8 @@ final class DuetCameraPreviewState extends State<DuetCameraPreview>
   Widget build(BuildContext context) {
     final textureId = widget.textureId;
     if (textureId == null) return const SizedBox.shrink();
-    return AspectRatio(
+    return PreviewFrame(
+      fit: widget.fit,
       aspectRatio: widget.aspectRatio,
       child: LayoutBuilder(
         builder: (context, constraints) {

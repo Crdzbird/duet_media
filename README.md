@@ -1,37 +1,39 @@
-# duet_media
+<p align="center">
+  <img src="duet_media/doc/images/banner.webp" alt="duet_media: both cameras in one Flutter widget" width="100%">
+</p>
 
-A Flutter camera plugin for Android, iOS and macOS: preview, photos, video with
-sound, the front and back camera at the same time, and on-device motion and object
-detection that can take a photo or start a recording by itself.
+A camera for Flutter apps on Android, iOS and macOS, in one widget:
 
 ```dart
-import 'package:duet_media/duet_media.dart';
-
-final controller = DuetCameraController();
-await controller.start();
-// DuetCameraView(controller: controller) shows the preview.
-final photo = await controller.takePicture();
+DuetCamera(
+  builder: (context, controller) => IconButton(
+    icon: const Icon(Icons.camera_alt),
+    onPressed: controller.takePicture,
+  ),
+)
 ```
 
-## Where to look
+It asks for the permission, opens the camera, shows it and closes it. It takes
+photos, records video, runs the front and back camera together, and recognizes
+objects on the device.
 
-- [Package README](duet_media/README.md): installation, quick start and the guides.
-- [Examples](examples/README.md): a small camera app, the same app with detection,
-  and the full demo.
-- [Architecture](doc/architecture.md): the packages, what runs on which thread, and
-  the scripts that check a change.
-- [Measurements](baselines) and the [current plan](doc/plan-2026-12.md).
+**[Read the guide](duet_media/README.md)** to install it and to see what it can do.
 
-## Platforms
+<p align="center">
+  <img src="duet_media/doc/images/camera.webp" alt="One camera, recording a video" width="30%">
+  <img src="duet_media/doc/images/dual.webp" alt="Both cameras, the front one in a corner" width="30%">
+  <img src="duet_media/doc/images/detection.webp" alt="Boxes around a cat and a table" width="30%">
+</p>
 
-| | Android 7+ (API 24) | iOS 15+ | macOS 10.15+ |
-|---|---|---|---|
-| Preview, photos, video | Yes | Yes | Yes |
-| Two cameras at once | Android 11+, some devices | iPhone XS/XR or newer | No |
-| Motion, human and low-light analysis | Yes | Yes | Yes |
-| Object detection | With `duet_media_detection` | With `duet_media_detection` | With `duet_media_detection`, macOS 12+ |
-| JPEG frame streaming | Yes | Yes | Yes |
-| Torch, zoom, focus, exposure | Yes | Yes | No |
+## What is in this repository
+
+| Folder | What it is | Do I need it? |
+|---|---|---|
+| [duet_media](duet_media) | The plugin | Yes |
+| [duet_media_detection](duet_media_detection) | The runtime for object detection | Only to detect objects |
+| [duet_media_android](duet_media_android), [duet_media_darwin](duet_media_darwin) | The native code | Comes with `duet_media` |
+| [duet_media_platform_interface](duet_media_platform_interface) | What the native code has to offer | Comes with `duet_media` |
+| [examples](examples) | Three apps to run and to copy from | |
 
 ## Working on the plugin
 
@@ -39,7 +41,9 @@ final photo = await controller.takePicture();
 tools/check.sh
 ```
 
-runs what CI runs without a device. The
-[architecture page](doc/architecture.md#checks) lists the other checks.
+This runs what CI runs without a device. The [architecture](doc/architecture.md)
+page explains the packages, the threads and the other checks.
+[Measurements](baselines) has the numbers behind the claims, and
+[PUBLISHING.md](PUBLISHING.md) the steps of a release.
 
 MIT license.

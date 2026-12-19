@@ -1,6 +1,6 @@
 # duet_media_darwin
 
-The iOS and macOS implementation of [`duet_media`][duet_media]. An app gets it with
+The iOS and macOS implementation of [`duet_media`](https://pub.dev/packages/duet_media). An app gets it with
 `duet_media` and does not need to name it in its `pubspec.yaml`.
 
 Works with Swift Package Manager and with CocoaPods.
@@ -36,5 +36,3 @@ A sandboxed macOS app also needs the entitlements
 `darwin/duet_media_darwin/Sources/duet_media_darwin` has the code that both
 platforms share, with `iOS/` and `macOS/` for the rest. `duet_media_native` is the
 C++ core, a copy of the one in `duet_media_android`.
-
-[duet_media]: https://github.com/Crdzbird/duet_media

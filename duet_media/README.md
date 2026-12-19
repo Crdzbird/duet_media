@@ -1,131 +1,214 @@
-# duet_media
+<p align="center">
+  <img src="doc/images/banner.webp" alt="duet_media: both cameras in one Flutter widget" width="100%">
+</p>
 
-[![style: very good analysis][very_good_analysis_badge]][very_good_analysis_link]
-[![License: MIT][license_badge]][license_link]
+[![pub package](https://img.shields.io/pub/v/duet_media.svg)](https://pub.dev/packages/duet_media)
+[![License: MIT](https://img.shields.io/badge/license-MIT-blue.svg)](https://opensource.org/licenses/MIT)
+[![style: very good analysis](https://img.shields.io/badge/style-very_good_analysis-B22C89.svg)](https://pub.dev/packages/very_good_analysis)
 
-A Flutter camera plugin for Android, iOS and macOS.
+A camera for Flutter apps on Android, iOS and macOS. One widget asks for the
+permission, opens the camera, shows it and closes it again. It can also run the
+front and back camera together, and recognize objects without a server.
 
-- Preview, photos and video with sound, pause and resume, HEVC, timelapse and
-  length limits.
-- The front and back camera at the same time, as two files or one combined video.
-- Motion, human presence and low-light analysis, and object detection with a
-  TensorFlow Lite model. All of it runs in native code on the device.
-- Detections can take a photo, start a recording or start streaming by
-  themselves.
-- JPEG frame streaming, torch, zoom, focus and exposure.
-- Recovery when another app, the system or a cable takes the camera away.
+<p align="center">
+  <img src="doc/images/camera.webp" alt="One camera, recording a video" width="30%">
+  <img src="doc/images/dual.webp" alt="Both cameras, the front one in a corner" width="30%">
+  <img src="doc/images/detection.webp" alt="Boxes around a cat and a table" width="30%">
+</p>
 
-## Platforms
+## Start in two steps
 
-| | Android 7+ (API 24) | iOS 15+ | macOS 10.15+ |
-|---|---|---|---|
-| One camera | Yes | Yes | Yes |
-| Two cameras at once | Android 11+, some devices | iPhone XS/XR or newer | No |
-| Object detection | With `duet_media_detection` | With `duet_media_detection` | With `duet_media_detection`, macOS 12+ |
+**1. Add the package.**
 
-Ask `queryDeviceCapabilities()` before you offer dual camera or object detection.
-[Its macOS and iOS details](../duet_media_darwin/README.md) are in a table of
-their own.
-
-## Installation
-
-```yaml
-dependencies:
-  duet_media: ^0.14.0
-  duet_media_detection: ^0.14.0   # only for object detection
+```bash
+flutter pub add duet_media
 ```
 
-`duet_media_detection` adds the LiteRT runtime, about 6 MB per ABI on Android and
-8 MB on iOS. Leave it out if you only need the camera. Motion, human and low-light
-analysis work without it. [More about the runtime](doc/detection.md).
-
-Android, in `AndroidManifest.xml`:
-
-```xml
-<uses-permission android:name="android.permission.CAMERA" />
-<uses-permission android:name="android.permission.RECORD_AUDIO" />
-```
-
-iOS and macOS, in `Info.plist`. iOS closes an app that asks for the camera without
-these:
+Android needs nothing else. For iOS and macOS, say in `Info.plist` why you need the
+camera. The system closes an app that does not:
 
 ```xml
 <key>NSCameraUsageDescription</key>
-<string>Shows the camera preview and records video.</string>
+<string>Takes photos and videos.</string>
 <key>NSMicrophoneUsageDescription</key>
 <string>Records sound with the video.</string>
 ```
 
-A sandboxed macOS app also needs the camera and audio input entitlements. Swift
-Package Manager and CocoaPods both work without further setup.
-
-## Quick start
+**2. Show the camera.**
 
 ```dart
 import 'package:duet_media/duet_media.dart';
+import 'package:material_ui/material_ui.dart';
 
-final controller = DuetCameraController();
-await controller.start();
+void main() => runApp(const MaterialApp(home: CameraPage()));
 
-// In build():
-DuetCameraView(controller: controller);
+class CameraPage extends StatelessWidget {
+  const CameraPage({super.key});
 
-// Later:
-final photo = await controller.takePicture();
-final video = await controller.media.recordFor(const Duration(seconds: 10));
-await controller.media.saveToGallery(video.filePath);
+  @override
+  Widget build(BuildContext context) => Scaffold(
+    body: DuetCamera(
+      builder: (context, controller) => SafeArea(
+        child: Align(
+          alignment: Alignment.bottomCenter,
+          child: IconButton.filled(
+            icon: const Icon(Icons.camera_alt),
+            onPressed: controller.takePicture,
+          ),
+        ),
+      ),
+    ),
+  );
+}
 ```
 
-`start(lens: DuetLensDirection.front)` opens the front camera and `startDual()` both.
+That is a complete app. Pinch to zoom, tap to focus and long press to lock the
+focus work already. When the user refuses the permission, the widget says so and
+offers to try again. When the app is hidden, it releases the camera.
 
-Object detection, with a model file of yours:
+## What do you want to do?
+
+`controller` is the one that `builder` gives you.
+
+| To do this | Write this |
+|---|---|
+| Take a photo | `final path = await controller.takePicture();` |
+| Start a video | `await controller.startRecording();` |
+| Stop it and get the file | `final video = await controller.stopRecordingAndAwaitFile();` |
+| Record ten seconds | `await controller.recordFor(const Duration(seconds: 10));` |
+| Change to the other camera | `await controller.flipCamera();` |
+| Save to the gallery | `await controller.saveToGallery(path);` |
+| Zoom, or turn on the light | `controller.setZoom(2)`, `controller.setTorch(enabled: true)` |
+| Open the front camera first | `DuetCamera(lens: DuetLensDirection.front)` |
+| Fill the screen | `DuetCamera(fit: DuetPreviewFit.cover)` |
+| Know what the camera does | `controller.value.isRecording`, `.zoom`, `.lastError` and more |
+
+`builder` runs again whenever `controller.value` changes, so a button that reads
+it is always right:
 
 ```dart
-await controller.media.startFrameAnalysis(
-  DuetFrameAnalysisConfig.forProfile(
-    DuetPowerProfile.balanced,
+IconButton(
+  icon: Icon(controller.value.isRecording ? Icons.stop : Icons.videocam),
+  onPressed: controller.value.isRecording
+      ? controller.stopRecording
+      : controller.startRecording,
+)
+```
+
+On iOS, saving to the gallery also needs `NSPhotoLibraryAddUsageDescription`.
+
+## Both cameras at once
+
+```dart
+const DuetCamera(dual: true)
+```
+
+The back camera fills the widget, and the front camera is in the corner. A
+recording gives you one file per camera, or
+[one combined video](doc/recording.md) on Android. Not every phone can run two
+cameras; one that cannot shows a single camera.
+
+## Recognize objects
+
+Add the runtime:
+
+```bash
+flutter pub add duet_media_detection
+```
+
+Save a TensorFlow Lite model as `assets/model.tflite` and list it under `assets:` in
+your `pubspec.yaml`. [EfficientDet-Lite0][model] (4.4 MB) is a good first one. Then:
+
+```dart
+final model = await detectionModelFromAsset('assets/model.tflite');
+
+DuetCamera(
+  analysis: DuetFrameAnalysisConfig(
     modelPath: model,
+    allowedObjects: const {DuetDetectedObject.person, DuetDetectedObject.cat},
+    actions: const DuetDetectionActions(takePhoto: true),
   ),
-);
-controller.media.analysisStream.listen((result) {
-  if (result.objectDetected) print(result.objectType.label);
-});
+  onAnalysis: (result) => debugPrint('${result.objectType.label}'),
+)
 ```
 
-Listen to the errors, also in a prototype. A lost camera, a missing permission and
-an overheated phone are all reported there:
+The widget draws the boxes. With `actions`, the plugin takes the photo by itself,
+or starts a recording, without waiting for Dart.
+
+Only a model needs `duet_media_detection`, which adds about 6 MB on Android and
+8 MB on iOS. Without it, `DuetFrameAnalysisConfig()` still finds motion, people
+and bad light.
+
+## Platforms
+
+| | Android 7+ | iOS 15+ | macOS 10.15+ |
+|---|---|---|---|
+| Preview, photos, video | Yes | Yes | Yes |
+| Motion, people and low light | Yes | Yes | Yes |
+| Streaming frames as JPEG | Yes | Yes | Yes |
+| Zoom, torch, focus, exposure | Yes | Yes | No |
+| Both cameras at once | Android 11+, some phones | iPhone XS, XR or newer | No |
+| Object detection | Yes | Yes | macOS 12+ |
+
+A sandboxed macOS app also needs the camera and audio input entitlements. Swift
+Package Manager and CocoaPods both work.
+
+## Open the camera yourself
+
+`DuetCamera` is made of parts that you can use on their own, for example to keep
+the controller in a BLoC:
 
 ```dart
-controller.media.errorStream.listen((e) => print('${e.code}: ${e.message}'));
+final controller = DuetCameraController();
+await controller.start();          // or startDual()
+
+DuetCameraView(controller: controller)
+
+await controller.dispose();
 ```
+
+`DuetCameraLifecycle` releases the camera while the app is hidden, and
+`DuetCameraRecovery` opens it again when another app took it.
+
+## When something goes wrong
+
+Every problem has a code and arrives in one place:
+
+```dart
+controller.errorStream.listen((error) => print('${error.code}: ${error.message}'));
+```
+
+| Code | What to do |
+|---|---|
+| `permission_denied` | The user said no. Ask them to allow it in the settings. |
+| `camera_disconnected` | Another app took the camera. `DuetCamera` opens it again. |
+| `model_load_failed` | Check the model path, and that `duet_media_detection` is in your `pubspec.yaml`. |
+
+To explain the permission before the system asks, ask for it yourself with any
+permission package first. The plugin asks only when it is missing.
 
 ## Guides
 
-- [Cameras](doc/cameras.md): the controller, several cameras, dual mode, frame
-  rate, controls, orientation, app lifecycle and recovery.
-- [Recording and photos](doc/recording.md): files, background recording, gallery.
-- [Detection](doc/detection.md): the runtime, models, actions, tracking, zones and
-  incidents.
-- [Heat and power](doc/power.md): which settings matter, with measurements.
-- [Frame streaming](doc/streaming.md): JPEG frames and their size.
+- [Cameras](doc/cameras.md): choosing a camera, dual mode, frame rate, controls.
+- [Recording and photos](doc/recording.md): quality, HEVC, timelapse, recording
+  in the background, timed photos.
+- [Detection](doc/detection.md): models, actions, tracking objects, zones.
+- [Streaming](doc/streaming.md): frames as JPEG, for a server or a second screen.
+- [Heat and battery](doc/power.md): what costs power, with measurements.
 
-Complete apps in small steps: [selfie recorder](doc/cookbook/selfie_recorder.md),
-[security camera](doc/cookbook/security_cam.md), [dual vlog](doc/cookbook/dual_vlog.md)
-and [doorbell](doc/cookbook/detection_doorbell.md). The
-[example](example) shows every option.
+Step by step: a [selfie recorder](doc/cookbook/selfie_recorder.md), a
+[security camera](doc/cookbook/security_cam.md), a
+[dual vlog](doc/cookbook/dual_vlog.md) and a
+[doorbell](doc/cookbook/detection_doorbell.md). There are also
+[three example apps](https://github.com/Crdzbird/duet_media/tree/main/examples).
 
-## Three imports
+## Status
 
-| Import | Contains |
-|---|---|
-| `package:duet_media/camera.dart` | Preview, photos, recording, controls |
-| `package:duet_media/detection.dart` | Analysis, power profiles, tracking, zones, overlays |
-| `package:duet_media/duet_media.dart` | Both |
+Before 1.0, a minor version may change the API; the [changelog](CHANGELOG.md) says
+how. The tests run on an Android emulator, in the iOS simulator and on a Mac. If
+something is different on your phone, please
+[open an issue](https://github.com/Crdzbird/duet_media/issues).
 
-The import only changes what your editor offers. What makes the app smaller is to
-leave `duet_media_detection` out of the `pubspec.yaml`.
+MIT license. The cat in the pictures is Chelsea, by Stefan van der Walt (CC0).
 
-[license_badge]: https://img.shields.io/badge/license-MIT-blue.svg
-[license_link]: https://opensource.org/licenses/MIT
-[very_good_analysis_badge]: https://img.shields.io/badge/style-very_good_analysis-B22C89.svg
-[very_good_analysis_link]: https://pub.dev/packages/very_good_analysis
+[model]: https://storage.googleapis.com/download.tensorflow.org/models/tflite/task_library/object_detection/android/lite-model_efficientdet_lite0_detection_metadata_1.tflite

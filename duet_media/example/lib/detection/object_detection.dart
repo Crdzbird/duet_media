@@ -50,7 +50,7 @@ final class ObjectDetection extends SafeNotifier<DuetFrameAnalysisConfig> {
     final path = await _model.path();
     if (isDisposed) return;
     await _results?.cancel();
-    _results = _controller.media.analysisStream.listen(_onResult);
+    _results = _controller.analysisStream.listen(_onResult);
     await _controller.startFrameAnalysis(value.copyWith(modelPath: () => path));
     _status.value = 'Detecting...';
   }

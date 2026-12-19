@@ -1,7 +1,6 @@
 import 'package:duet_media/duet_media.dart';
 import 'package:duet_media_example/app/camera_demo.dart';
 import 'package:duet_media_example/capture/flash_button.dart';
-import 'package:duet_media_example/common/camera_targets.dart';
 import 'package:duet_media_example/common/control_button.dart';
 import 'package:duet_media_example/recording/recording_controls.dart';
 import 'package:material_ui/material_ui.dart';

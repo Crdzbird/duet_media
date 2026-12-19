@@ -2,7 +2,23 @@
 
 [Back to the README](../README.md)
 
-## Detection runtime (LiteRT / TensorFlow Lite)
+## In short
+
+1. Add `duet_media_detection` to your `pubspec.yaml`, and a model to your assets.
+2. Give the model to the camera:
+
+```dart
+final model = await detectionModelFromAsset('assets/model.tflite');
+
+DuetCamera(analysis: DuetFrameAnalysisConfig(modelPath: model))
+```
+
+The boxes appear by themselves. With your own controller, it is
+`controller.startFrameAnalysis(DuetFrameAnalysisConfig(modelPath: model))` and a
+`DuetDetectionOverlay`. Start the analysis again after `flipCamera`, which
+`DuetCamera` does for you.
+
+## The runtime (LiteRT / TensorFlow Lite)
 
 **The runtime is opt-in.** A camera-only app ships without it and is about 6 MB
 smaller per ABI on Android and 8 MB smaller on iOS (measured, see below). Add
@@ -10,8 +26,8 @@ one dependency to get detection:
 
 ```yaml
 dependencies:
-  duet_media: ^0.14.0
-  duet_media_detection: ^0.14.0   # adds the TFLite runtime
+  duet_media: ^0.15.0
+  duet_media_detection: ^0.15.0   # adds the TFLite runtime
 ```
 
 Nothing else changes: same imports, same API. Without it, motion, human
@@ -39,6 +55,8 @@ or removing the dependency is all there is to do.
 repositories (Flutter's default template already has it).
 
 - `duet_media_android` contains the C headers and no runtime.
+- The runtime comes without its Google Play dependencies, which are for downloading
+  models. An app that uses them adds them itself.
 - `duet_media_detection` carries the dependency that packages `libLiteRt.so`
   into the APK. `libduet_media_native.so` is not linked against it: the C API
   functions are bound with `dlopen` when a model loads, so the plugin's own
@@ -118,7 +136,7 @@ motion-only analysis; point `modelPath` at a TFLite object-detection model
 (e.g. EfficientDet-Lite0) to enable object/person detection.
 
 ```dart
-await media.startFrameAnalysis(
+await controller.startFrameAnalysis(
   DuetFrameAnalysisConfig(
     modelPath: modelFile.path,            // TFLite model on disk
     detectionThreshold: 0.55,             // min confidence
@@ -136,7 +154,7 @@ await media.startFrameAnalysis(
   ),
 );
 
-media.analysisStream.listen((r) {
+controller.analysisStream.listen((r) {
   if (r.objectDetected) {
     print('${r.objectType.label} ${(r.objectScore * 100).round()}%');
   } else if (r.isLowLight) {
@@ -144,7 +162,7 @@ media.analysisStream.listen((r) {
   }
 });
 
-await media.stopFrameAnalysis();
+await controller.stopFrameAnalysis();
 ```
 
 ### Motion sensitivity
@@ -180,19 +198,18 @@ Neither is bundled by default, and they are independent: without
 `duet_media_detection` the runtime is absent and no model will load;
 with it, you still have to supply a model.
 
-The model is loaded from a **file path**, not a Flutter asset. Either
-bundle a model as an asset and copy it to disk once, or download it on
-first use (see the example app, which downloads
-[EfficientDet-Lite0](https://www.kaggle.com/models/tensorflow/efficientdet): Apache-2.0, (c) The TensorFlow Authors, into the app-support directory).
-Downloading is usually the better trade: it keeps the model out of your
-store listing and lets you swap it without a release.
+The model is loaded from a **file path**. For a model in your assets,
+`detectionModelFromAsset` copies it to a file and returns the path. To keep it out of
+the app, download it on first use, as the example does. It uses
+[EfficientDet-Lite0](https://www.kaggle.com/models/tensorflow/efficientdet),
+Apache-2.0, (c) The TensorFlow Authors.
 Any single-input object-detection model with the standard
 boxes/classes/scores/count output signature works.
 
 Check `supportsObjectDetection` before you spend a download:
 
 ```dart
-final caps = await media.queryDeviceCapabilities();
+final caps = await controller.queryDeviceCapabilities();
 if (!caps.supportsObjectDetection) {
   // This build has no runtime, motion and human analysis still work.
   return;
@@ -231,13 +248,13 @@ Small helpers for the things every app ends up writing.
 
 ```dart
 // Analysis stream: filter, throttle, track, watch zones.
-final people = media.analysisStream
+final people = controller.analysisStream
     .forCamera(back.id)
     .whereObject(DuetDetectedObject.person);
-final status = media.analysisStream.latestEvery(
+final status = controller.analysisStream.latestEvery(
   const Duration(milliseconds: 250),
 );
-final tracked = media.analysisStream.forCamera(back.id).tracked();
+final tracked = controller.analysisStream.forCamera(back.id).tracked();
 tracked.entered.listen((e) => print(e.detection.box.object.label));
 tracked
     .inZones([driveway], rotationDegrees: 90)
@@ -248,7 +265,7 @@ final upright = box.toUpright(rotationDegrees: 90, mirrored: isFront);
 print('${box.area} ${box.center} ${box.iou(other)}');
 
 // State and configs.
-if (media.state.canRecord) await media.startRecording();
+if (controller.value.state.canRecord) await controller.startRecording();
 final quieter = config.copyWith(skipFrames: 5, modelPath: () => null);
 
 // Controller.
@@ -292,7 +309,7 @@ Both detection overlays take a `labelBuilder`:
 
 ```dart
 DuetDetectionOverlay(
-  results: media.analysisStream,
+  results: controller.analysisStream,
   labelBuilder: (object, score) => l10n.categoryName(object),
 )
 ```

@@ -23,7 +23,7 @@ final class AnalysisPause extends SafeNotifier<bool> {
   Future<void> setSuspended({required bool suspended}) {
     final label = suspended ? 'Analysis suspended' : 'Analysis resumed';
     return _status.guard('$label failed', () async {
-      await _controller.media.setAnalysisSuspended(suspended: suspended);
+      await _controller.setAnalysisSuspended(suspended: suspended);
       value = suspended;
       _status.value = label;
     });

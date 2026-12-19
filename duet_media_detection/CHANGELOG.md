@@ -1,3 +1,10 @@
+# 0.15.0
+
+- **A release build for Android no longer crashes when it starts.** LiteRT 2 brings
+  libraries of Google Play for downloading models, and with them WorkManager, which the
+  code shrinker broke. They are left out now, which also makes the app smaller.
+- The package can be published.
+
 # 0.14.0
 
 - No changes. The version follows the other packages.
