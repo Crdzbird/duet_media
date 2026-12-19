@@ -1,3 +1,7 @@
+# 0.14.0
+
+- No changes. The version follows the other packages.
+
 # 0.13.0
 
 - `DuetResolutionPreset.sd480` is 640 x 480, which is what the platforms use.

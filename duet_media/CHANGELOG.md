@@ -1,3 +1,12 @@
+# 0.14.0
+
+- No change in the code. `baselines/libraries-0.14.md` compares this version with
+  0.6.0 and with `camera`, `camerawesome` and `multicamera`, and
+  `tools/library_bench` repeats the comparison. Against 0.6.0, a photo during a
+  gallery save takes 189 ms and not 485, a camera switch during analysis 219 ms and
+  not 353, and the preview stands still for 173 ms and not 223 when a recording
+  stops.
+
 # 0.13.0
 
 Fixes found while the earlier phases were made, most of them in pictures that were
