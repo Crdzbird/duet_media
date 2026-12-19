@@ -13,7 +13,7 @@ final class LastRecording extends SafeNotifier<VideoFileReady?> {
       LastRecording._;
 
   LastRecording._(this._controller, this._status) : super(null) {
-    _files = _controller.media.videoFileStream.listen(_onFile);
+    _files = _controller.videoFileStream.listen(_onFile);
   }
 
   final DuetCameraController _controller;

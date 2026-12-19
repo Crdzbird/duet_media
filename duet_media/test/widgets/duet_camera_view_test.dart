@@ -60,4 +60,19 @@ void main() {
     expect(preview.mirror, isTrue);
     expect(preview.rotationDegrees, 0);
   });
+
+  testWidgets('keeps the shape of the picture when the display turns', (
+    tester,
+  ) async {
+    final controller = await previewingController(TwoCameraHostApi());
+    double shape() =>
+        tester.widget<AspectRatio>(find.byType(AspectRatio)).aspectRatio;
+
+    await shownPreview(tester, controller);
+    expect(shape(), closeTo(9 / 16, 0.01));
+
+    await sendNativeEvent('onDeviceOrientationChanged', 90);
+    await shownPreview(tester, controller);
+    expect(shape(), closeTo(16 / 9, 0.01));
+  });
 }

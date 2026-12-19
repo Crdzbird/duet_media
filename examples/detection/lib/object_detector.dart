@@ -1,19 +1,19 @@
 import 'package:detection_demo/detection_model.dart';
 import 'package:detection_demo/detection_settings.dart';
-import 'package:duet_media/camera.dart';
+import 'package:duet_media/detection.dart';
 import 'package:flutter/foundation.dart';
-import 'package:permission_handler/permission_handler.dart';
 
-/// Opens the camera, loads the model, and starts and stops the detection.
+/// Decides what the camera looks for: nothing, or the objects that the
+/// settings name, once the model is there.
 final class ObjectDetector extends ChangeNotifier {
-  factory ObjectDetector(DuetCameraController controller) = ObjectDetector._;
+  factory ObjectDetector() = ObjectDetector._;
 
-  ObjectDetector._(this._controller);
+  ObjectDetector._();
 
-  final DuetCameraController _controller;
   late final _model = DetectionModel(onStatus: _show);
   DetectionSettings _settings = const DetectionSettings();
-  String _status = 'Starting...';
+  String _status = 'Start the detection to load the model.';
+  String? _modelPath;
   bool _disposed = false;
 
   DetectionSettings get settings => _settings;
@@ -21,51 +21,31 @@ final class ObjectDetector extends ChangeNotifier {
   /// A message for the user.
   String get status => _status;
 
-  Future<void> openCamera() => _run(() async {
-    final granted = await [Permission.camera, Permission.microphone].request();
-    if (granted[Permission.camera] != PermissionStatus.granted) {
-      return _show('Camera permission denied');
-    }
-    await _controller.start();
-    _show('Previewing. Start detection to load the model.');
-  });
-
-  /// Starts or stops the detection. The model is downloaded on the first
-  /// start, and only if this build can run one.
-  Future<void> toggle() => _run(() async {
-    if (_controller.value.isAnalyzing) {
-      await _controller.stopFrameAnalysis();
-      return _show('Detection stopped');
-    }
-    final capabilities = _controller.value.capabilities;
-    if (!(capabilities?.supportsObjectDetection ?? false)) {
-      return _show('No model runtime here: add duet_media_detection');
-    }
-    await _analyze();
-  });
-
-  /// Uses [settings] from now on. Starting a running analysis again only
-  /// changes its configuration; the model stays loaded.
-  Future<void> change(DetectionSettings settings) => _run(() async {
-    _settings = settings;
-    notifyListeners();
-    if (_controller.value.isAnalyzing) await _analyze();
-  });
-
-  Future<void> _analyze() async {
-    final path = await _model.path();
-    if (_disposed) return;
-    await _controller.startFrameAnalysis(_settings.toConfig(path));
-    _show('Detecting (${_settings.profile.name})');
+  /// What `DuetCamera` looks for, or null when the detection is off.
+  DuetFrameAnalysisConfig? get analysis {
+    final path = _modelPath;
+    return path == null ? null : _settings.toConfig(path);
   }
 
-  Future<void> _run(Future<void> Function() action) async {
-    _controller.clearError();
+  /// Starts or stops the detection. The model is downloaded on the first
+  /// start.
+  Future<void> toggle() async {
+    if (_modelPath != null) {
+      _modelPath = null;
+      return _show('Detection stopped');
+    }
     try {
-      await action();
-    } on Object catch (error) {
+      _modelPath = await _model.path();
+      _show('Detecting');
+    } on Exception catch (error) {
       _show('Failed: $error');
     }
+  }
+
+  /// Uses [settings] from now on. A running detection keeps its model.
+  void change(DetectionSettings settings) {
+    _settings = settings;
+    notifyListeners();
   }
 
   void _show(String message) {

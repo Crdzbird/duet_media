@@ -1,66 +1,72 @@
 # Publishing
 
-The five packages must reach pub.dev in dependency order: each hosted
-constraint has to resolve before its dependents can publish:
+## Before the first release
 
-1. `duet_media_detection` (or any time - see below)
-2. `duet_media_platform_interface`
-3. `duet_media_android`, `duet_media_darwin`
-   (any order; each depends only on the interface)
-4. `duet_media`
+- [ ] Make the GitHub repository public. The README on pub.dev takes its pictures and
+      its links from there, and pub.dev checks that the address works.
+- [ ] Decide who owns the packages on pub.dev: an account, or a
+      [verified publisher](https://dart.dev/tools/pub/verified-publishers).
+- [ ] Run the example on an Android phone and on an iPhone. The emulator has no real
+      lenses, and the iOS simulator has no camera at all.
 
-`duet_media_detection` depends on nothing of ours - it carries the
-detection runtime and no Dart API - so it has no position forced on it.
-It is listed first because an app adds it *alongside* `duet_media`, and
-a missing provider package would make the documented opt-in fail at the
-moment the release lands.
+A published version can be retracted for seven days, and never deleted.
 
-Note it is **not** a dependency of `duet_media`, and must never become
-one: the whole point is that an app chooses whether to ship the runtime.
-It also declares no `implements:` - claiming to implement `duet_media`
-would make Flutter treat it as a competing platform implementation.
+## Every release
 
-From each package directory:
+1. Set the version, and write an entry in each `CHANGELOG.md`:
 
-```bash
-flutter pub publish
-```
+   ```bash
+   tools/set_version.sh 0.15.0
+   ```
 
-## Local development vs. hosted constraints
+2. Check everything that needs no device:
 
-The pubspecs declare hosted versions (pub.dev forbids path
-dependencies). `pubspec_overrides.yaml` files - which pub excludes from
-published archives - point those back at the sibling directories, so the
-repo builds and tests against the working tree. `pub publish` warns
-about the overrides; that is the expected federated-monorepo pattern.
+   ```bash
+   tools/check.sh
+   ```
 
-## Known pana caveats
+3. Check the packaging. CI does this too:
 
-- *Homepage URL doesn't exist*: pana probes anonymously; resolves the
-  moment the GitHub repository is public.
-- *... doesn't match the Dart formatter*: pana's bundled SDK formats with
-  a different style generation than this repo's (`dart format .` is
-  clean locally with the pinned SDK).
+   ```bash
+   tools/release_jni_check.sh
+   ```
 
-Current local score (`pana duet_media_platform_interface`): 150/160.
+   ```bash
+   tools/detection_free_build.sh
+   ```
 
-## Checklist per release
+   ```bash
+   tools/detection_free_ios.sh
+   ```
 
-- [ ] Bump `version:` in every changed package + its dependents'
-      constraints (semver: breaking Dart-API changes bump the minor
-      pre-1.0).
-- [ ] Update each changed package's `CHANGELOG.md`.
-- [ ] `dart format .`, `flutter analyze`, `flutter test` in
-      `duet_media_platform_interface/` and `duet_media/`.
-- [ ] `tools/check_native_sync.sh` and `tools/native_tests/run_tests.sh`.
-- [ ] Both packaging configurations still hold:
-      `tools/detection_free_build.sh` (Android APK, 0 LiteRT
-      entries) and `tools/detection_free_ios.sh` (iOS app, no runtime). CI runs both, but a release should not be the first
-      place a regression is noticed.
-- [ ] `tools/cocoapods_build.sh` with a simulator id: a new app builds and finds the
-      runtime with CocoaPods. The examples use Swift Package Manager.
-- [ ] `tools/detection_capability_check.sh` on a device -
-      `supportsObjectDetection` must disagree between the two builds.
-- [ ] Example app profile build + the flask benchmark on a device;
-      compare against `baselines/`.
-- [ ] `flutter pub publish --dry-run` in publish order.
+   ```bash
+   tools/cocoapods_build.sh
+   ```
+
+4. Check a device or an emulator, with the tests in `duet_media/example/integration_test`:
+
+   ```bash
+   tools/device_tests.sh -d emulator-5554 duet_camera session_features
+   ```
+
+5. Merge to `main`, and publish from a clean checkout of it.
+
+## Order
+
+pub.dev accepts a package only when the packages it depends on are there. Run
+`flutter pub publish` in these folders, one after the other:
+
+1. `duet_media_platform_interface`
+2. `duet_media_android`
+3. `duet_media_darwin`
+4. `duet_media_detection`
+5. `duet_media`
+
+`flutter pub publish --dry-run` shows what would be published. It mentions the
+`pubspec_overrides.yaml` files, which is expected: they make the packages use each
+other inside this repository, and are not published.
+
+`duet_media_detection` is not a dependency of `duet_media` and must not become one.
+The app decides whether it ships the runtime. It also does not say
+`implements: duet_media`, because Flutter would take it for another implementation of
+the plugin.

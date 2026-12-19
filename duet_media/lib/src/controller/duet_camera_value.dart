@@ -39,8 +39,8 @@ class DuetCameraValue with CameraValueChecks, CameraValueCopy {
   /// Whether `DuetCameraController.initialize` has completed.
   final bool isInitialized;
 
-  /// Texture ids for `DuetCameraPreview` / `Texture` widgets (null until
-  /// initialized).
+  /// The textures of the preview, or null until initialized.
+  @override
   final DuetTextureIds? textureIds;
 
   /// Device capabilities queried during initialize.

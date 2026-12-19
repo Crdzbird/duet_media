@@ -1,5 +1,4 @@
 import 'package:duet_media/duet_media.dart';
-import 'package:duet_media_example/common/camera_targets.dart';
 import 'package:duet_media_example/common/control_button.dart';
 import 'package:duet_media_example/recording/recording_options_menu.dart';
 import 'package:duet_media_example/recording/video_recording.dart';

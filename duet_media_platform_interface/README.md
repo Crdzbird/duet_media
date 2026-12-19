@@ -1,14 +1,13 @@
 # duet_media_platform_interface
 
-[![style: very good analysis][very_good_analysis_badge]][very_good_analysis_link]
+What an implementation of [`duet_media`](https://pub.dev/packages/duet_media) has to
+offer, and the classes that it shares with the plugin. Apps use `duet_media` and do
+not need this package.
 
-A common platform interface for the `duet_media` plugin.
+To support another platform, extend `DuetMediaPlatform` and set
+`DuetMediaPlatform.instance` when the plugin registers. `MethodChannelDuetMedia` is
+the one that Android, iOS and macOS use. It talks to native code through the Pigeon
+file `pigeons/duet_media_api.dart`.
 
-This interface allows platform-specific implementations of the `duet_media` plugin, as well as the plugin itself, to ensure they are supporting the same interface.
-
-# Usage
-
-To implement a new platform-specific implementation of `duet_media`, extend `DuetMediaPlatform` with an implementation that performs the platform-specific behavior.
-
-[very_good_analysis_badge]: https://img.shields.io/badge/style-very_good_analysis-B22C89.svg
-[very_good_analysis_link]: https://pub.dev/packages/very_good_analysis
+A new method gets a default that throws `UnimplementedError`, so an implementation
+that does not know it goes on working.

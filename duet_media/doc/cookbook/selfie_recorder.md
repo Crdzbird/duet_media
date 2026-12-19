@@ -1,81 +1,61 @@
-# Cookbook: Selfie recorder
+# Selfie recorder
 
-A front-camera recorder with a mirrored preview, tap-to-focus,
-long-press AE/AF lock, flash photos, and HEVC clips - driven entirely
-by `DuetCameraController`, so the UI needs no state bookkeeping of its
-own.
-
-## Setup
+The front camera over the whole screen, with a record button, a photo button and
+a timer. The result goes to the gallery.
 
 ```dart
-final controller = DuetCameraController();
+class SelfieRecorder extends StatelessWidget {
+  const SelfieRecorder({super.key});
 
-Future<void> setUp() async {
-  final caps = await controller.media.queryDeviceCapabilities();
-  final front = caps.cameras
-      .firstWhere((c) => c.lensDirection == DuetLensDirection.front);
-  await controller.initialize(
-    mode: SingleCameraMode(cameraId: front.id),
-    primaryResolution: const DuetResolutionConfig(
-      preset: DuetResolutionPreset.fhd1080,
-      stabilization: DuetStabilizationMode.cinematic, // iOS; ON on Android
-    ),
+  Future<void> _stop(DuetCameraController controller) async {
+    final video = await controller.stopRecordingAndAwaitFile();
+    await controller.saveToGallery(video.filePath);
+  }
+
+  @override
+  Widget build(BuildContext context) => DuetCamera(
+    lens: DuetLensDirection.front,
+    fit: DuetPreviewFit.cover,
+    builder: (context, controller) {
+      final isRecording = controller.value.isRecording;
+      return Align(
+        alignment: Alignment.bottomCenter,
+        child: Row(
+          mainAxisAlignment: MainAxisAlignment.center,
+          children: [
+            IconButton(
+              icon: Icon(isRecording ? Icons.stop : Icons.videocam),
+              onPressed: isRecording
+                  ? () => _stop(controller)
+                  : () => controller.startRecording(
+                      codec: DuetVideoCodec.hevc,
+                    ),
+            ),
+            IconButton(
+              icon: const Icon(Icons.camera_alt),
+              onPressed: () =>
+                  controller.takePicture(flash: DuetFlashMode.auto),
+            ),
+          ],
+        ),
+      );
+    },
   );
-  await controller.startPreview();
 }
 ```
 
-## The whole UI off one listenable
+The preview of a front camera is mirrored, as people expect. HEVC makes files about
+half as big as the default H.264.
 
-```dart
-ValueListenableBuilder<DuetCameraValue>(
-  valueListenable: controller,
-  builder: (context, value, _) {
-    if (value.textureIds == null || !value.isPreviewing) {
-      return const CircularProgressIndicator();
-    }
-    return Column(children: [
-      Expanded(
-        child: DuetCameraPreview(
-          media: controller.media,
-          textureIds: value.textureIds!,
-          mirror: true, // selfie convention
-          // Long-press locks AE/AF at the pressed point; the next tap
-          // releases it.
-          onLockChanged: (locked) => debugPrint('AE/AF lock: $locked'),
-        ),
-      ),
-      Row(children: [
-        IconButton(
-          icon: Icon(value.isRecording ? Icons.stop : Icons.videocam),
-          onPressed: value.isRecording
-              ? controller.stopRecording
-              : () => controller.startRecording(
-                    codec: DuetVideoCodec.hevc, // half the file size
-                  ),
-        ),
-        IconButton(
-          icon: const Icon(Icons.camera_alt),
-          onPressed: () =>
-              controller.takePicture(flash: DuetFlashMode.auto),
-        ),
-      ]),
-    ]);
-  },
-)
-```
+On iOS, `saveToGallery` needs `NSPhotoLibraryAddUsageDescription` in `Info.plist`.
 
-Recording state comes from the native session, so a `maxDuration`
-auto-stop or a thermal shutdown flips the button with no extra code.
-When the clip finalizes, `value.lastVideo` carries the file (`filePath`) and a
-ready-made poster frame (`thumbnailPath`) for your gallery tile.
+## Add to it
 
-## Polish
-
-- **Exposure slider**: clamp to `value.activeCamera?.minExposureOffset`
-  / `maxExposureOffset` and call `controller.setExposureOffset(ev)` on
-  drag end.
-- **Cinematic zoom moves**: `controller.setZoom(2.0, ramp:
-  const Duration(milliseconds: 800))` glides instead of jumping.
-- **Timelapse selfies**: `startRecording(timelapseSpeed: 8)` - video
-  only, 8 minutes of getting ready becomes a 1-minute clip.
+- **A time limit:** `startRecording(maxDuration: const Duration(seconds: 30))`. The
+  button changes back by itself, because `controller.value` follows the camera. The
+  file is then in `controller.value.lastVideo`.
+- **A timer:** read `controller.recordingElapsed` once per second.
+- **A steady picture:** give `DuetCamera` a
+  `resolution: DuetResolutionConfig(stabilization: DuetStabilizationMode.cinematic)`.
+- **A slow zoom:** `controller.setZoom(2, ramp: const Duration(milliseconds: 800))`.
+- **A timelapse:** `startRecording(timelapseSpeed: 8)`. It has no sound.

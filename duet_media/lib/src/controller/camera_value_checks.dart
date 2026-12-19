@@ -11,6 +11,12 @@ mixin CameraValueChecks {
   /// The cameras of the device.
   DuetDeviceCapabilities? get capabilities;
 
+  /// The textures of the open session.
+  DuetTextureIds? get textureIds;
+
+  /// Whether two cameras are open.
+  bool get isDualSession => textureIds?.isDualCamera ?? false;
+
   /// Whether a recording is active (running or paused).
   bool get isRecording => state is DuetRecording || state is DuetPaused;
 

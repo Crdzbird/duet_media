@@ -2,13 +2,12 @@
 
 [Back to the README](../README.md)
 
-## Frame streaming
-
-Manual streaming is independent of detection and runs until stopped (or for
-a fixed `duration`):
+Sends camera frames as JPEG pictures, for a server, a second screen or
+`Image.memory`. It is independent of the detection, and runs until you stop it or
+for a fixed `duration`:
 
 ```dart
-await media.startStreaming(
+await controller.startStreaming(
   const DuetStreamConfig(
     camera: DuetDetectionCamera.both, // stream both cameras at once
     fps: 5,
@@ -17,12 +16,12 @@ await media.startStreaming(
   ),
 );
 
-media.streamFrameStream.listen((frame) {
+controller.streamFrameStream.listen((frame) {
   // frame.jpegBytes, frame.cameraId, frame.rotationDegrees
   // ready for Image.memory(...) or upload to a backend
 });
 
-await media.stopStreaming();
+await controller.stopStreaming();
 ```
 
 ### Live frame size
@@ -33,7 +32,7 @@ ratio and the JPEG quality of the live frames on their own, without
 changing what detection analyzes:
 
 ```dart
-await media.startStreaming(
+await controller.startStreaming(
   const DuetStreamConfig(
     fps: 10,
     live: DuetLiveFrameSettings(
@@ -45,7 +44,7 @@ await media.startStreaming(
   ),
 );
 
-media.streamFrameStream.listen((frame) {
+controller.streamFrameStream.listen((frame) {
   // frame.width x frame.height is what was delivered; never assume the
   // request was met. frame.sourceWidth x sourceHeight is the camera
   // output it was cut from, frame.droppedFrames the latest-wins drops.

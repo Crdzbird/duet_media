@@ -59,7 +59,7 @@ final class DuetCameraLifecycle {
   /// delivery.
   Future<void> suspend() async {
     final state = controller.media.state;
-    if (!state.isPreviewing) return;
+    if (!state.isPreviewing || controller.isReplaced) return;
     if (state.isRecording && controller.keepsRecordingInBackground) return;
     _stoppedPreview = true;
     if (state.isRecording) await _attempt(controller.stopRecording);

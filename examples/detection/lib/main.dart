@@ -16,6 +16,7 @@ final class DetectionApp extends StatelessWidget {
   @override
   Widget build(BuildContext context) => MaterialApp(
     title: 'duet_media: detection',
+    debugShowCheckedModeBanner: false,
     theme: ThemeData.dark(useMaterial3: true),
     home: const DetectionPage(),
   );

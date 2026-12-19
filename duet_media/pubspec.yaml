@@ -1,9 +1,25 @@
 name: duet_media
 description: >-
-  Dual-camera capture: simultaneous front+back preview and recording, on-device TFLite detection with auto-actions, composited PiP recording, and frame streaming.
-version: 0.14.0
+  Camera in one widget for Android, iOS and macOS. Photos, video, front and back camera together, frame streaming, and on-device object detection.
+version: 0.15.0
 homepage: https://github.com/Crdzbird/duet_media
-repository: https://github.com/Crdzbird/duet_media
+repository: https://github.com/Crdzbird/duet_media/tree/main/duet_media
+issue_tracker: https://github.com/Crdzbird/duet_media/issues
+topics:
+  - camera
+  - video
+  - photo
+  - object-detection
+  - dual-camera
+screenshots:
+  - description: The duet_media logo
+    path: doc/images/logo.png
+  - description: One camera, recording a video
+    path: doc/images/camera.webp
+  - description: Both cameras, the front one in a corner
+    path: doc/images/dual.webp
+  - description: Boxes around a cat and a table
+    path: doc/images/detection.webp
 
 environment:
   sdk: ^3.12.0
@@ -20,9 +36,9 @@ flutter:
         default_package: duet_media_darwin
 
 dependencies:
-  duet_media_android: ^0.14.0
-  duet_media_darwin: ^0.14.0
-  duet_media_platform_interface: ^0.14.0
+  duet_media_android: ^0.15.0
+  duet_media_darwin: ^0.15.0
+  duet_media_platform_interface: ^0.15.0
   flutter:
     sdk: flutter
 

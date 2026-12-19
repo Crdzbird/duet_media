@@ -13,7 +13,7 @@ in rough order of effect.
 the good combinations are not obvious, `DuetPowerProfile` picks them:
 
 ```dart
-await media.startFrameAnalysis(
+await controller.startFrameAnalysis(
   DuetFrameAnalysisConfig.forProfile(
     DuetPowerProfile.eco,
     modelPath: model,
@@ -64,7 +64,7 @@ This is the single biggest lever, and on a still scene it is the ONLY
 one you need (see the table above).
 
 ```dart
-await media.startFrameAnalysis(
+await controller.startFrameAnalysis(
   DuetFrameAnalysisConfig(
     modelPath: model,
     modelOnMotionOnly: true,
@@ -85,7 +85,7 @@ threads make an inference shorter but use more CPU time, so raise
 `analysisThreads` only when latency matters more than heat:
 
 ```dart
-await media.startFrameAnalysis(
+await controller.startFrameAnalysis(
   DuetFrameAnalysisConfig(
     modelPath: model,
     analysisThreads: 4,        // null = 1 on Android, up to 4 on iOS
@@ -133,7 +133,7 @@ stream into a texture nobody looks at. `previewEnabled: false` stops the
 camera producing those frames at all, leaving only the analysis stream:
 
 ```dart
-await media.initialize(
+await controller.initialize(
   mode: SingleCameraMode(cameraId: back.id),
   previewEnabled: false,
 );

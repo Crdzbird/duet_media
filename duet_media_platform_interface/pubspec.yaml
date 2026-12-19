@@ -1,9 +1,13 @@
 name: duet_media_platform_interface
 description: >-
-  Common platform interface for the duet_media plugin: the contract for dual-camera capture, on-device detection, and frame streaming.
-version: 0.14.0
+  What an implementation of the duet_media camera plugin has to offer, and the classes it shares. Apps add duet_media instead.
+version: 0.15.0
 homepage: https://github.com/Crdzbird/duet_media
-repository: https://github.com/Crdzbird/duet_media
+repository: https://github.com/Crdzbird/duet_media/tree/main/duet_media_platform_interface
+issue_tracker: https://github.com/Crdzbird/duet_media/issues
+topics:
+  - camera
+  - video
 
 environment:
   sdk: ^3.12.0
@@ -13,6 +17,7 @@ dependencies:
   equatable: ^3.0.0
   flutter:
     sdk: flutter
+  meta: ^1.15.0
   plugin_platform_interface: ^2.1.8
 
 dev_dependencies:

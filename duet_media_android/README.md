@@ -1,14 +1,27 @@
 # duet_media_android
 
-[![style: very good analysis][very_good_analysis_badge]][very_good_analysis_link]
+The Android implementation of [`duet_media`](https://pub.dev/packages/duet_media). An
+app gets it with `duet_media` and does not need to name it in its `pubspec.yaml`.
 
-The Android implementation of `duet_media`.
+It uses Camera2, and C++ for the analysis. It needs Android 7 (API 24), and two
+cameras at once need Android 11 and a phone that can do it.
 
-## Usage
+## Permissions
 
-This package is [endorsed][endorsed_link], which means you can simply use `duet_media`
-normally. This package will be automatically included in your app when you do.
+The plugin declares the camera and the microphone, and asks for both when the camera
+opens for the first time. There is nothing to add to your manifest.
 
-[endorsed_link]: https://flutter.dev/docs/development/packages-and-plugins/developing-packages#endorsed-federated-plugin
-[very_good_analysis_badge]: https://img.shields.io/badge/style-very_good_analysis-B22C89.svg
-[very_good_analysis_link]: https://pub.dev/packages/very_good_analysis
+An app that never records sound can take the microphone out again. The question then
+does not mention it:
+
+```xml
+<uses-permission
+    android:name="android.permission.RECORD_AUDIO"
+    tools:node="remove" />
+```
+
+Such an app has to record with `startRecording(audioEnabled: false)`.
+[Recording in the background][background] needs four more permissions, which your app
+declares itself.
+
+[background]: https://github.com/Crdzbird/duet_media/blob/main/duet_media/doc/recording.md#recording-in-the-background

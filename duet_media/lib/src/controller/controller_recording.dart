@@ -85,4 +85,10 @@ abstract class ControllerRecording extends ControllerPhotos {
     required int count,
     Duration timeout = const Duration(seconds: 10),
   }) => media.stopRecordingAndAwaitFiles(count: count, timeout: timeout);
+
+  /// Records for [duration] and completes with the finished file.
+  Future<VideoFileReady> recordFor(
+    Duration duration, {
+    bool audioEnabled = true,
+  }) => media.recordFor(duration, audioEnabled: audioEnabled);
 }

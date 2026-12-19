@@ -2,9 +2,6 @@ import 'package:duet_media/duet_media.dart';
 
 /// Which cameras the running session can analyze or stream.
 extension CameraTargets on DuetCameraValue {
-  /// Whether the session runs two cameras.
-  bool get isDualSession => textureIds?.isDualCamera ?? false;
-
   /// Whether [target] can give results in this session.
   ///
   /// A single session runs one camera. Analysis aimed at the other lens

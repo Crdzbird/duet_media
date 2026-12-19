@@ -16,6 +16,7 @@ final class CameraOnlyApp extends StatelessWidget {
   @override
   Widget build(BuildContext context) => MaterialApp(
     title: 'duet_media: camera only',
+    debugShowCheckedModeBanner: false,
     theme: ThemeData.dark(useMaterial3: true),
     home: const CameraPage(),
   );
