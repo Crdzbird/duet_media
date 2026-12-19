@@ -8,21 +8,14 @@ import 'package:flutter/widgets.dart';
 /// A [DuetCameraPreview] that configures itself from a
 /// [DuetCameraController].
 ///
-/// `DuetCameraPreview` takes its rotation, mirroring, zoom limits and
-/// camera id as parameters, and every app derives them the same way. This
-/// widget does that derivation and rebuilds when the controller changes:
-///
-/// - rotation follows the device rotation and the camera's sensor
-///   orientation;
-/// - front cameras are mirrored;
-/// - pinch zoom is limited to the camera's reported range, and zoom and
-///   the AE/AF lock go through the controller;
-/// - a camera switch updates all of the above.
+/// It keeps the image upright, mirrors front cameras, limits the pinch zoom
+/// to what the camera can do, and follows a camera switch. Use `DuetCamera`
+/// to have the camera opened and closed for you as well.
 ///
 /// ```dart
 /// DuetCameraView(
 ///   controller: controller,
-///   overlay: DuetDetectionOverlay(results: controller.media.analysisStream),
+///   overlay: DuetDetectionOverlay(results: controller.analysisStream),
 /// )
 /// ```
 ///
@@ -32,6 +25,7 @@ final class DuetCameraView extends StatelessWidget {
   const factory DuetCameraView({
     required DuetCameraController controller,
     DuetPreviewCamera camera,
+    DuetPreviewFit fit,
     Widget? overlay,
     Widget placeholder,
     Key? key,
@@ -40,6 +34,7 @@ final class DuetCameraView extends StatelessWidget {
   const DuetCameraView._({
     required this.controller,
     this.camera = DuetPreviewCamera.primary,
+    this.fit = DuetPreviewFit.contain,
     this.overlay,
     this.placeholder = const SizedBox.shrink(),
     super.key,
@@ -50,6 +45,9 @@ final class DuetCameraView extends StatelessWidget {
 
   /// Which camera of the session to show.
   final DuetPreviewCamera camera;
+
+  /// Whether to show the whole image or to fill the space with it.
+  final DuetPreviewFit fit;
 
   /// Stacked over the preview; see [DuetCameraPreview.overlay].
   final Widget? overlay;
@@ -77,6 +75,7 @@ final class DuetCameraView extends StatelessWidget {
         controller: controller,
         textureIds: ids,
         camera: camera,
+        fit: fit,
         cameraId: _isSecondary ? description?.id : null,
         rotationDegrees: description?.uprightRotation(
           value.deviceRotationDegrees,

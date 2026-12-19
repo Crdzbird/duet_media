@@ -1,84 +1,76 @@
-# Cookbook: Dual vlog
+# Dual vlog
 
-Film yourself and the scene at once: both cameras live on screen, and
-one tap records either two synchronized files or a single composited
-picture-in-picture clip.
-
-## Dual session
+Film yourself and what you see at the same time.
 
 ```dart
-final caps = await controller.media.queryDeviceCapabilities();
-if (!caps.supportsDualCamera) {
-  // Fall back to single mode; not all hardware runs two cameras at once.
-  return;
+DuetCamera(
+  dual: true,
+  builder: (context, controller) {
+    final camera = controller.value;
+    return Align(
+      alignment: Alignment.bottomCenter,
+      child: IconButton.filled(
+        icon: Icon(camera.isRecording ? Icons.stop : Icons.videocam),
+        onPressed: camera.isRecording
+            ? () => save(controller)
+            : controller.startRecording,
+      ),
+    );
+  },
+)
+```
+
+Each camera writes its own file, and both have the sound:
+
+```dart
+Future<void> save(DuetCameraController controller) async {
+  final count = controller.value.isDualSession ? 2 : 1;
+  final videos = await controller.stopRecordingAndAwaitFiles(count: count);
+  for (final video in videos) {
+    await controller.saveToGallery(video.filePath);
+  }
 }
-final front = caps.cameras
-    .firstWhere((c) => c.lensDirection == DuetLensDirection.front);
-final back = caps.cameras
-    .firstWhere((c) => c.lensDirection == DuetLensDirection.back);
-
-await controller.initialize(
-  mode: DualCameraMode(frontCameraId: front.id, backCameraId: back.id),
-  // 720p per camera is the reliable dual-mode budget on most devices.
-  primaryResolution:
-      const DuetResolutionConfig(preset: DuetResolutionPreset.hd720),
-  secondaryResolution:
-      const DuetResolutionConfig(preset: DuetResolutionPreset.hd720),
-);
-await controller.startPreview();
 ```
 
-## Two previews
+A phone that cannot run two cameras shows one, so `count` depends on
+`isDualSession`. To hide the feature on such a phone, ask
+`(await controller.queryDeviceCapabilities()).supportsDualCamera`.
+
+## One video instead of two
+
+On Android, the plugin can put both pictures into one video while it records:
 
 ```dart
-Row(children: [
-  Expanded(
-    child: DuetCameraPreview(
-      media: controller.media,
-      textureIds: value.textureIds!,
-      // primary = back camera
-    ),
-  ),
-  Expanded(
-    child: DuetCameraPreview(
-      media: controller.media,
-      textureIds: value.textureIds!,
-      camera: DuetPreviewCamera.secondary,
-      cameraId: front.id, // gestures reach the right lens
-      mirror: true,
-    ),
-  ),
-])
-```
-
-## Recording: two files or one
-
-```dart
-// Two synchronized files, one videoFileReady per camera; the
-// microphone sound is in both (VideoFileReady.hasAudio says so).
-await controller.startRecording();
-
-// OR one composited picture-in-picture file (Android; with sound):
 await controller.startRecording(
-  composite: const DuetCompositeConfig(
-    // defaults: back full-canvas, front inset bottom-right at 30%
-    pipFraction: 0.35,
-  ),
+  composite: const DuetCompositeConfig(pipFraction: 0.35),
 );
 ```
 
-`DuetCompositeConfig(layout: DuetCompositeLayout.sideBySide)` splits
-the canvas instead, one camera above the other in a tall video and next to
-each other in a wide one; `frontIsMain: true` swaps which camera fills it.
-One `videoFileReady` (with a poster `thumbnailPath`) arrives for the
-single composited file.
+The back camera fills the video, and the front camera is in the corner
+`pipPosition`. `frontIsMain: true` swaps them, and
+`layout: DuetCompositeLayout.sideBySide` gives each camera one half. You get one
+file. iOS answers with the error `unsupported`.
 
-Notes:
+## Your own layout
 
-- `DuetCompositeConfig.pipPosition` is the corner that the viewer of the
-  video sees, however the phone was held.
-- Composite is Android-only until the iOS Metal compositor lands; iOS
-  rejects it with `unsupported`, so gate the toggle on `Platform`.
-- Detection works per-camera in dual mode too: pass
-  `camera: DuetDetectionCamera.both` to `startFrameAnalysis` and each
-  result carries its source `cameraId`.
+Two `DuetCameraView`s show the two cameras anywhere you like:
+
+```dart
+final controller = DuetCameraController();
+await controller.startDual();
+
+Row(
+  children: [
+    Expanded(child: DuetCameraView(controller: controller)),
+    Expanded(
+      child: DuetCameraView(
+        controller: controller,
+        camera: DuetPreviewCamera.secondary,
+      ),
+    ),
+  ],
+)
+```
+
+`DuetCamera` uses 720p for each camera, because few phones can do more with two.
+`startDual` takes the sizes as parameters.

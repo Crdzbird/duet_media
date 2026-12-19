@@ -1,74 +1,46 @@
-import 'dart:async';
-
-import 'package:camera_only/camera_actions.dart';
 import 'package:camera_only/camera_buttons.dart';
 import 'package:camera_only/camera_page.dart';
-import 'package:camera_only/runtime_card.dart';
+import 'package:camera_only/camera_status.dart';
+import 'package:camera_only/runtime_label.dart';
 import 'package:duet_media/camera.dart';
+import 'package:duet_media/detection.dart';
 import 'package:material_ui/material_ui.dart';
 
-/// Everything a camera page has to do: create a [DuetCameraController],
-/// start it, show it with [DuetCameraView], and dispose it.
+/// The whole camera: [DuetCamera] asks for the permission, opens the camera,
+/// shows it and closes it. The app only adds its buttons.
 ///
-/// The [DuetCameraLifecycle] releases the camera while the app is hidden.
+/// Another key makes it open the camera anew, here with one camera or both.
+/// The motion analysis is plain C++ and needs no model, so it works in this
+/// app too.
 final class CameraPageState extends State<CameraPage> {
-  final _controller = DuetCameraController();
-  late final _lifecycle = DuetCameraLifecycle(controller: _controller);
-  late final _actions = CameraActions(_controller);
-  String _status = 'Starting...';
+  bool _findsMotion = false;
+  bool _showsBoth = false;
 
-  @override
-  void initState() {
-    super.initState();
-    _lifecycle.attach();
-    unawaited(_run(_actions.start));
-  }
-
-  @override
-  void dispose() {
-    _lifecycle.dispose();
-    unawaited(_controller.dispose());
-    super.dispose();
-  }
-
-  /// Runs [action] and shows its message, or the reason it failed.
-  Future<void> _run(Future<String> Function() action) async {
-    _controller.clearError();
-    final message = await _messageOf(action);
-    if (mounted) setState(() => _status = message);
-  }
-
-  Future<String> _messageOf(Future<String> Function() action) async {
-    try {
-      return await action();
-    } on Object catch (error) {
-      return 'Failed: $error';
-    }
-  }
+  static const _motion = DuetFrameAnalysisConfig(
+    enableHumanDetection: true,
+    motionThreshold: 0.02,
+  );
 
   @override
   Widget build(BuildContext context) => Scaffold(
     appBar: AppBar(title: const Text('Camera only')),
-    body: ValueListenableBuilder(
-      valueListenable: _controller,
-      builder: (context, camera, _) => Column(
-        children: [
-          Expanded(
-            child: Center(child: DuetCameraView(controller: _controller)),
-          ),
-          RuntimeCard(controller: _controller),
-          CameraButtons(
-            camera: camera,
-            onPhoto: () => _run(_actions.takePhoto),
-            onRecord: () => _run(_actions.toggleRecording),
-            onFlip: () => _run(_actions.flip),
-            onAnalysis: () => _run(_actions.toggleMotionAnalysis),
-          ),
-          Padding(
-            padding: const EdgeInsets.fromLTRB(12, 0, 12, 12),
-            child: Text(camera.lastError?.message ?? _status),
-          ),
-        ],
+    body: SafeArea(
+      child: DuetCamera(
+        key: ValueKey(_showsBoth),
+        dual: _showsBoth,
+        analysis: _findsMotion ? _motion : null,
+        builder: (context, controller) => Column(
+          mainAxisAlignment: MainAxisAlignment.end,
+          children: [
+            RuntimeLabel(controller: controller),
+            CameraButtons(
+              controller: controller,
+              onMotion: () => setState(() => _findsMotion = !_findsMotion),
+              onBoth: () => setState(() => _showsBoth = !_showsBoth),
+            ),
+            CameraStatus(camera: controller.value),
+          ],
+        ),
       ),
     ),
   );

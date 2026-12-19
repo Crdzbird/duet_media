@@ -43,7 +43,7 @@ final class CameraPane extends StatelessWidget {
             controller: controller,
             camera: camera,
             overlay: DuetDetectionOverlay(
-              results: controller.media.analysisStream,
+              results: controller.analysisStream,
               cameraId: cameraId,
             ),
           ),

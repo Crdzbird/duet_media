@@ -80,7 +80,7 @@ class DuetCameraRecovery {
 
   /// Does nothing for a session the app had not opened.
   Future<void> _recover(CaptureError trigger) async {
-    if (!controller.value.isInitialized) return;
+    if (!controller.value.isInitialized || controller.isReplaced) return;
     _recovering = true;
     try {
       var delay = backoff;

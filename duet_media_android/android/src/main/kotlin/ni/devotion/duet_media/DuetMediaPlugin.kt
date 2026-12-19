@@ -1,14 +1,13 @@
 package ni.devotion.duet_media
 
-import android.Manifest
 import android.content.Context
-import android.content.pm.PackageManager
 import android.hardware.display.DisplayManager
-import android.os.Build
 import android.os.Handler
 import android.os.Looper
 import android.view.Display
 import io.flutter.embedding.engine.plugins.FlutterPlugin
+import io.flutter.embedding.engine.plugins.activity.ActivityAware
+import io.flutter.embedding.engine.plugins.activity.ActivityPluginBinding
 import io.flutter.view.TextureRegistry
 import java.util.concurrent.Executors
 
@@ -21,12 +20,15 @@ import java.util.concurrent.Executors
  * Heavy camera operations are dispatched to a background executor to avoid
  * blocking the main thread. Pigeon callbacks are always posted back to main.
  */
-class DuetMediaPlugin : FlutterPlugin, DuetMediaHostApi {
+class DuetMediaPlugin : FlutterPlugin, ActivityAware, DuetMediaHostApi {
 
     private var sessionManager: CameraSessionManager? = null
     private var flutterApi: DuetMediaFlutterApi? = null
     private var textureRegistry: TextureRegistry? = null
     private var applicationContext: Context? = null
+
+    private val permissions = PermissionPrompt()
+    private var activityBinding: ActivityPluginBinding? = null
 
     private val executor = Executors.newSingleThreadExecutor()
 
@@ -112,6 +114,28 @@ class DuetMediaPlugin : FlutterPlugin, DuetMediaHostApi {
         galleryExecutor.shutdown()
     }
 
+    override fun onAttachedToActivity(binding: ActivityPluginBinding) {
+        activityBinding = binding
+        permissions.activity = binding.activity
+        binding.addRequestPermissionsResultListener(permissions)
+    }
+
+    override fun onDetachedFromActivityForConfigChanges() = forgetActivity()
+
+    override fun onReattachedToActivityForConfigChanges(binding: ActivityPluginBinding) =
+        onAttachedToActivity(binding)
+
+    override fun onDetachedFromActivity() {
+        forgetActivity()
+        applicationContext?.let(permissions::giveUp)
+    }
+
+    private fun forgetActivity() {
+        activityBinding?.removeRequestPermissionsResultListener(permissions)
+        activityBinding = null
+        permissions.activity = null
+    }
+
     // -------------------------------------------------------------------------
     // DuetMediaHostApi - synchronous (lightweight, safe on main thread)
     // -------------------------------------------------------------------------
@@ -179,20 +203,30 @@ class DuetMediaPlugin : FlutterPlugin, DuetMediaHostApi {
             )
             return
         }
-        // Fail fast with a typed error instead of letting openCamera throw a
-        // raw SecurityException. The host app is responsible for requesting
-        // the permission (see the example, which uses permission_handler).
-        if (!hasPermission(Manifest.permission.CAMERA)) {
-            callback(
-                Result.failure(
-                    FlutterError(
-                        "permission_denied",
-                        "Camera permission not granted",
+        val context = applicationContext ?: return
+        permissions.ensureCamera(context) { isAllowed ->
+            if (!isAllowed) {
+                callback(
+                    Result.failure(
+                        FlutterError("permission_denied", "Camera permission denied"),
                     ),
-                ),
+                )
+                return@ensureCamera
+            }
+            openSession(
+                manager, mode, primaryResolution, secondaryResolution, previewEnabled, callback,
             )
-            return
         }
+    }
+
+    private fun openSession(
+        manager: CameraSessionManager,
+        mode: ApiCameraMode,
+        primaryResolution: ApiResolutionConfig?,
+        secondaryResolution: ApiResolutionConfig?,
+        previewEnabled: Boolean?,
+        callback: (Result<ApiTextureIds>) -> Unit,
+    ) {
         // Any previous session tears down asynchronously first (the
         // old path joined its camera thread here, blocking main up to
         // ~2.3 s on mode switches); fresh textures are then created on the
@@ -264,25 +298,22 @@ class DuetMediaPlugin : FlutterPlugin, DuetMediaHostApi {
         background: ApiBackgroundRecordingConfig?,
         callback: (Result<Unit>) -> Unit,
     ) {
-        // Recording captures audio unless explicitly disabled; only an
-        // audio-enabled recording touches the microphone, so the permission
-        // is only required then (audioEnabled = false skips the audio
-        // source/encoder entirely).
-        if (audioEnabled != false && !hasPermission(Manifest.permission.RECORD_AUDIO)) {
+        val record = {
+            runInBackground(callback) { manager ->
+                manager.startRecording(
+                    outputDirectory, videoBitrate, maxDurationMs, audioEnabled,
+                    videoCodec, engine, timelapseSpeed, composite, background,
+                )
+            }
+        }
+        val context = applicationContext
+        if (audioEnabled == false || context == null) return record()
+        permissions.ensureMicrophone(context) { isAllowed ->
+            if (isAllowed) return@ensureMicrophone record()
             callback(
                 Result.failure(
-                    FlutterError(
-                        "permission_denied",
-                        "Microphone permission not granted",
-                    ),
+                    FlutterError("permission_denied", "Microphone permission denied"),
                 ),
-            )
-            return
-        }
-        runInBackground(callback) { manager ->
-            manager.startRecording(
-                outputDirectory, videoBitrate, maxDurationMs, audioEnabled,
-                videoCodec, engine, timelapseSpeed, composite, background,
             )
         }
     }
@@ -546,17 +577,6 @@ class DuetMediaPlugin : FlutterPlugin, DuetMediaHostApi {
                 mainHandler.post { callback(Result.failure(error)) }
             }
         }
-    }
-
-    /**
-     * Whether [permission] is currently granted. Runtime permissions only
-     * apply on API 23+; on older releases they are granted at install time.
-     */
-    private fun hasPermission(permission: String): Boolean {
-        val ctx = applicationContext ?: return false
-        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.M) return true
-        return ctx.checkSelfPermission(permission) ==
-            PackageManager.PERMISSION_GRANTED
     }
 
     /**

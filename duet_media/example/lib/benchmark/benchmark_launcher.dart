@@ -2,7 +2,6 @@ import 'package:duet_media/duet_media.dart';
 import 'package:duet_media_example/benchmark.dart';
 import 'package:duet_media_example/common/status_line.dart';
 import 'package:duet_media_example/detection_model.dart';
-import 'package:duet_media_example/setup/camera_permissions.dart';
 
 /// Starts the benchmark behind the flask button.
 final class BenchmarkLauncher {
@@ -25,10 +24,6 @@ final class BenchmarkLauncher {
     final capabilities = await media.queryDeviceCapabilities();
     if (_controller.value.isInitialized || capabilities.cameras.isEmpty) {
       _status.value = 'Benchmark needs idle state + cameras';
-      return;
-    }
-    if (!await requestCameraPermissions()) {
-      _status.value = 'Camera/microphone permission denied';
       return;
     }
     await runBenchmark(

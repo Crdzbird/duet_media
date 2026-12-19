@@ -2,48 +2,51 @@
 
 [Back to the README](../README.md)
 
-## Recording and photos
+`controller` is the one that `DuetCamera` gives to its `builder`, or your own
+`DuetCameraController`.
+
+## Photos
 
 ```dart
-// Fixed-length clip, resolved to the finished file.
-final video = await media.recordFor(const Duration(seconds: 10));
+final path = await controller.takePicture(flash: DuetFlashMode.auto);
+```
 
-// Or drive it manually. stopRecording() returns when the platform
-// accepts the stop; the file arrives later, once the container is
-// finalized, stopRecordingAndAwaitFile() waits for it.
-await media.startRecording(
-  videoBitrate: 8_000_000,            // optional, bits/second
-  maxDuration: const Duration(minutes: 5), // optional auto-stop
-);
-await media.pauseRecording();
-await media.resumeRecording();
-final finished = await media.stopRecordingAndAwaitFile();
-print(finished.filePath);
+One every three seconds, until you stop it:
 
-final photoPath = await media.takePicture(jpegQuality: 90);
-
-// Automatic capture: every 3 seconds, or every N frames.
-await media.startAutoCapture(
+```dart
+await controller.startAutoCapture(
   const TimedPhotoCapture(interval: Duration(seconds: 3)),
 );
-await media.stopAutoCapture();
+controller.photoStream.listen((photo) => print(photo.filePath));
 
-// Typed streams for the common cases, no filtering by hand:
-media.videoFileStream.listen((v) => print(v.filePath));
-media.photoStream.listen((p) => print(p.filePath));
-media.errorStream.listen((e) => print('${e.code}: ${e.message}'));
-media.infoStream.listen((i) => print(i.message));   // thermal, downgrades
-
-// Or handle everything in one place:
-media.captureEventStream.listen((event) {
-  switch (event) {
-    case VideoFileReady(:final filePath):  // saved video
-    case PhotoCaptured(:final filePath):   // captured photo
-    case StateChanged(:final stateName):   // lifecycle
-    case CaptureError(:final message):     // errors
-  }
-});
+await controller.stopAutoCapture();
 ```
+
+## Video
+
+```dart
+await controller.startRecording();
+final video = await controller.stopRecordingAndAwaitFile();
+print(video.filePath);
+```
+
+`stopRecording()` returns at once, and the file is finished a moment later.
+`stopRecordingAndAwaitFile()` waits for it. `recordFor(const Duration(seconds: 10))`
+does all three steps.
+
+| Parameter of `startRecording` | What it does |
+|---|---|
+| `maxDuration` | Stops by itself |
+| `codec: DuetVideoCodec.hevc` | Files about half as big |
+| `videoBitrate` | Bits per second, when the default is not right |
+| `audioEnabled: false` | No sound, and no question for the microphone |
+| `timelapseSpeed: 8` | Eight minutes become one |
+| `composite` | Both cameras in one video, see the [dual vlog](cookbook/dual_vlog.md) |
+| `background` | Goes on while the app is hidden, see [below](#recording-in-the-background) |
+
+`pauseRecording()` and `resumeRecording()` keep one file. A recording that ends by
+itself, because of `maxDuration`, heat or a detection, arrives in
+`controller.videoFileStream` like any other, and in `controller.value.lastVideo`.
 
 Every recorded file carries the microphone sound: on both platforms, with
 either Android engine, in both files of a dual camera recording and in a
@@ -53,7 +56,7 @@ whether the finished file holds an audio track with sound in it, so an
 app never has to guess from the platform or the mode:
 
 ```dart
-final video = await media.stopRecordingAndAwaitFile();
+final video = await controller.stopRecordingAndAwaitFile();
 if (!video.hasAudio) print('recorded without sound');
 ```
 
@@ -79,7 +82,7 @@ By default a recording ends when the app leaves the foreground. On
 Android it can survive, via a foreground service:
 
 ```dart
-await media.startRecording(
+await controller.startRecording(
   background: const DuetBackgroundRecording(
     notificationTitle: 'Recording',
     notificationText: 'Tap to return to the app',
@@ -90,9 +93,8 @@ await media.startRecording(
 Android denies camera access to background apps, so this is the only
 supported mechanism, and it requires a visible, ongoing notification.
 The plugin declares the service; **your app must declare the
-permissions**, because Google Play requires a foreground-service
-declaration from every app that requests them, and apps that never
-record in the background should not owe one:
+permissions** in `AndroidManifest.xml`. They are not in the plugin, because Google
+Play asks every app that has them for an explanation:
 
 ```xml
 <uses-permission android:name="android.permission.FOREGROUND_SERVICE" />
@@ -110,33 +112,9 @@ the recording, because Android 12+ forbids starting a camera-type service
 from the background. It stops when the recording ends by any path, including the
 `maxDuration` auto-stop and thermal shutdown.
 
-Also keep your own lifecycle handling from tearing the session down.
-Both halves matter, since restarting a preview you never stopped is just
-as wrong as stopping one you meant to keep:
-
-```dart
-var _keptAlive = false;
-
-@override
-void didChangeAppLifecycleState(AppLifecycleState state) {
-  switch (state) {
-    case AppLifecycleState.paused:
-      if (controller.value.isRecording) {
-        _keptAlive = true; // the service is holding the camera
-        return;
-      }
-      controller.stopPreview();
-    case AppLifecycleState.resumed:
-      if (_keptAlive) {
-        _keptAlive = false;
-        return; // nothing was torn down
-      }
-      controller.startPreview();
-    default:
-      break;
-  }
-}
-```
+`DuetCamera` and `DuetCameraLifecycle` leave such a recording alone when the app is
+hidden. If you handle the app lifecycle yourself, do not stop the preview while
+`controller.keepsRecordingInBackground` is true.
 
 **iOS cannot do this.** AVFoundation suspends capture when an app
 backgrounds and offers no exemption for camera capture. There is no
@@ -155,7 +133,7 @@ finished photo or video into the device gallery and returns its
 identifier:
 
 ```dart
-final id = await media.saveToGallery(
+final id = await controller.saveToGallery(
   path,
   album: 'DuetMedia',            // Pictures/<album> or Movies/<album>
   latitude: lat, longitude: lng, // optional, from YOUR location source

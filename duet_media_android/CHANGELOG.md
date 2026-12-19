@@ -1,3 +1,12 @@
+# 0.15.0
+
+- The plugin asks for the camera and the microphone when the camera opens for the first
+  time, and for the microphone when a recording needs it. Before, opening the camera
+  failed with `permission_denied` unless the app had asked.
+- Photos and recordings wait until the camera is ready. A photo right after `start`
+  failed with "Camera not ready", and so did one while the analysis or a recording
+  started. A recording right after `start` failed with `no_camera`.
+
 # 0.14.0
 
 - No changes. The version follows the other packages.

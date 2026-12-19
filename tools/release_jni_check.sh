@@ -39,6 +39,15 @@ unzip -o -q "$APK" 'classes*.dex' -d "$DEX_DIR"
 DEX_STRINGS="$DEX_DIR/strings.txt"
 strings -a "$DEX_DIR"/classes*.dex > "$DEX_STRINGS"
 
+# LiteRT depends on Google Play libraries that bring WorkManager. It starts with
+# the app, and R8 breaks its database, so the app crashes before the first frame.
+# duet_media_detection leaves those libraries out.
+if grep -q 'androidx[/.]work[/.]' "$DEX_STRINGS"; then
+    echo "FAIL: WorkManager is in the release APK; see duet_media_detection" >&2
+    exit 1
+fi
+echo "ok: no WorkManager in the release APK"
+
 # Positive control: if the class itself is missing or renamed, every
 # method check below would be meaningless.
 if ! grep -q "$CLASS" "$DEX_STRINGS"; then

@@ -15,7 +15,7 @@ final class TimedRecording extends SafeNotifier<int> {
   /// `recordFor` starts, waits, stops, and returns the finished file.
   Future<void> record() => _status.guard('Recording error', () async {
     final duration = Duration(seconds: value);
-    final video = await _controller.media.recordFor(duration);
+    final video = await _controller.recordFor(duration);
     _status.value = 'Recorded ${video.filePath.split('/').last}';
   });
 }

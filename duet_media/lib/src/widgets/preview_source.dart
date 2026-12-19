@@ -13,9 +13,19 @@ extension PreviewSource on DuetCameraPreview {
   int? get textureId => _isPrimary ? textureIds.primary : textureIds.secondary;
 
   /// Width over height of the displayed image.
-  double get aspectRatio => _isPrimary
-      ? textureIds.primaryAspectRatio
-      : textureIds.secondaryAspectRatio;
+  ///
+  /// It counts with the rotation that is applied, not with the orientation of
+  /// the sensor, because the two differ when the display is turned.
+  double get aspectRatio {
+    final width = _isPrimary
+        ? textureIds.primaryWidth
+        : textureIds.secondaryWidth;
+    final height = _isPrimary
+        ? textureIds.primaryHeight
+        : textureIds.secondaryHeight;
+    if (width <= 0 || height <= 0) return 16 / 9;
+    return quarterTurns.isOdd ? height / width : width / height;
+  }
 
   /// Clockwise quarter turns to apply to the texture.
   int get quarterTurns => ((rotationDegrees ?? _orientation) ~/ 90) % 4;

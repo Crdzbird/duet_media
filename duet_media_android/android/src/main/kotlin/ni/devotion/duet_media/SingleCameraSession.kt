@@ -110,12 +110,14 @@ internal class SingleCameraSession(
         }
         val token = Any()
         opening = token
+        unit.commands.opening()
         try {
             opener.open(unit.cameraId, OpenResult(unit, token))
         } catch (e: Exception) {
             val reason = CameraLossReason.fromOpenFailure(e)
             if (reason == null) {
                 opening = null
+                unit.commands.settled()
                 throw e
             }
             lose(reason, "Camera open refused: ${CameraLossReason.describe(reason)}")
@@ -179,6 +181,7 @@ internal class SingleCameraSession(
     private fun onPreviewFailed(message: String) {
         switch.fail("session_error", message)
         manager.sendError("session_error", message, camera.cameraId)
+        if (camera.session == null) camera.commands.settled()
     }
 
     private fun restorePreview() {
@@ -213,7 +216,7 @@ internal class SingleCameraSession(
     override fun startRecording(request: RecordingRequest) {
         thread.run {
             if (request.composite == null) {
-                beginRecording(request)
+                camera.commands.whenOpen { beginRecording(request) }
                 return@run
             }
             val message = "Composite recording requires a dual-camera session"
@@ -223,6 +226,7 @@ internal class SingleCameraSession(
     }
 
     private fun beginRecording(request: RecordingRequest) {
+        if (released) return
         if (camera.device == null) {
             manager.sendError("no_camera", "Camera not opened", camera.cameraId)
             recorder.refused()
@@ -295,15 +299,15 @@ internal class SingleCameraSession(
     )
 
     override fun pauseRecording() {
-        thread.run { recorder.pause() }
+        thread.run { camera.commands.whenOpen(recorder::pause) }
     }
 
     override fun resumeRecording() {
-        thread.run { recorder.resume() }
+        thread.run { camera.commands.whenOpen(recorder::resume) }
     }
 
     override fun stopRecording() {
-        thread.run { endRecording() }
+        thread.run { camera.commands.whenOpen(::endRecording) }
     }
 
     private fun endRecording() {
@@ -317,7 +321,11 @@ internal class SingleCameraSession(
         cameraId: String?,
         options: StillCapture.Options,
         onResult: (Result<String>) -> Unit,
-    ) = thread.runFor(onResult) { takePhoto(options, onResult) }
+    ) = thread.runFor(onResult) {
+        camera.commands.whenSettled {
+            thread.runFor(onResult) { takePhoto(options, onResult) }
+        }
+    }
 
     private fun takePhoto(options: StillCapture.Options, onResult: (Result<String>) -> Unit) {
         val source = camera.photoSource()

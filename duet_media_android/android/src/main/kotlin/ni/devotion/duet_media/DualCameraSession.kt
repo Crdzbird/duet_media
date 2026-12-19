@@ -139,6 +139,7 @@ internal class DualCameraSession(
         }
         val attempt = Opening(units.toMutableSet())
         opening = attempt
+        units.forEach { it.commands.opening() }
         handler.postDelayed({ if (opening === attempt) failOpen() }, OPEN_TIMEOUT_MS)
         units.forEach { if (opening === attempt) open(it, attempt) }
     }
@@ -208,7 +209,11 @@ internal class DualCameraSession(
             it.device?.close()
             it.device = null
         }
+        units.forEach { it.commands.settled() }
     }
+
+    private fun whenOpen(command: () -> Unit) =
+        back.commands.whenOpen { front.commands.whenOpen(command) }
 
     /**
      * One camera is gone, and the session with it: the other one closes too.
@@ -282,11 +287,12 @@ internal class DualCameraSession(
                     "dual recording uses MediaRecorder"
                 manager.sendCaptureEvent(ApiCaptureEvent(type = "info", message = message))
             }
-            beginRecording(request)
+            whenOpen { beginRecording(request) }
         }
     }
 
     private fun beginRecording(request: RecordingRequest) {
+        if (released) return
         val missing = units.firstOrNull { it.device == null }
         if (missing != null) {
             val name = if (missing === back) "Primary" else "Secondary"
@@ -402,15 +408,15 @@ internal class DualCameraSession(
     }
 
     override fun pauseRecording() {
-        thread.run { recorder.pause() }
+        thread.run { whenOpen(recorder::pause) }
     }
 
     override fun resumeRecording() {
-        thread.run { recorder.resume() }
+        thread.run { whenOpen(recorder::resume) }
     }
 
     override fun stopRecording() {
-        thread.run { endRecording() }
+        thread.run { whenOpen(::endRecording) }
     }
 
     private fun endRecording() {
@@ -427,7 +433,9 @@ internal class DualCameraSession(
     ) = thread.runFor(onResult) {
         val unit = unitOf(cameraId)
         if (unit != null) {
-            takePhoto(unit, options, onResult)
+            unit.commands.whenSettled {
+                thread.runFor(onResult) { takePhoto(unit, options, onResult) }
+            }
             return@runFor
         }
         val message = "Unknown cameraId: $cameraId (session cameras: " +

@@ -2,270 +2,191 @@
 
 [Back to the README](../README.md)
 
-## How many cameras, and how many at once
+- [The camera widget](#the-camera-widget)
+- [Your own controller](#your-own-controller)
+- [Which cameras there are](#which-cameras-there-are)
+- [Both cameras](#both-cameras)
+- [Frame rate and size](#frame-rate-and-size)
+- [Zoom, light, focus and exposure](#zoom-light-focus-and-exposure)
+- [When the camera is taken away](#when-the-camera-is-taken-away)
+- [Showing the texture yourself](#showing-the-texture-yourself)
 
-Two different numbers, and they do not track each other:
+## The camera widget
+
+`DuetCamera` does everything a camera screen has to do: it asks for the permission,
+opens the camera, shows it, releases it while the app is hidden, opens it again when
+it was taken away, and closes it.
+
+| Parameter | What it does |
+|---|---|
+| `lens` | The side to open. The back by default |
+| `dual` | Opens both sides, if the device can |
+| `resolution` | Size, frame rate and stabilization |
+| `fit` | Shows the whole picture, or fills the space with it |
+| `analysis`, `onAnalysis` | What to look for, and each result |
+| `builder` | Your buttons, over the picture |
+| `overlayBuilder` | Something else than boxes over the picture |
+| `onReady` | Called once with the controller, to listen to its streams |
+| `errorBuilder`, `placeholder` | What to show without a camera, and before it is open |
+
+`lens`, `dual` and `resolution` are read when the camera opens. To change them, give
+the widget another key:
 
 ```dart
-final caps = await media.queryDeviceCapabilities();
-caps.cameras.length          // how many cameras exist
-caps.maxConcurrentCameras    // how many can run AT ONCE (always >= 1)
-caps.concurrentCameraSets    // which combinations, where the platform says
+DuetCamera(key: ValueKey(showsBoth), dual: showsBoth)
 ```
 
-Measured, to show why the second is reported separately:
+There is one camera session in an app. When a second `DuetCamera` appears, on a new
+page for example, the first one stops, and opens again when the second one is gone.
 
-| Device | `cameras.length` | `maxConcurrentCameras` |
-|---|---|---|
-| Galaxy Tab Active5 Pro | **3** | **1** |
-| Pixel 7 Pro | 2 | 2 |
+## Your own controller
 
-More cameras, fewer simultaneous streams. Never infer one from the
-other, and never assume a device with several lenses can use them
-together.
-
-`cameras` lists **every** camera, including a second one on the same
-side, which `frontCamera`/`backCamera` cannot return, since they give
-you the first. Use `camerasFacing()` when the app offers a choice, and
-`start(cameraId: ...)` to open a specific one:
-
-```dart
-final fronts = caps.camerasFacing(DuetLensDirection.front);
-if (fronts.length > 1) {
-  await controller.start(cameraId: fronts[1].id);   // the other front camera
-}
-```
-
-On Android, `DuetCameraDescription.physicalCameraIds` reports the
-sensors hidden behind a logical multi-camera: a Pixel 7 Pro puts five
-back sensors behind camera `0`. They are informational: this plugin
-cannot open an individual physical sensor.
-
-Always check `queryDeviceCapabilities().supportsDualCamera` before using
-`DualCameraMode`: the plugin throws a `PlatformException` with code
-`DUAL_CAMERA_NOT_SUPPORTED` if the device cannot handle it. Object
-detection has the same rule and its own flag:
-`queryDeviceCapabilities().supportsObjectDetection` is false when the
-app did not add `duet_media_detection`, and model loading then fails
-rather than crashing.
-
-## The controller
-
-`DuetCameraController` is a `ValueListenable<DuetCameraValue>` that
-mirrors the native session into one listenable, recording/preview flags
-come from the native state stream (so auto-stops, thermal stops and
-detection-triggered recordings are reflected without app bookkeeping),
-capture events land as `lastError`/`lastInfo`/`lastPhotoPath`/
-`lastVideoPath`/`lastVideo`, and control calls (zoom, torch, EV, locks) track their
-last value:
+Use a `DuetCameraController` when the camera has to live outside of a widget:
 
 ```dart
 final controller = DuetCameraController();
-await controller.initialize(mode: SingleCameraMode(cameraId: back.id));
-await controller.startPreview();
+await controller.start(lens: DuetLensDirection.front);
+```
 
-ValueListenableBuilder<DuetCameraValue>(
+`DuetCameraView(controller: controller)` shows it, with the right rotation, shape and
+gestures. Call `dispose()` at the end.
+
+The controller is a `ValueNotifier`. Its value has the state of the camera, as native
+code reports it, so a recording that stopped by itself shows like any other:
+
+```dart
+ValueListenableBuilder(
   valueListenable: controller,
-  builder: (context, value, _) => Column(children: [
-    if (value.textureIds != null)
-      DuetCameraPreview(
-        media: controller.media,
-        textureIds: value.textureIds!,
-      ),
-    value.isRecording
-        ? IconButton(
-            icon: const Icon(Icons.stop),
-            onPressed: controller.stopRecording,
-          )
-        : IconButton(
-            icon: const Icon(Icons.fiber_manual_record),
-            onPressed: controller.startRecording,
-          ),
-  ]),
-);
-```
-
-`DuetMedia` is the API below the controller, also available as
-`controller.media`. It can be used on its own:
-
-```dart
-import 'package:duet_media/duet_media.dart';
-
-final media = DuetMedia();
-
-// 1. Discover cameras and dual-camera support.
-final caps = await media.queryDeviceCapabilities();
-final back = caps.backCamera!;          // also: frontCamera, cameraById(id)
-
-// 2. Initialize (single camera here; see below for dual).
-final textures = await media.initialize(
-  mode: SingleCameraMode(cameraId: back.id),
-);
-
-// 3. Start preview and render the texture.
-await media.startPreview();
-// Texture(textureId: textures.primary) in your widget tree
-```
-
-## Dual camera
-
-```dart
-if (caps.supportsDualCamera) {
-  final front = caps.cameras
-      .firstWhere((c) => c.lensDirection == DuetLensDirection.front);
-  final textures = await media.initialize(
-    mode: DualCameraMode(frontCameraId: front.id, backCameraId: back.id),
-    primaryResolution:
-        const DuetResolutionConfig(preset: DuetResolutionPreset.hd720),
-    secondaryResolution:
-        const DuetResolutionConfig(preset: DuetResolutionPreset.hd720),
-  );
-  await media.startPreview();
-  // textures.primary (back) and textures.secondary (front)
-}
-```
-
-## Frame rate
-
-`fps` is a session-creation knob: it pins the sensor cadence (Android AE
-target range, iOS frame durations) and is the rate recordings are muxed
-at, so a 60 fps session produces a genuine 60 fps file rather than one
-that claims 30 and plays back at half speed.
-
-```dart
-final caps = await media.queryDeviceCapabilities();
-final back = caps.cameras.firstWhere(
-  (c) => c.lensDirection == DuetLensDirection.back,
-);
-
-await media.initialize(
-  mode: SingleCameraMode(cameraId: back.id),
-  primaryResolution: DuetResolutionConfig(
-    fps: (back.maxFps ?? 30) >= 60 ? 60 : 30,
-  ),
-);
-```
-
-Check `maxFps` first: asking for more than a camera sustains is not an
-error: the platform simply keeps the rate it can deliver. `maxHighSpeedFps`
-reports the device's slow-motion ceiling (120/240 on many flagships): those rates need a dedicated high-speed capture session that cannot run
-the analysis stream, which this plugin does not create. Dual mode runs at
-30: two concurrent streams are already at the hardware's limit.
-
-## Camera controls
-
-```dart
-await media.setTorch(true);                 // torch on (back camera)
-await media.setZoom(2.0);                   // clamped to supported range
-await media.setFocusPoint(const Offset(0.5, 0.5)); // tap-to-focus (normalized)
-await media.setExposurePoint(const Offset(0.5, 0.3));
-await media.setFocusPoint(null);            // back to continuous AF
-```
-
-All controls accept an optional `cameraId` to target a camera in dual mode.
-
-## Orientation
-
-`DuetTextureIds` carries each camera's sensor orientation, and
-`deviceRotationStream` emits display-rotation changes. Keep previews upright
-with:
-
-```dart
-// back:  (sensorOrientation - displayRotation + 360) % 360
-// front: (sensorOrientation + displayRotation) % 360, then mirror
-RotatedBox(
-  quarterTurns: rotationDegrees ~/ 90,
-  child: Texture(textureId: textures.primary),
-);
-```
-
-On Android 9 and older Flutter already turns the texture by the sensor
-orientation and `textures.texturesAreUpright` is true. Leave the sensor
-orientation out of the rotation there.
-
-`DuetCameraView` does all of this for you. It reads the rotation, the lens, the
-zoom range and the active camera from a `DuetCameraController` and
-rebuilds when any of them changes:
-
-```dart
-DuetCameraView(
-  controller: controller,
-  overlay: DuetDetectionOverlay(results: controller.media.analysisStream),
+  builder: (context, camera, _) =>
+      Text(camera.isRecording ? 'Recording' : 'Ready'),
 )
 ```
 
-The same rule is available on its own as
-`camera.uprightRotation(displayRotation)` and `camera.isFrontFacing`.
-
-## Lifecycle
-
-```dart
-await media.stopPreview();
-await media.dispose(); // release everything; initialize() to reuse
-```
-
-`DuetCameraLifecycle` follows the app lifecycle for a controller: when
-the app is hidden it finalizes a running recording and stops the preview,
-and when the app returns it starts the preview again. A recording started
-with a `background` configuration is left running.
+Two helpers do what `DuetCamera` does by itself:
 
 ```dart
 final lifecycle = DuetCameraLifecycle(controller: controller)..attach();
-// in dispose():
+final recovery = DuetCameraRecovery(controller: controller)..start();
+
+// at the end
 lifecycle.dispose();
+recovery.dispose();
 ```
 
-## Automatic recovery
+`DuetCameraLifecycle` finishes a running recording when the app is hidden. A
+recording that was started with `background` goes on.
 
-Cameras die mid-session: unplugged, claimed by another app, or shut
-down by the OS under thermal pressure. The native sessions emit typed
-events for all of these (`camera_disconnected`, `camera_error`,
-`camera_pressure_shutdown`); `DuetCameraRecovery` turns them into the
-documented reaction so your app does not need its own state machine:
+`controller.media` is a `DuetMedia`, the API without the state. It has a few rarely
+needed calls more, and it can be used alone.
+
+## Which cameras there are
 
 ```dart
-final recovery = DuetCameraRecovery(
-  controller: controller,
-  onRecovering: (attempt) => showSnack('Reconnecting... ($attempt)'),
-  // Analysis/streaming configs are app-specific, so restart them here.
-  onRecovered: () => controller.startFrameAnalysis(myConfig),
-  onGaveUp: (error) => showError(error.message),
-)..start();
+final device = await controller.queryDeviceCapabilities();
+device.cameras                  // every camera
+device.maxConcurrentCameras     // how many can run at once, at least 1
+device.supportsDualCamera       // whether front and back can
+device.supportsObjectDetection  // whether the app has a model runtime
 ```
 
-Each attempt tries the **soft** fix first (`startPreview`, sufficient
-for Android disconnects, which drop the session to `initialized`), then
-escalates to a **hard** re-initialize replaying your last `initialize`
-call, with doubling backoff up to `maxAttempts`. iOS
-`camera_interrupted`/`camera_runtime_error` are excluded by default,
-because the platform resumes those itself.
+This needs no permission. The number of cameras does not tell how many can run
+together: a Galaxy Tab Active5 Pro has three and runs one, a Pixel 7 Pro has two and
+runs both.
 
-### Why the camera went away
-
-A lost or refused camera arrives as `CameraUnavailable`, a
-`CaptureError` with a typed `reason`, and a camera that is free again
-arrives as `CameraAvailable`, a `CaptureInfo`:
+A device can have two cameras on one side. `lens` opens the first, and an id opens
+any of them:
 
 ```dart
-media.cameraUnavailableStream.listen((lost) {
-  switch (lost.reason) {
-    case DuetCameraLossReason.disabled:
-      showCameraOff('Camera blocked while the screen is locked');
-    case _ when lost.reason.isContention:
-      showCameraOff('Camera in use by another app');
-    case _:
-      showCameraOff(lost.message);
-  }
+final fronts = device.camerasFacing(DuetLensDirection.front);
+await controller.start(cameraId: fronts.last.id);
+```
+
+On Android, `physicalCameraIds` names the lenses behind one camera. They are for
+information, and the system chooses between them when you zoom.
+
+## Both cameras
+
+`DuetCamera(dual: true)` or `controller.startDual()`. Check `supportsDualCamera`
+first: `startDual` throws a `StateError` on a device that cannot, and `DuetCamera`
+opens one camera. The [dual vlog](cookbook/dual_vlog.md) has the layouts and the
+recording.
+
+In a dual session, every control takes the `cameraId` it is for, and the back camera
+is the default.
+
+## Frame rate and size
+
+```dart
+DuetCamera(
+  resolution: const DuetResolutionConfig(
+    preset: DuetResolutionPreset.uhd2160,
+    fps: 60,
+  ),
+)
+```
+
+A camera that cannot do this uses the closest it can. `maxFps` of a camera tells what
+to expect. The rate also applies to the recording, so a 60 fps session gives a real
+60 fps video. Two cameras run at 30 fps, and 120 or 240 fps slow motion
+(`maxHighSpeedFps`) is not supported.
+
+## Zoom, light, focus and exposure
+
+```dart
+await controller.setZoom(2);
+await controller.setTorch(enabled: true);
+await controller.setExposureOffset(-1);
+await controller.setFocusPoint(const Offset(0.5, 0.5));
+await controller.setFocusPoint(null);
+await controller.setFocusMode(DuetFocusMode.locked);
+```
+
+Points go from 0 to 1 in the picture as you see it, and `null` is automatic again.
+`controller.value.zoomRange` has the limits for a slider. The preview already has the
+gestures: pinch to zoom, tap to focus, long press to lock, double tap to reset.
+
+macOS has none of these controls.
+
+## When the camera is taken away
+
+Another app, the lock screen, a cable or heat can take the camera. `DuetCamera` opens
+it again, and so does `DuetCameraRecovery`: it starts the preview, builds the session
+again if that is not enough, and gives up after three attempts. Analysis and streaming
+are yours to start again in `onRecovered`. `DuetCamera` does it for its `analysis`.
+
+To tell the user why, listen to the reason:
+
+```dart
+controller.media.cameraUnavailableStream.listen((lost) {
+  showMessage(switch (lost.reason) {
+    DuetCameraLossReason.disabled => 'The camera is blocked for now',
+    final reason when reason.isContention => 'Another app uses the camera',
+    _ => lost.message,
+  });
 });
-media.cameraAvailableStream.listen((_) => controller.startPreview());
 ```
 
-`disabled` means the system refused the camera by policy: the app is
-covered (keyguard, screen saver) without a camera foreground service, a
-device policy disables the camera, or sensor privacy is on; reopen once
-the app is visible. On Android, `CameraAvailable` follows a loss to
-another client
-(`disconnected`, `inUse`, `maxCamerasInUse`) once the camera service
-reports the camera free; on a Pixel, face unlock opens the front camera
-on every wake and closes it again after unlocking. On iOS it is sent when
-a session interruption ends.
+`disabled` means that the system does not allow the camera: the screen is locked, a
+policy forbids it, or the privacy switch is on. `cameraAvailableStream` tells when the
+camera is free again. On a Pixel, face unlock takes the front camera for a moment each
+time the phone wakes up.
+
+## Showing the texture yourself
+
+`DuetCameraView` is all that most apps need. For a `Texture` of your own,
+`initialize` gives you its id, and the picture has to be turned like this:
+
+```dart
+// back camera:  (sensorOrientation - displayRotation + 360) % 360
+// front camera: (sensorOrientation + displayRotation) % 360, then mirrored
+final turn = camera.uprightRotation(controller.value.deviceRotationDegrees);
+
+RotatedBox(
+  quarterTurns: turn ~/ 90,
+  child: Texture(textureId: controller.value.textureIds!.primary),
+)
+```
+
+On Android 9 and older, Flutter already turns the texture by the orientation of the
+sensor. `textureIds.texturesAreUpright` is true there, and only the rotation of the
+display is left to apply.

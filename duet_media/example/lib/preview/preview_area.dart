@@ -1,5 +1,4 @@
 import 'package:duet_media/duet_media.dart';
-import 'package:duet_media_example/common/camera_targets.dart';
 import 'package:duet_media_example/preview/camera_pane.dart';
 import 'package:material_ui/material_ui.dart';
 

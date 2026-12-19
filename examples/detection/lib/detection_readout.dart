@@ -5,19 +5,13 @@ import 'package:material_ui/material_ui.dart';
 /// What the detection sees, and what it costs.
 final class DetectionReadout extends StatefulWidget {
   const factory DetectionReadout({
-    required DuetMedia media,
-    required bool isAnalyzing,
+    required DuetCameraController controller,
     Key? key,
   }) = DetectionReadout._;
 
-  const DetectionReadout._({
-    required this.media,
-    required this.isAnalyzing,
-    super.key,
-  });
+  const DetectionReadout._({required this.controller, super.key});
 
-  final DuetMedia media;
-  final bool isAnalyzing;
+  final DuetCameraController controller;
 
   @override
   State<DetectionReadout> createState() => DetectionReadoutState();

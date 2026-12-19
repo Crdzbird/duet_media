@@ -4,32 +4,23 @@ import 'package:flutter/foundation.dart' show ValueNotifier;
 
 export 'controller/duet_camera_value.dart';
 
-/// A [ValueNotifier]-based controller for duet_media, mirroring the
-/// official camera plugin's ergonomics: one listenable [value] carries
-/// everything a camera UI renders, so widgets rebuild off a single
-/// `ValueListenableBuilder` instead of hand-wiring five streams and
-/// tracking recording flags themselves.
+/// Drives a camera and publishes everything a camera screen shows.
+///
+/// `DuetCamera` creates one for you. Create your own to open the camera
+/// yourself, and show it with `DuetCameraView`:
 ///
 /// ```dart
 /// final controller = DuetCameraController();
-/// await controller.initialize(
-///   mode: SingleCameraMode(cameraId: back.id),
-/// );
-/// await controller.startPreview();
-/// // ...
-/// ValueListenableBuilder<DuetCameraValue>(
-///   valueListenable: controller,
-///   builder: (context, value, _) => value.isRecording
-///       ? StopButton(onPressed: controller.stopRecording)
-///       : RecordButton(onPressed: controller.startRecording),
-/// );
+/// await controller.start();
+/// final photo = await controller.takePicture();
 /// ```
 ///
-/// Lifecycle flags come from the NATIVE state stream, so auto-stops
-/// (max duration, thermal, detection windows) are reflected without any
-/// app-side bookkeeping - the class of bugs the hand-rolled example
-/// state suffered from. The raw `DuetMedia` streams stay available via
-/// [media] for power users; using both at once is fine.
+/// It is a [ValueNotifier], so a widget that listens to it is always right.
+/// The state comes from native code: a recording that stopped by itself, or
+/// that a detection started, shows in [value] like any other.
+///
+/// [media] has the same features without the state, and some rarely needed
+/// ones more. Using both at once is fine.
 class DuetCameraController extends ControllerControls {
   /// Creates a controller. Optionally wraps an existing [media] facade
   /// (a fresh one is created otherwise).

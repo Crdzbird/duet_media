@@ -1,3 +1,32 @@
+# 0.15.0
+
+The release that makes the plugin easy to start with.
+
+- **`DuetCamera`** is a camera in one widget. It asks for the permission, opens the
+  camera, shows it, releases it while the app is hidden, opens it again when it was
+  taken away, and closes it. `dual: true` shows both cameras, and `analysis` finds
+  objects and draws their boxes, also after a flip.
+- **Android asks for the permissions by itself**, as iOS and macOS did. An app that
+  already asks keeps working, and the plugin then asks nothing.
+- **A photo or a recording right after `start` works on Android.** It waits for the
+  camera now, as on iOS, and no longer fails.
+- The preview has the right shape on iOS held upright, where it was stretched, and on
+  both platforms after the screen turns.
+- `DuetPreviewFit.cover` fills the space with the picture, in `DuetCamera`,
+  `DuetCameraView` and `DuetCameraPreview`.
+- `detectionModelFromAsset` gives the path of a model in the assets.
+- The controller has the streams (`analysisStream`, `errorStream`, `photoStream`,
+  `videoFileStream`, `infoStream`, `streamFrameStream`), `recordFor` and
+  `queryDeviceCapabilities`, so `controller.media` is rarely needed. Its value has
+  `isDualSession`.
+- A controller no longer closes the camera of another one that was opened later. A new
+  camera page used to go black when the old one closed. A controller that is disposed
+  while it opens closes the camera again.
+- `lastError` has the code of a failed `initialize`, and its message without the name
+  of the exception.
+- New README, guides, recipes and example apps. The examples do not need
+  `permission_handler` now.
+
 # 0.14.0
 
 - No change in the code. `baselines/libraries-0.14.md` compares this version with

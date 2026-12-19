@@ -12,7 +12,7 @@ final class StreamFrames extends SafeNotifier<Map<String, DuetStreamFrame>> {
 
   StreamFrames._(this._controller) : super(const {}) {
     _source = _currentSource;
-    _frames = _controller.media.streamFrameStream.listen(_onFrame);
+    _frames = _controller.streamFrameStream.listen(_onFrame);
     _controller.addListener(_onCamera);
   }
 

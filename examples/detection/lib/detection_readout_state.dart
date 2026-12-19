@@ -17,12 +17,15 @@ final class DetectionReadoutState extends State<DetectionReadout> {
   String _lastSeen = '-';
   DuetCameraPerfStats? _perf;
 
+  bool get _isAnalyzing => widget.controller.value.isAnalyzing;
+
   @override
   void initState() {
     super.initState();
-    final media = widget.media;
-    _results = media.analysisStream.listen(_onResult);
-    _photos = media.photoStream.listen((_) => setState(() => _autoPhotos++));
+    _results = widget.controller.analysisStream.listen(_onResult);
+    _photos = widget.controller.photoStream.listen(
+      (_) => setState(() => _autoPhotos++),
+    );
     const second = Duration(seconds: 1);
     _clock = Timer.periodic(second, (_) => unawaited(_readPerf()));
   }
@@ -44,9 +47,9 @@ final class DetectionReadoutState extends State<DetectionReadout> {
 
   /// A failed read keeps the previous numbers.
   Future<void> _readPerf() async {
-    if (!widget.isAnalyzing) return;
+    if (!_isAnalyzing) return;
     try {
-      final stats = await widget.media.getPerfStats();
+      final stats = await widget.controller.getPerfStats();
       if (mounted) setState(() => _perf = stats.firstOrNull);
     } on Exception catch (_) {}
   }
@@ -65,7 +68,7 @@ final class DetectionReadoutState extends State<DetectionReadout> {
     return Column(
       children: [
         Text(
-          'boxes: ${widget.isAnalyzing ? _boxes : 0}    last: $_lastSeen    '
+          'boxes: ${_isAnalyzing ? _boxes : 0}    last: $_lastSeen    '
           'auto-photos: $_autoPhotos',
         ),
         if (perf != null)

@@ -9,8 +9,7 @@
 /// ```dart
 /// import 'package:duet_media/camera.dart';
 ///
-/// final controller = DuetCameraController();
-/// await controller.start();
+/// const DuetCamera()
 /// ```
 library;
 
@@ -71,6 +70,7 @@ export 'src/duet_camera_recovery.dart';
 export 'src/duet_media.dart';
 export 'src/extensions/duet_camera_orientation.dart';
 export 'src/extensions/duet_recording_state_checks.dart';
+export 'src/widgets/camera/duet_camera.dart';
 export 'src/widgets/duet_camera_preview.dart';
 export 'src/widgets/duet_camera_view.dart';
 export 'src/widgets/duet_preview_orientation.dart';

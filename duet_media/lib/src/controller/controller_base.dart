@@ -1,24 +1,17 @@
 import 'dart:async';
 
+import 'package:duet_media/src/controller/controller_ownership.dart';
 import 'package:duet_media/src/controller/duet_camera_value.dart';
-import 'package:duet_media/src/duet_media.dart';
 import 'package:duet_media_platform_interface/duet_media_platform_interface.dart';
-import 'package:flutter/foundation.dart' show ValueNotifier, mustCallSuper;
+import 'package:flutter/foundation.dart' show mustCallSuper;
 
 /// Keeps the value of a camera up to date with what native code reports.
-abstract class ControllerBase extends ValueNotifier<DuetCameraValue> {
-  /// Creates the base with the values of a camera that is not open.
-  ControllerBase() : super(const DuetCameraValue.uninitialized());
-
-  /// The wrapped facade. Its streams stay usable next to the controller.
-  DuetMedia get media;
-
+abstract class ControllerBase extends ControllerOwnership {
   final List<StreamSubscription<void>> _subscriptions = [];
-  bool _isDisposed = false;
 
   /// Changes the value with [transform], unless the controller is disposed.
   void update(DuetCameraValue Function(DuetCameraValue value) transform) {
-    if (_isDisposed) return;
+    if (isDisposed) return;
     value = transform(value);
   }
 
@@ -61,19 +54,18 @@ abstract class ControllerBase extends ValueNotifier<DuetCameraValue> {
   /// Clears [DuetCameraValue.lastError].
   void clearError() => update((v) => v.copyWith(lastError: null));
 
-  /// Tears the session down and resets [value]. The controller cannot be
-  /// reused afterwards (create a new one), matching [ValueNotifier]'s
-  /// dispose contract.
+  /// Closes the session, unless another controller has opened one since. This
+  /// controller cannot be used again.
   @override
   Future<void> dispose() async {
-    if (_isDisposed) return;
-    _isDisposed = true;
+    if (isDisposed) return;
+    final closes = giveUpCamera();
     for (final subscription in _subscriptions) {
       await subscription.cancel();
     }
     _subscriptions.clear();
     try {
-      await media.dispose();
+      if (closes) await media.dispose();
     } finally {
       super.dispose();
     }
