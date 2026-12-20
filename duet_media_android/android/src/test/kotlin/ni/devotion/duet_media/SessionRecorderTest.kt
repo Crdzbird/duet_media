@@ -1,5 +1,6 @@
 package ni.devotion.duet_media
 
+import android.media.MediaRecorder
 import android.view.Surface
 import java.io.File
 import kotlin.io.path.createTempDirectory
@@ -71,6 +72,16 @@ internal class SessionRecorderTest {
         verify(events).onRecordingEnded()
         assertFalse(recorder.isBusy)
         assertNull(recorder.current)
+    }
+
+    @Test
+    fun `one encoder that needs a quiet camera is enough`() {
+        fun recording(vararg engines: RecordingEngine) = ActiveRecording(
+            engines.map { ActiveRecording.Take(it, file("x.mp4"), "0") }, emptyMap(),
+        )
+        val platform = MediaRecorderEngine(mock(MediaRecorder::class.java))
+        assertFalse(recording(platform, platform).needsQuietCamera)
+        assertTrue(recording(platform, Engine()).needsQuietCamera)
     }
 
     @Test

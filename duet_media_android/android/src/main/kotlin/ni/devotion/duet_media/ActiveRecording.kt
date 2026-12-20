@@ -17,6 +17,9 @@ internal class ActiveRecording(
 
     fun surfaceOf(cameraId: String): Surface = surfaces.getValue(cameraId)
 
+    /** See [RecordingEngine.needsQuietCamera]. */
+    val needsQuietCamera: Boolean get() = takes.any { it.engine.needsQuietCamera }
+
     fun start() = takes.forEach { it.engine.start() }
 
     fun pause() = takes.forEach { it.engine.pause() }

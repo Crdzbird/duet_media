@@ -1,7 +1,9 @@
 package ni.devotion.duet_media
 
+import android.Manifest
 import android.content.ContentValues
 import android.content.Context
+import android.content.pm.PackageManager
 import android.media.MediaScannerConnection
 import android.net.Uri
 import android.os.Build
@@ -117,6 +119,12 @@ internal object GallerySaver {
         isVideo: Boolean,
         album: String,
     ): String {
+        val permission = Manifest.permission.WRITE_EXTERNAL_STORAGE
+        if (context.checkSelfPermission(permission) != PackageManager.PERMISSION_GRANTED) {
+            throw SecurityException(
+                "saving to the gallery on Android 9 and older needs the permission $permission",
+            )
+        }
         @Suppress("DEPRECATION")
         val baseDir = Environment.getExternalStoragePublicDirectory(
             if (isVideo) Environment.DIRECTORY_MOVIES else Environment.DIRECTORY_PICTURES,

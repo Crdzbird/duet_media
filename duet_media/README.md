@@ -95,7 +95,9 @@ IconButton(
 )
 ```
 
-On iOS, saving to the gallery also needs `NSPhotoLibraryAddUsageDescription`.
+Saving to the gallery also needs `NSPhotoLibraryAddUsageDescription` on iOS, and the
+permission `WRITE_EXTERNAL_STORAGE` on Android 9 and older, which your app has to ask
+for.
 
 ## Both cameras at once
 
