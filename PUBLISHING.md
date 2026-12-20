@@ -1,22 +1,18 @@
 # Publishing
 
-## Before the first release
+A published version can be retracted for seven days, and never deleted. So run the
+example on an Android phone and on an iPhone before a larger release: the emulator has
+no real lenses, and the iOS simulator has no camera at all.
 
-- [ ] Make the GitHub repository public. The README on pub.dev takes its pictures and
-      its links from there, and pub.dev checks that the address works.
-- [ ] Decide who owns the packages on pub.dev: an account, or a
-      [verified publisher](https://dart.dev/tools/pub/verified-publishers).
-- [ ] Run the example on an Android phone and on an iPhone. The emulator has no real
-      lenses, and the iOS simulator has no camera at all.
-
-A published version can be retracted for seven days, and never deleted.
+The packages belong to the pub.dev account of the author. The README there takes its
+pictures and links from this repository, which has to stay public for that.
 
 ## Every release
 
 1. Set the version, and write an entry in each `CHANGELOG.md`:
 
    ```bash
-   tools/set_version.sh 0.15.0
+   tools/set_version.sh 1.0.0
    ```
 
 2. Check everything that needs no device:

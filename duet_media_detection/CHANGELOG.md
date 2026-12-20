@@ -1,3 +1,7 @@
+# 1.0.0
+
+The first stable release. Nothing changes since 0.15.0.
+
 # 0.15.0
 
 - **A release build for Android no longer crashes when it starts.** LiteRT 2 brings

@@ -1,7 +1,7 @@
 name: duet_media_detection
 description: >-
   Adds object detection to the duet_media camera plugin. Brings the LiteRT (TensorFlow Lite) runtime to Android, iOS and macOS, without any setup.
-version: 0.15.0
+version: 1.0.0
 homepage: https://github.com/Crdzbird/duet_media
 repository: https://github.com/Crdzbird/duet_media/tree/main/duet_media_detection
 issue_tracker: https://github.com/Crdzbird/duet_media/issues

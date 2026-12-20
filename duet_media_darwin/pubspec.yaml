@@ -1,7 +1,7 @@
 name: duet_media_darwin
 description: >-
   The iOS and macOS implementation of the duet_media camera plugin, with AVFoundation and native analysis. Apps add duet_media instead.
-version: 0.15.0
+version: 1.0.0
 homepage: https://github.com/Crdzbird/duet_media
 repository: https://github.com/Crdzbird/duet_media/tree/main/duet_media_darwin
 issue_tracker: https://github.com/Crdzbird/duet_media/issues
@@ -27,7 +27,7 @@ flutter:
         sharedDarwinSource: true
 
 dependencies:
-  duet_media_platform_interface: ^0.15.0
+  duet_media_platform_interface: ^1.0.0
   flutter:
     sdk: flutter
 
