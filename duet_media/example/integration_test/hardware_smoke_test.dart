@@ -92,8 +92,8 @@ void main() {
       );
       expect(
         galleryId,
-        startsWith('content://'),
-        reason: 'scoped save must return a content URI',
+        anyOf(startsWith('content://'), startsWith('file://')),
+        reason: 'Android 10 and newer give a content URI, older ones a file',
       );
     }
 

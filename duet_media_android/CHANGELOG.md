@@ -9,6 +9,10 @@
   smaller one that works. The preview opened before, but every recording failed, for
   example at 1080p with a 640x480 front camera. `DuetTextureIds` has the size in use,
   and `maxSingleResolution` only counts sizes that can be encoded.
+- Stopping a recording no longer crashes on phones with an old camera driver, which
+  mostly run Android 9 or older. The recorder went away while the camera still wrote its
+  last frames.
+- `saveToGallery` names the permission that is missing on Android 9 and older.
 - A flip to a camera with another size, and a dual session that goes smaller, report the
   new size of the preview.
 - A recording that is stopped before it started reports `recording_failed`. Nothing

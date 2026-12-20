@@ -69,6 +69,10 @@ internal class DualCameraSession(
     private var opening: Opening? = null
     private var released = false
 
+    /** The recording whose last frames are on the way. */
+    private var ending: ActiveRecording? = null
+    private val isEnding get() = ending != null && ending === recorder.current
+
     /** The cameras whose recording session is ready, while one starts. */
     private val readyToRecord = mutableSetOf<CameraUnit>()
 
@@ -263,6 +267,7 @@ internal class DualCameraSession(
     }
 
     private fun rebuildSession(unit: CameraUnit) {
+        if (isEnding) return
         val recording = recorder.current
         if (recording == null) {
             showPreview(unit)
@@ -272,12 +277,14 @@ internal class DualCameraSession(
     }
 
     override fun stopPreview() {
-        thread.run {
-            if (opening != null) cancelOpen()
-            still.fail("Preview stopped during the capture")
-            units.forEach { it.closeSession(dropPending = !recorder.isBusy) }
-            manager.sendStateChanged("initialized")
-        }
+        thread.run { if (isEnding) whenOpen(::closeSessions) else closeSessions() }
+    }
+
+    private fun closeSessions() {
+        if (opening != null) cancelOpen()
+        still.fail("Preview stopped during the capture")
+        units.forEach { it.closeSession(dropPending = !recorder.isBusy) }
+        manager.sendStateChanged("initialized")
     }
 
     override fun startRecording(request: RecordingRequest) {
@@ -420,10 +427,29 @@ internal class DualCameraSession(
     }
 
     private fun endRecording(forApp: Boolean = false) {
-        if (recorder.isRunning) units.forEach { it.stopFrames() }
-        if (!recorder.stop(forApp)) return
-        manager.sendStateChanged("previewing")
-        restorePreviews()
+        if (isEnding) return
+        if (!recorder.isRunning) {
+            recorder.stop(forApp)
+            return
+        }
+        val recording = recorder.current ?: return
+        ending = recording
+        val writing = units.toMutableSet()
+        units.forEach { unit ->
+            unit.stopFrames(recording) {
+                writing -= unit
+                if (writing.isEmpty()) finishRecording()
+            }
+        }
+    }
+
+    private fun finishRecording() {
+        if (isEnding && recorder.stop()) {
+            ending = null
+            manager.sendStateChanged("previewing")
+            restorePreviews()
+        }
+        units.forEach { it.commands.opened() }
     }
 
     override fun takePicture(
@@ -643,9 +669,9 @@ internal class DualCameraSession(
         opening = null
         autoCapture.stop()
         detections.clear()
-        recorder.close()
         still.fail("Camera session released")
         units.forEach { it.close() }
+        recorder.close()
         stopSharedAnalysis()
     }
 

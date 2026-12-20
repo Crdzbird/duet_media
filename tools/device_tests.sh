@@ -36,7 +36,8 @@ fi
 
 (
   while true; do
-    for p in CAMERA RECORD_AUDIO POST_NOTIFICATIONS; do
+    for p in CAMERA RECORD_AUDIO POST_NOTIFICATIONS READ_EXTERNAL_STORAGE \
+      WRITE_EXTERNAL_STORAGE; do
       adb -s "$DEVICE" shell pm grant "$APP_ID" "android.permission.$p" \
         >/dev/null 2>&1 || true
     done

@@ -90,6 +90,14 @@ internal class CameraUnit(
 
     private val giveUpWaiting = Runnable { commands.settled() }
 
+    private val giveUpWrites = Runnable { writes.ended() }
+
+    private val writes: CameraWrites = CameraWrites(
+        post = { handler.post(it) },
+        arm = { handler.postDelayed(giveUpWrites, WRITES_TIMEOUT_MS) },
+        disarm = { handler.removeCallbacks(giveUpWrites) },
+    )
+
     /** What the app asked for while this camera was not ready. */
     val commands: PendingCommands = PendingCommands(
         arm = { handler.postDelayed(giveUpWaiting, SETTLE_TIMEOUT_MS) },
@@ -194,11 +202,16 @@ internal class CameraUnit(
                         streams.forEach(request::addTarget)
                         feed.attach(request, analysis, required = streams.isEmpty())
                         controls.repeat(configured, request)
+                        writes.began()
                         events.onRunning()
                     } catch (e: Exception) {
                         events.onFailed("Session closed: ${e.message}")
                     }
                     settle(mine)
+                }
+
+                override fun onReady(ready: CameraCaptureSession) {
+                    if (ready === session) writes.paused()
                 }
 
                 override fun onConfigureFailed(failed: CameraCaptureSession) {
@@ -212,12 +225,22 @@ internal class CameraUnit(
     }
 
     /**
-     * Stops the camera writing to its outputs, until the next session starts.
-     *
-     * Comes before a recorder stops: a camera that still writes to a recorder
-     * that is gone can take seconds to let go of its session.
+     * Stops the camera writing to its outputs, until the next session starts,
+     * and runs [command], which ends [recording]. When the recorder or the
+     * camera cannot take late frames, that is after the last one; see
+     * [CameraWrites]. What the app asks for in between waits for [commands].
      */
-    fun stopFrames() {
+    fun stopFrames(recording: ActiveRecording, command: () -> Unit) {
+        commands.opening()
+        stopRepeating()
+        if (recording.needsQuietCamera || profile.isLegacy) {
+            writes.whenEnded(command)
+            return
+        }
+        command()
+    }
+
+    private fun stopRepeating() {
         try {
             session?.stopRepeating()
         } catch (_: CameraAccessException) {
@@ -242,6 +265,7 @@ internal class CameraUnit(
         if (dropPending) generation++
         session?.close()
         session = null
+        writes.ended()
         controls.forgetRequest()
     }
 
@@ -286,5 +310,8 @@ internal class CameraUnit(
 
         /** Longer than any camera takes, so a command never waits forever. */
         const val SETTLE_TIMEOUT_MS = 5_000L
+
+        /** Longer than the frames on the way take, and short for the app. */
+        const val WRITES_TIMEOUT_MS = 500L
     }
 }

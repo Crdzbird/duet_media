@@ -3,6 +3,7 @@ package ni.devotion.duet_media
 import android.content.Context
 import android.hardware.camera2.CameraCharacteristics
 import android.hardware.camera2.CameraManager
+import android.hardware.camera2.CameraMetadata
 
 /**
  * What one camera says about itself: which way it faces and how its sensor is
@@ -31,6 +32,15 @@ internal class CameraProfile(
             }
         } catch (_: Exception) {
             fallbackLens
+        }
+
+    /** Whether the camera has an old driver, which Android translates for. */
+    val isLegacy: Boolean
+        get() = try {
+            characteristics().get(CameraCharacteristics.INFO_SUPPORTED_HARDWARE_LEVEL) ==
+                CameraMetadata.INFO_SUPPORTED_HARDWARE_LEVEL_LEGACY
+        } catch (_: Exception) {
+            false
         }
 
     /** Clockwise mounting angle of the sensor, in degrees. */

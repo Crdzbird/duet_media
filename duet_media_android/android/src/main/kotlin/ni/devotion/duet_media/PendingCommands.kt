@@ -38,6 +38,15 @@ internal class PendingCommands(
         arm()
     }
 
+    /** The camera takes recordings again, but may still have no session. */
+    fun opened() {
+        isOpening = false
+        val (ready, later) = waiting.partition { !it.needsSession || !isSettling }
+        waiting.clear()
+        waiting += later
+        ready.forEach(::runNow)
+    }
+
     /** The camera runs, or it will not: runs what has waited, in its order. */
     fun settled() {
         isOpening = false

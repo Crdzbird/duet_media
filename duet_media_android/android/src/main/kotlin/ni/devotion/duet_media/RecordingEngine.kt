@@ -26,6 +26,13 @@ internal interface RecordingEngine {
     /** The Surface the camera renders recording frames into. */
     val surface: Surface
 
+    /**
+     * Whether the camera must write nothing any more when this stops; see
+     * [CameraWrites]. `MediaRecorder` handles late frames on its own, and
+     * stops faster while some still come.
+     */
+    val needsQuietCamera: Boolean get() = true
+
     /** Starts encoding. Called once, from the capture session callback. */
     fun start()
 
@@ -63,6 +70,8 @@ internal class MediaRecorderEngine(
 ) : RecordingEngine {
 
     override val surface: Surface get() = recorder.surface
+
+    override val needsQuietCamera: Boolean get() = false
 
     override fun start() = recorder.start()
 

@@ -63,6 +63,10 @@ internal class SingleCameraSession(
     private var opening: Any? = null
     private var released = false
 
+    /** The recording whose last frames are on the way. */
+    private var ending: ActiveRecording? = null
+    private val isEnding get() = ending != null && ending === recorder.current
+
     private val owner = object : CameraUnit.Owner {
         override val isDual = false
         override val keepsReader get() = recorder.isBusy
@@ -160,7 +164,7 @@ internal class SingleCameraSession(
         opening = null
         camera.device = null
         switch.fail(code, message)
-        endRecording()
+        finishRecording()
         recorder.abandonStart()
         camera.close()
         autoCapture.stop()
@@ -195,6 +199,7 @@ internal class SingleCameraSession(
     }
 
     private fun rebuildSession() {
+        if (isEnding) return
         val recording = recorder.current
         if (recording == null) {
             showPreview()
@@ -205,12 +210,19 @@ internal class SingleCameraSession(
 
     override fun stopPreview() {
         thread.run {
-            opening = null
-            switch.fail("session_error", "Preview stopped during camera switch")
-            still.fail("Preview stopped during the capture")
-            camera.closeSession(dropPending = !recorder.isBusy)
-            manager.sendStateChanged("initialized")
+            afterRecording {
+                opening = null
+                switch.fail("session_error", "Preview stopped during camera switch")
+                still.fail("Preview stopped during the capture")
+                camera.closeSession(dropPending = !recorder.isBusy)
+                manager.sendStateChanged("initialized")
+            }
         }
+    }
+
+    /** Runs [command] now, or when a recording that ends has ended. */
+    private fun afterRecording(command: () -> Unit) {
+        if (isEnding) camera.commands.whenOpen(command) else command()
     }
 
     override fun startRecording(request: RecordingRequest) {
@@ -311,8 +323,22 @@ internal class SingleCameraSession(
     }
 
     private fun endRecording(forApp: Boolean = false) {
-        if (recorder.isRunning) camera.stopFrames()
-        if (!recorder.stop(forApp)) return
+        if (isEnding) return
+        if (!recorder.isRunning) {
+            recorder.stop(forApp)
+            return
+        }
+        val recording = recorder.current ?: return
+        ending = recording
+        camera.stopFrames(recording) {
+            if (isEnding) finishRecording()
+            camera.commands.opened()
+        }
+    }
+
+    private fun finishRecording() {
+        if (!recorder.stop()) return
+        ending = null
         manager.sendStateChanged("previewing")
         restorePreview()
     }
@@ -443,14 +469,16 @@ internal class SingleCameraSession(
     }
 
     override fun switchCamera(cameraId: String, onResult: (Result<Unit>) -> Unit) =
-        thread.runFor(onResult) {
-            val refusal = refusalToSwitch(cameraId)
-            if (refusal != null || cameraId == camera.cameraId) {
-                onResult(refusal?.let { Result.failure(it) } ?: Result.success(Unit))
-                return@runFor
-            }
-            replaceCamera(cameraId, onResult)
+        thread.runFor(onResult) { afterRecording { switchNow(cameraId, onResult) } }
+
+    private fun switchNow(cameraId: String, onResult: (Result<Unit>) -> Unit) {
+        val refusal = refusalToSwitch(cameraId)
+        if (refusal != null || cameraId == camera.cameraId) {
+            onResult(refusal?.let { Result.failure(it) } ?: Result.success(Unit))
+            return
         }
+        replaceCamera(cameraId, onResult)
+    }
 
     private fun refusalToSwitch(cameraId: String): FlutterError? {
         val cameras = context.getSystemService(Context.CAMERA_SERVICE) as CameraManager
@@ -533,10 +561,10 @@ internal class SingleCameraSession(
         opening = null
         autoCapture.stop()
         detections.clear()
-        recorder.close()
         still.fail("Camera session released")
         switch.fail("session_error", "Session released")
         camera.close()
+        recorder.close()
     }
 
     private fun quitWhenSettled() {

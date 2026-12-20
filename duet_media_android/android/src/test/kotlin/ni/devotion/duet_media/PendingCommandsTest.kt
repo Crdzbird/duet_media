@@ -72,4 +72,16 @@ internal class PendingCommandsTest {
         assertEquals(listOf("next"), ran)
         assertEquals(listOf("broken"), errors)
     }
+
+    @Test
+    fun aRecordingGoesOnWhenTheLastOneEndedAndAPhotoWaits() {
+        commands.opening()
+        commands.whenSettled { ran += "photo" }
+        commands.whenOpen { ran += "recording" }
+        commands.opened()
+        assertEquals(listOf("recording"), ran)
+        commands.whenOpen { ran += "stop" }
+        commands.settled()
+        assertEquals(listOf("recording", "stop", "photo"), ran)
+    }
 }
