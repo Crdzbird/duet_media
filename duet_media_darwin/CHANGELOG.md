@@ -1,3 +1,7 @@
+# 1.0.0
+
+The first stable release. Nothing changes since 0.15.0.
+
 # 0.15.0
 
 - iOS reports the orientation of the camera with the textures. It said 0, so a preview

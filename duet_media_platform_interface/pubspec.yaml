@@ -1,7 +1,7 @@
 name: duet_media_platform_interface
 description: >-
   What an implementation of the duet_media camera plugin has to offer, and the classes it shares. Apps add duet_media instead.
-version: 0.15.1
+version: 1.0.0
 homepage: https://github.com/Crdzbird/duet_media
 repository: https://github.com/Crdzbird/duet_media/tree/main/duet_media_platform_interface
 issue_tracker: https://github.com/Crdzbird/duet_media/issues

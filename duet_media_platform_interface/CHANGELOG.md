@@ -1,4 +1,6 @@
-# 0.15.1
+# 1.0.0
+
+The first stable release.
 
 - `CaptureInfo.previewSize` tells when the preview of a camera has another size, which
   Android sends after a flip and when a dual session goes smaller.

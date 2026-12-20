@@ -1,4 +1,8 @@
-# 0.15.1
+# 1.0.0
+
+The first stable release. The API is the one of 0.15, and from now on only a major
+version changes it in a way that breaks an app. `DuetRecordingEngine.mediaCodec` stays
+experimental and may change in a minor version.
 
 - `stopRecordingAndAwaitFile` and `stopRecordingAndAwaitFiles` fail at once when the
   recording never started, with the code and the message of the reason. They waited
@@ -7,8 +11,9 @@
   when a dual session goes smaller. It was stretched when the two cameras had
   different shapes.
 - Android: closing a camera without a visible preview no longer crashes, and a
-  resolution that the device cannot record falls back to one it can. See
-  `duet_media_android` 0.15.1.
+  resolution that the device cannot record falls back to one it can.
+- Android: stopping a recording no longer crashes on phones with an old camera driver.
+  The changelog of `duet_media_android` has the details.
 
 # 0.15.0
 

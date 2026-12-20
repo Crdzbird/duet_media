@@ -1,4 +1,6 @@
-# 0.15.1
+# 1.0.0
+
+The first stable release.
 
 - Closing a camera whose preview was never shown no longer crashes on Android 9 and
   older, and on Huawei phones with Android 10. It happened with

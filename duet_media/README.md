@@ -206,9 +206,12 @@ Step by step: a [selfie recorder](doc/cookbook/selfie_recorder.md), a
 
 ## Status
 
-Before 1.0, a minor version may change the API; the [changelog](CHANGELOG.md) says
-how. The tests run on an Android emulator, in the iOS simulator and on a Mac. If
-something is different on your phone, please
+The API is stable: only a major version breaks it, and the [changelog](CHANGELOG.md)
+says how. `DuetRecordingEngine.mediaCodec` is still experimental.
+
+On Android, the tests run on a Pixel 7 Pro and on emulators. On iOS they run in the
+simulator, which has no camera, so a first look on your own iPhone is worth it. If
+something is different there, please
 [open an issue](https://github.com/Crdzbird/duet_media/issues).
 
 MIT license. The cat in the pictures is Chelsea, by Stefan van der Walt (CC0).
