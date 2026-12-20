@@ -21,6 +21,7 @@ it was taken away, and closes it.
 |---|---|
 | `lens` | The side to open. The back by default |
 | `dual` | Opens both sides, if the device can |
+| `audioEnabled` | False for an app without sound, which never asks for the microphone |
 | `resolution` | Size, frame rate and stabilization |
 | `fit` | Shows the whole picture, or fills the space with it |
 | `analysis`, `onAnalysis` | What to look for, and each result |
@@ -29,7 +30,7 @@ it was taken away, and closes it.
 | `onReady` | Called once with the controller, to listen to its streams |
 | `errorBuilder`, `placeholder` | What to show without a camera, and before it is open |
 
-`lens`, `dual` and `resolution` are read when the camera opens. To change them, give
+`lens`, `dual`, `audioEnabled` and `resolution` are read when the camera opens. To change them, give
 the widget another key:
 
 ```dart

@@ -3,7 +3,7 @@ import 'dart:ui' show Offset;
 import 'package:duet_media/src/duet_camera_controller.dart';
 import 'package:duet_media/src/duet_media.dart';
 import 'package:duet_media_platform_interface/duet_media_platform_interface.dart'
-    show DuetExposureMode, DuetFocusMode;
+    show DuetExposureMode, DuetFocusMode, quietly;
 
 /// Where a `DuetCameraPreview` sends its gestures: through the bound
 /// [controller] when there is one, so the controller's tracked value stays
@@ -11,7 +11,8 @@ import 'package:duet_media_platform_interface/duet_media_platform_interface.dart
 ///
 /// A gesture handler builds one of these before its first `await`, so every
 /// call of one gesture reaches the same camera even when the preview is
-/// rebuilt with a different one midway.
+/// rebuilt with a different one midway. A gesture that the camera refuses is no
+/// error for the app, so its calls are made [quietly].
 final class PreviewCameraTarget {
   /// Creates a target for the camera identified by [cameraId] (null is the
   /// primary camera).
@@ -42,22 +43,25 @@ final class PreviewCameraTarget {
   double? get trackedZoom => cameraId == null ? controller?.value.zoom : null;
 
   /// Sets the zoom level.
-  Future<void> setZoom(double zoom) {
-    final bound = controller;
-    if (bound != null) return bound.setZoom(zoom, cameraId: cameraId);
-    return media.setZoom(zoom, cameraId: cameraId);
-  }
+  Future<void> setZoom(double zoom) => quietly(
+    () =>
+        controller?.setZoom(zoom, cameraId: cameraId) ??
+        media.setZoom(zoom, cameraId: cameraId),
+  );
 
   /// Moves the focus metering point.
   Future<void> setFocusPoint(Offset point) =>
-      media.setFocusPoint(point, cameraId: cameraId);
+      quietly(() => media.setFocusPoint(point, cameraId: cameraId));
 
   /// Moves the exposure metering point.
   Future<void> setExposurePoint(Offset point) =>
-      media.setExposurePoint(point, cameraId: cameraId);
+      quietly(() => media.setExposurePoint(point, cameraId: cameraId));
 
   /// Locks or releases focus and exposure together.
-  Future<void> setLocked({required bool locked}) async {
+  Future<void> setLocked({required bool locked}) =>
+      quietly(() => _setLocked(locked: locked));
+
+  Future<void> _setLocked({required bool locked}) async {
     final focus = locked ? DuetFocusMode.locked : DuetFocusMode.auto;
     final exposure = locked ? DuetExposureMode.locked : DuetExposureMode.auto;
     final bound = controller;

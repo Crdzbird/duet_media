@@ -26,6 +26,9 @@ abstract class ControllerStart extends ControllerSession {
   /// await controller.start(cameraId: fronts.last.id);   // the other one
   /// ```
   ///
+  /// With [audioEnabled] false nobody is asked for the microphone, and every
+  /// recording is silent.
+  ///
   /// Throws [StateError] when the device has no camera facing [lens], or
   /// when [cameraId] is not a camera this device reports. Check
   /// `capabilities.hasFrontCamera` first if a missing front camera is
@@ -35,6 +38,7 @@ abstract class ControllerStart extends ControllerSession {
     String? cameraId,
     DuetResolutionConfig? resolution,
     bool previewEnabled = true,
+    bool audioEnabled = true,
   }) async {
     final capabilities = await media.queryDeviceCapabilities();
     final camera = cameraId != null
@@ -53,6 +57,7 @@ abstract class ControllerStart extends ControllerSession {
       mode: SingleCameraMode(cameraId: camera.id),
       primaryResolution: resolution,
       previewEnabled: previewEnabled,
+      audioEnabled: audioEnabled,
     );
     await startPreview();
   }
@@ -66,6 +71,7 @@ abstract class ControllerStart extends ControllerSession {
   Future<void> startDual({
     DuetResolutionConfig? resolution,
     DuetResolutionConfig? secondaryResolution,
+    bool audioEnabled = true,
   }) async {
     final capabilities = await media.queryDeviceCapabilities();
     final back = capabilities.backCamera;
@@ -77,6 +83,7 @@ abstract class ControllerStart extends ControllerSession {
       mode: DualCameraMode(frontCameraId: front.id, backCameraId: back.id),
       primaryResolution: resolution,
       secondaryResolution: secondaryResolution,
+      audioEnabled: audioEnabled,
     );
     await startPreview();
   }

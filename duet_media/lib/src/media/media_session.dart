@@ -39,16 +39,21 @@ abstract class MediaSession extends MediaStreams {
   /// no UI. The texture id is still returned but stays black - do not
   /// render it. Android single-camera only; iOS feeds preview and
   /// analysis from one output, so the flag has no effect there.
+  ///
+  /// Set [audioEnabled] false for an app without sound: nobody is asked for
+  /// the microphone, and every recording of the session is silent.
   Future<DuetTextureIds> initialize({
     required DuetCameraMode mode,
     DuetResolutionConfig? primaryResolution,
     DuetResolutionConfig? secondaryResolution,
     bool previewEnabled = true,
+    bool audioEnabled = true,
   }) => platform.initialize(
     mode: mode,
     primaryResolution: primaryResolution,
     secondaryResolution: secondaryResolution,
     previewEnabled: previewEnabled,
+    audioEnabled: audioEnabled,
   );
 
   /// Starts the camera preview.

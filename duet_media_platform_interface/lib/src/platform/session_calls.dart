@@ -14,11 +14,15 @@ abstract interface class SessionCalls {
   /// For [SingleCameraMode], only [primaryResolution] is used.
   /// For [DualCameraMode], [secondaryResolution] defaults to
   /// [primaryResolution] if not provided.
+  ///
+  /// With [audioEnabled] false, the session never uses the microphone: nobody
+  /// is asked for it, and every recording is silent.
   Future<DuetTextureIds> initialize({
     required DuetCameraMode mode,
     DuetResolutionConfig? primaryResolution,
     DuetResolutionConfig? secondaryResolution,
     bool previewEnabled = true,
+    bool audioEnabled = true,
   });
 
   /// Starts the camera preview, emitting frames to the registered textures.

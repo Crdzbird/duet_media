@@ -17,13 +17,14 @@ import 'package:flutter/widgets.dart';
 /// ```
 ///
 /// It releases the camera while the app is hidden and opens it again when the
-/// system took it away. [lens], [dual] and [resolution] are read when the
-/// camera opens; give the widget another [key] to open it differently.
+/// system took it away. [lens], [dual], [audioEnabled] and [resolution] are
+/// read when it opens; give the widget another [key] to open it differently.
 final class DuetCamera extends StatefulWidget {
   /// Creates a camera that fills the space it is given.
   const factory DuetCamera({
     DuetLensDirection lens,
     bool dual,
+    bool audioEnabled,
     DuetResolutionConfig? resolution,
     DuetPreviewFit fit,
     DuetFrameAnalysisConfig? analysis,
@@ -40,6 +41,7 @@ final class DuetCamera extends StatefulWidget {
   const DuetCamera._({
     this.lens = DuetLensDirection.back,
     this.dual = false,
+    this.audioEnabled = true,
     this.resolution,
     this.fit = DuetPreviewFit.contain,
     this.analysis,
@@ -58,6 +60,9 @@ final class DuetCamera extends StatefulWidget {
   /// Opens both sides, with the front one in a corner. A device that cannot
   /// do that opens [lens] alone.
   final bool dual;
+
+  /// False for an app without sound: it never asks for the microphone.
+  final bool audioEnabled;
 
   /// Size and frame rate: 1080p by default, and 720p with [dual].
   final DuetResolutionConfig? resolution;

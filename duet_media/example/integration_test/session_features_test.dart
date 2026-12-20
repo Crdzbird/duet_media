@@ -52,6 +52,13 @@ Future<void> _preview(DuetMedia media) async {
 
 int _size(String path) => File(path).lengthSync();
 
+/// The codes of [errors]. A call that fails on purpose is in the stream too, a
+/// moment after it throws.
+Future<List<String>> _codes(List<String> errors) async {
+  await Future<void>.delayed(const Duration(milliseconds: 100));
+  return [for (final error in errors) error.split(':').first];
+}
+
 Matcher _platformError(String code) =>
     isA<PlatformException>().having((e) => e.code, 'code', code);
 
@@ -79,7 +86,10 @@ void main() {
         media.takePicture(cameraId: 'none'),
         dual ? throwsA(isA<PlatformException>()) : completes,
       );
-      expect(errors, isEmpty);
+      expect(await _codes(errors), [
+        DuetErrorCode.photoCaptureFailed,
+        if (dual) DuetErrorCode.invalidCameraId,
+      ]);
     });
 
     testWidgets('$mode: automatic photos', (tester) async {
@@ -128,7 +138,7 @@ void main() {
       );
       await Future<void>.delayed(const Duration(milliseconds: 500));
       expect(_size(await media.takePicture()), greaterThan(1000));
-      expect(errors, isEmpty);
+      expect(await _codes(errors), [DuetErrorCode.invalidCameraId]);
     });
 
     testWidgets('$mode: pause, photo and stop of a recording', (tester) async {
@@ -215,7 +225,10 @@ void main() {
           throwsA(_platformError('unsupported')),
         );
       }
-      expect(errors, isEmpty);
+      expect(await _codes(errors), [
+        DuetErrorCode.noCamera,
+        if (dual) DuetErrorCode.unsupported,
+      ]);
     });
   }
 

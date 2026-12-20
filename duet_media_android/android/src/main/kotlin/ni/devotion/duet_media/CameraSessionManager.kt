@@ -123,6 +123,10 @@ class CameraSessionManager(
     @Volatile
     var displayRotationDegrees: Int = 0
 
+    /** Whether the app opened the camera with sound. Without, nothing records it. */
+    @Volatile
+    var hasSound: Boolean = true
+
     // -------------------------------------------------------------------------
     // Public API called from DuetMediaPlugin
     // -------------------------------------------------------------------------
@@ -357,7 +361,7 @@ class CameraSessionManager(
     ) {
         val session = activeSession
         if (session == null) {
-            onResult(Result.failure(IllegalStateException("No active session")))
+            onResult(Result.failure(FlutterError("no_camera", "No active session")))
             return
         }
         val options = StillCapture.Options(jpegQuality = jpegQuality, flashMode = flashMode)
@@ -451,7 +455,7 @@ class CameraSessionManager(
         if (session == null) {
             onResult(
                 Result.failure(
-                    FlutterError("no_session", "No active camera session"),
+                    FlutterError("no_camera", "No active camera session"),
                 ),
             )
             return

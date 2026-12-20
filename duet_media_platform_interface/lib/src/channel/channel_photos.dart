@@ -9,14 +9,14 @@ mixin ChannelPhotos on ChannelPlatform {
     String? cameraId,
     int? jpegQuality,
     DuetFlashMode flash = DuetFlashMode.off,
-  }) => hostApi.takePicture(cameraId, jpegQuality, flash.name);
+  }) => send(() => hostApi.takePicture(cameraId, jpegQuality, flash.name));
 
   @override
   Future<void> startAutoCapture(DuetPhotoCaptureConfig config) =>
-      hostApi.startAutoCapture(config.toApi());
+      send(() => hostApi.startAutoCapture(config.toApi()));
 
   @override
-  Future<void> stopAutoCapture() => hostApi.stopAutoCapture();
+  Future<void> stopAutoCapture() => send(() => hostApi.stopAutoCapture());
 
   @override
   Future<String> saveToGallery(
@@ -24,5 +24,5 @@ mixin ChannelPhotos on ChannelPlatform {
     String? album,
     double? latitude,
     double? longitude,
-  }) => hostApi.saveToGallery(filePath, album, latitude, longitude);
+  }) => send(() => hostApi.saveToGallery(filePath, album, latitude, longitude));
 }

@@ -61,7 +61,7 @@ internal class DualCameraSession(
         autoStop = recorder.autoStop,
         now = SystemClock::elapsedRealtime,
         canRecord = { !recorder.isBusy },
-        record = { beginRecording(detectionRecording(context, it)) },
+        record = { beginRecording(detectionRecording(context, it, manager.hasSound)) },
     )
     private val opener = CameraOpener(context, handler) { quitWhenSettled() }
 
@@ -466,7 +466,7 @@ internal class DualCameraSession(
         }
         val message = "Unknown cameraId: $cameraId (session cameras: " +
             "${back.cameraId}, ${front.cameraId})"
-        onResult(Result.failure(IllegalArgumentException(message)))
+        onResult(Result.failure(FlutterError("invalid_camera_id", message)))
     }
 
     private fun takePhoto(
@@ -476,7 +476,7 @@ internal class DualCameraSession(
     ) {
         val source = unit.photoSource()
         if (source == null) {
-            onResult(Result.failure(IllegalStateException("Camera not ready: ${unit.cameraId}")))
+            onResult(Result.failure(FlutterError("no_camera", "Camera not ready: ${unit.cameraId}")))
             return
         }
         still.take(source, options, onResult)

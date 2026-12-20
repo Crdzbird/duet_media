@@ -47,7 +47,8 @@ final class CameraSessionCoordinator {
     func initialize(
         mode: ApiCameraMode,
         primaryResolution: ApiResolutionConfig?,
-        secondaryResolution: ApiResolutionConfig?
+        secondaryResolution: ApiResolutionConfig?,
+        hasSound: Bool
     ) throws -> ApiTextureIds {
         // Dispose any existing session first
         disposeInternal()
@@ -62,7 +63,8 @@ final class CameraSessionCoordinator {
                 width: resolution.width,
                 height: resolution.height,
                 fps: primaryResolution.map { Int($0.fps) },
-                stabilization: primaryResolution?.stabilization
+                stabilization: primaryResolution?.stabilization,
+                hasSound: hasSound
             )
         case .dual:
             let dualRes = resolveResolution(secondaryResolution, defaultPreset: .hd720)
@@ -73,7 +75,8 @@ final class CameraSessionCoordinator {
                 height: resolution.height,
                 secondaryWidth: dualRes.width,
                 secondaryHeight: dualRes.height,
-                stabilization: primaryResolution?.stabilization
+                stabilization: primaryResolution?.stabilization,
+                hasSound: hasSound
             )
         }
         // Replay the current display rotation so the new session computes
@@ -290,9 +293,8 @@ final class CameraSessionCoordinator {
         )
     }
 
-    private static func noActiveSessionError() -> NSError {
-        NSError(domain: "DuetMedia", code: -1,
-                userInfo: [NSLocalizedDescriptionKey: "No active session"])
+    private static func noActiveSessionError() -> PigeonError {
+        PigeonError(code: "no_camera", message: "No active session", details: nil)
     }
 
     func startAutoCapture(config: ApiAutoCaptureConfig) {
@@ -379,7 +381,7 @@ final class CameraSessionCoordinator {
 
     private func initializeSingleCamera(
         cameraId: String, width: Int, height: Int,
-        fps: Int?, stabilization: String?
+        fps: Int?, stabilization: String?, hasSound: Bool
     ) throws -> ApiTextureIds {
         let texture = FlutterCameraTexture()
         let textureId = onMainSync { textureRegistry.register(texture) }
@@ -396,7 +398,8 @@ final class CameraSessionCoordinator {
             width: width,
             height: height,
             targetFps: fps,
-            stabilization: stabilization
+            stabilization: stabilization,
+            hasSound: hasSound
         )
         activeSession = session
 
@@ -415,11 +418,15 @@ final class CameraSessionCoordinator {
         height: Int,
         secondaryWidth: Int,
         secondaryHeight: Int,
-        stabilization: String?
+        stabilization: String?,
+        hasSound: Bool
     ) throws -> ApiTextureIds {
         guard AVCaptureMultiCamSession.isMultiCamSupported else {
-            throw NSError(domain: "DuetMedia", code: -1,
-                          userInfo: [NSLocalizedDescriptionKey: "Multi-cam not supported on this device"])
+            throw PigeonError(
+                code: "MULTI_CAM_NOT_SUPPORTED",
+                message: "Multi-cam not supported on this device",
+                details: nil
+            )
         }
 
         let backTex = FlutterCameraTexture()
@@ -444,7 +451,8 @@ final class CameraSessionCoordinator {
             flutterApi: flutterApi,
             width: width,
             height: height,
-            stabilization: stabilization
+            stabilization: stabilization,
+            hasSound: hasSound
         )
         activeSession = session
 

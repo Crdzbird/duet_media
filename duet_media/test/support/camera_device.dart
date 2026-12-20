@@ -23,6 +23,9 @@ final class CameraDevice extends DuetMediaHostApi {
 
   bool isOpen = false;
 
+  /// Whether the last session was opened with sound.
+  bool? audioEnabled;
+
   @override
   Future<ApiDeviceCapabilities> queryDeviceCapabilities() async =>
       ApiDeviceCapabilities(
@@ -44,10 +47,12 @@ final class CameraDevice extends DuetMediaHostApi {
     ApiResolutionConfig? primaryResolution,
     ApiResolutionConfig? secondaryResolution,
     bool? previewEnabled,
+    bool? audioEnabled,
   ) async {
     final refusal = this.refusal;
     if (refusal != null) throw refusal;
     isOpen = true;
+    this.audioEnabled = audioEnabled;
     final isDual = mode.type == ApiCameraModeType.dual;
     calls.add(isDual ? 'open both' : 'open ${mode.cameraId}');
     return ApiTextureIds(primary: 1, secondary: isDual ? 2 : null);

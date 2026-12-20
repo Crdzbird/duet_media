@@ -53,7 +53,7 @@ class PermissionPromptTest {
     @Test
     fun theCameraQuestionIncludesTheMicrophone() {
         prompt.activity = activity
-        prompt.ensureCamera(activity, answers::add)
+        prompt.ensureCamera(activity, withMicrophone = true, answers::add)
         verifyAsked(activity, CAMERA, RECORD_AUDIO)
         assertTrue(answers.isEmpty())
 
@@ -63,9 +63,16 @@ class PermissionPromptTest {
     }
 
     @Test
+    fun anAppWithoutSoundAsksForTheCameraOnly() {
+        prompt.activity = activity
+        prompt.ensureCamera(activity, withMicrophone = false, answers::add)
+        verifyAsked(activity, CAMERA)
+    }
+
+    @Test
     fun aRefusalIsPassedOn() {
         prompt.activity = activity
-        prompt.ensureCamera(activity, answers::add)
+        prompt.ensureCamera(activity, withMicrophone = true, answers::add)
         answerDialog()
         assertEquals(listOf(false), answers)
     }
@@ -74,7 +81,7 @@ class PermissionPromptTest {
     fun nothingIsAskedWhenTheCameraIsAllowed() {
         granted.add(CAMERA)
         prompt.activity = activity
-        prompt.ensureCamera(activity, answers::add)
+        prompt.ensureCamera(activity, withMicrophone = true, answers::add)
         verify(activity, never()).requestPermissions(any(), anyInt())
         assertEquals(listOf(true), answers)
     }
@@ -91,15 +98,15 @@ class PermissionPromptTest {
     fun aPermissionTheAppRemovedIsNotAskedFor() {
         val silent = activityDeclaring(CAMERA)
         prompt.activity = silent
-        prompt.ensureCamera(silent, answers::add)
+        prompt.ensureCamera(silent, withMicrophone = true, answers::add)
         verifyAsked(silent, CAMERA)
     }
 
     @Test
     fun twoCallsShareOneQuestion() {
         prompt.activity = activity
-        prompt.ensureCamera(activity, answers::add)
-        prompt.ensureCamera(activity, answers::add)
+        prompt.ensureCamera(activity, withMicrophone = true, answers::add)
+        prompt.ensureCamera(activity, withMicrophone = true, answers::add)
         verifyAsked(activity, CAMERA, RECORD_AUDIO)
         answerDialog()
         assertEquals(listOf(false, false), answers)
@@ -107,14 +114,14 @@ class PermissionPromptTest {
 
     @Test
     fun withoutAnActivityTheAnswerIsWhatIsKnown() {
-        prompt.ensureCamera(activity, answers::add)
+        prompt.ensureCamera(activity, withMicrophone = true, answers::add)
         assertEquals(listOf(false), answers)
     }
 
     @Test
     fun leavingTheScreenAnswersWhoeverWaits() {
         prompt.activity = activity
-        prompt.ensureCamera(activity, answers::add)
+        prompt.ensureCamera(activity, withMicrophone = true, answers::add)
         prompt.giveUp(activity)
         assertEquals(listOf(false), answers)
     }

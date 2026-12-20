@@ -16,6 +16,7 @@ final class MinimalHostApi extends DuetMediaHostApi {
     ApiResolutionConfig? primaryResolution,
     ApiResolutionConfig? secondaryResolution,
     bool? previewEnabled,
+    bool? audioEnabled,
   ) async => ApiTextureIds(primary: 1);
 
   @override

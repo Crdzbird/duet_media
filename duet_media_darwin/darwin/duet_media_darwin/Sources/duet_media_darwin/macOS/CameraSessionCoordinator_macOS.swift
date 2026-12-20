@@ -49,7 +49,8 @@ final class CameraSessionCoordinator {
     func initialize(
         mode: ApiCameraMode,
         primaryResolution: ApiResolutionConfig?,
-        secondaryResolution: ApiResolutionConfig?
+        secondaryResolution: ApiResolutionConfig?,
+        hasSound: Bool
     ) throws -> ApiTextureIds {
         // Dispose any existing session first
         disposeInternal()
@@ -62,7 +63,8 @@ final class CameraSessionCoordinator {
             ids = try initializeSingleCamera(
                 cameraId: mode.cameraId ?? "back_camera",
                 width: resolution.width,
-                height: resolution.height
+                height: resolution.height,
+                hasSound: hasSound
             )
         case .dual:
             throw PigeonError(
@@ -197,9 +199,8 @@ final class CameraSessionCoordinator {
         )
     }
 
-    private static func noActiveSessionError() -> NSError {
-        NSError(domain: "DuetMedia", code: -1,
-                userInfo: [NSLocalizedDescriptionKey: "No active session"])
+    private static func noActiveSessionError() -> PigeonError {
+        PigeonError(code: "no_camera", message: "No active session", details: nil)
     }
 
     func startAutoCapture(config: ApiAutoCaptureConfig) {
@@ -284,7 +285,9 @@ final class CameraSessionCoordinator {
         primaryTextureId = nil
     }
 
-    private func initializeSingleCamera(cameraId: String, width: Int, height: Int) throws -> ApiTextureIds {
+    private func initializeSingleCamera(
+        cameraId: String, width: Int, height: Int, hasSound: Bool
+    ) throws -> ApiTextureIds {
         let texture = FlutterCameraTexture()
         let textureId = onMainSync { textureRegistry.register(texture) }
 
@@ -298,7 +301,8 @@ final class CameraSessionCoordinator {
             textureRegistry: textureRegistry,
             flutterApi: flutterApi,
             width: width,
-            height: height
+            height: height,
+            hasSound: hasSound
         )
         activeSession = session
 

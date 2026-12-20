@@ -12,19 +12,19 @@ mixin ChannelAnalysis on ChannelPlatform {
   ]) async {
     events.connect();
     events.suspension.configure(config);
-    await hostApi.startFrameAnalysis(config.toApi());
+    await send(() => hostApi.startFrameAnalysis(config.toApi()));
     await events.suspension.update();
   }
 
   @override
   Future<void> stopFrameAnalysis() async {
-    await hostApi.stopFrameAnalysis();
+    await send(() => hostApi.stopFrameAnalysis());
     events.suspension.disable();
   }
 
   @override
   Future<void> setDetectionModel(String modelPath) async {
-    await hostApi.setDetectionModel(modelPath);
+    await send(() => hostApi.setDetectionModel(modelPath));
   }
 
   @override
@@ -48,11 +48,11 @@ mixin ChannelAnalysis on ChannelPlatform {
     DuetStreamConfig config = const DuetStreamConfig(),
   ]) async {
     events.connect();
-    await hostApi.startStreaming(config.toApi());
+    await send(() => hostApi.startStreaming(config.toApi()));
   }
 
   @override
-  Future<void> stopStreaming() => hostApi.stopStreaming();
+  Future<void> stopStreaming() => send(() => hostApi.stopStreaming());
 
   @override
   Stream<DuetStreamFrame> get streamFrameStream {

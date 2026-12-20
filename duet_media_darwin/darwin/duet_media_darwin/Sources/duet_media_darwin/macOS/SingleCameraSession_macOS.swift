@@ -145,6 +145,10 @@ final class SingleCameraSession: NSObject, CameraSessionProtocol {
 
     // MARK: - Init
 
+    /// False for an app without sound. The microphone is not part of the
+    /// session then, and no recording has sound.
+    private let hasSound: Bool
+
     init(
         cameraId: String,
         cameraTexture: FlutterCameraTexture,
@@ -152,7 +156,8 @@ final class SingleCameraSession: NSObject, CameraSessionProtocol {
         textureRegistry: FlutterTextureRegistry,
         flutterApi: DuetMediaFlutterApi,
         width: Int,
-        height: Int
+        height: Int,
+        hasSound: Bool = true
     ) {
         self.cameraId = cameraId
         self.cameraTexture = cameraTexture
@@ -161,6 +166,7 @@ final class SingleCameraSession: NSObject, CameraSessionProtocol {
         self.flutterApi = flutterApi
         self.targetWidth = width
         self.targetHeight = height
+        self.hasSound = hasSound
         super.init()
         registerSessionObservers()
         // Configure on the session queue so configuration is serialized with
@@ -925,7 +931,7 @@ final class SingleCameraSession: NSObject, CameraSessionProtocol {
                 outputDirectory: ensureOutputDirectory(outputDirectory),
                 videoBitrate: videoBitrate,
                 maxDurationMs: nil,
-                audioEnabled: nil
+                audioEnabled: hasSound
             )
             // startRecording reports failures itself; only flag success.
             guard isRecording else { return }
@@ -1078,7 +1084,7 @@ final class SingleCameraSession: NSObject, CameraSessionProtocol {
         applyPresetOnSessionQueue()
 
         // Audio input
-        if let audioDevice = AVCaptureDevice.default(for: .audio),
+        if hasSound, let audioDevice = AVCaptureDevice.default(for: .audio),
            let audioInput = try? AVCaptureDeviceInput(device: audioDevice) {
             if captureSession.canAddInput(audioInput) {
                 captureSession.addInput(audioInput)

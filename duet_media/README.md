@@ -180,7 +180,13 @@ await controller.dispose();
 
 ## When something goes wrong
 
-A call that fails throws a `PlatformException` with a code:
+Every problem has a code and arrives in one place, and in `controller.value.lastError`:
+
+```dart
+controller.errorStream.listen((error) => print('${error.code}: ${error.message}'));
+```
+
+A call that fails also throws, for when you want to react right there:
 
 ```dart
 import 'package:flutter/services.dart';
@@ -190,13 +196,6 @@ try {
 } on PlatformException catch (error) {
   showMessage(error.code);      // permission_denied without the microphone
 }
-```
-
-What goes wrong between two calls, such as a camera that another app takes, arrives
-here, and in `controller.value.lastError`:
-
-```dart
-controller.errorStream.listen((error) => print('${error.code}: ${error.message}'));
 ```
 
 | Code | What to do |
@@ -213,16 +212,24 @@ The plugin asks when something is missing: for the camera when it opens, and for
 microphone when you record. Android asks for both at once, so that there is only one
 dialog. To explain the question first, ask it yourself with any permission package.
 
-Without the microphone, the camera works and `startRecording()` throws
-`permission_denied`. `startRecording(audioEnabled: false)` records without it. An app
-that never records sound removes the permission, and then nobody is asked:
+An app without sound, such as one that only takes photos, never asks for the
+microphone:
+
+```dart
+const DuetCamera(audioEnabled: false)      // or controller.start(audioEnabled: false)
+```
+
+Its recordings are silent. The store still lists the microphone for your app, until you
+remove it from `AndroidManifest.xml`. The first tag of that file needs
+`xmlns:tools="http://schemas.android.com/tools"` for it:
 
 ```xml
 <uses-permission android:name="android.permission.RECORD_AUDIO" tools:node="remove" />
 ```
 
-That is a line of `AndroidManifest.xml`, whose first tag needs
-`xmlns:tools="http://schemas.android.com/tools"`.
+With sound, a user who refuses the microphone still gets the camera.
+`startRecording()` then fails with `permission_denied`, and
+`startRecording(audioEnabled: false)` works.
 
 ## Guides
 

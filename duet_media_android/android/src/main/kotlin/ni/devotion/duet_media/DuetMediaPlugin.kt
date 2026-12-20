@@ -192,6 +192,7 @@ class DuetMediaPlugin : FlutterPlugin, ActivityAware, DuetMediaHostApi {
         primaryResolution: ApiResolutionConfig?,
         secondaryResolution: ApiResolutionConfig?,
         previewEnabled: Boolean?,
+        audioEnabled: Boolean?,
         callback: (Result<ApiTextureIds>) -> Unit,
     ) {
         val manager = sessionManager
@@ -204,7 +205,8 @@ class DuetMediaPlugin : FlutterPlugin, ActivityAware, DuetMediaHostApi {
             return
         }
         val context = applicationContext ?: return
-        permissions.ensureCamera(context) { isAllowed ->
+        val hasSound = audioEnabled != false
+        permissions.ensureCamera(context, withMicrophone = hasSound) { isAllowed ->
             if (!isAllowed) {
                 callback(
                     Result.failure(
@@ -213,6 +215,7 @@ class DuetMediaPlugin : FlutterPlugin, ActivityAware, DuetMediaHostApi {
                 )
                 return@ensureCamera
             }
+            manager.hasSound = hasSound
             openSession(
                 manager, mode, primaryResolution, secondaryResolution, previewEnabled, callback,
             )
@@ -282,7 +285,7 @@ class DuetMediaPlugin : FlutterPlugin, ActivityAware, DuetMediaHostApi {
         // The session resolves the result on its camera thread; hop back to
         // main - Pigeon channel replies are platform-thread-only.
         manager.switchCamera(cameraId) { result ->
-            mainHandler.post { callback(result) }
+            mainHandler.post { callback(result.coded("operation_error")) }
         }
     }
 
@@ -298,16 +301,17 @@ class DuetMediaPlugin : FlutterPlugin, ActivityAware, DuetMediaHostApi {
         background: ApiBackgroundRecordingConfig?,
         callback: (Result<Unit>) -> Unit,
     ) {
+        val withSound = audioEnabled != false && sessionManager?.hasSound != false
         val record = {
             runInBackground(callback) { manager ->
                 manager.startRecording(
-                    outputDirectory, videoBitrate, maxDurationMs, audioEnabled,
+                    outputDirectory, videoBitrate, maxDurationMs, withSound,
                     videoCodec, engine, timelapseSpeed, composite, background,
                 )
             }
         }
         val context = applicationContext
-        if (audioEnabled == false || context == null) return record()
+        if (!withSound || context == null) return record()
         permissions.ensureMicrophone(context) { isAllowed ->
             if (isAllowed) return@ensureMicrophone record()
             callback(
@@ -380,7 +384,7 @@ class DuetMediaPlugin : FlutterPlugin, ActivityAware, DuetMediaHostApi {
         // preview/recording is not interrupted.
         executor.execute {
             manager.takePicture(cameraId, jpegQuality, flashMode) { result ->
-                mainHandler.post { callback(result) }
+                mainHandler.post { callback(result.coded("PHOTO_CAPTURE_FAILED")) }
             }
         }
     }
@@ -567,7 +571,7 @@ class DuetMediaPlugin : FlutterPlugin, ActivityAware, DuetMediaHostApi {
         executor.execute {
             try {
                 block(manager) { result ->
-                    mainHandler.post { callback(result) }
+                    mainHandler.post { callback(result.coded("operation_error")) }
                 }
             } catch (e: Exception) {
                 val error = FlutterError(

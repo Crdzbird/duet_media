@@ -17,6 +17,7 @@ final class FakeCamera extends DuetCameraController {
     String? cameraId,
     DuetResolutionConfig? resolution,
     bool previewEnabled = true,
+    bool audioEnabled = true,
   }) async => value = const DuetCameraValue(
     isInitialized: true,
     state: DuetPreviewing(),

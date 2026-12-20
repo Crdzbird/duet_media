@@ -10,5 +10,6 @@ final class DualHostApi extends FakeHostApi {
     ApiResolutionConfig? primaryResolution,
     ApiResolutionConfig? secondaryResolution,
     bool? previewEnabled,
+    bool? audioEnabled,
   ) async => ApiTextureIds(primary: 1, secondary: 2);
 }
