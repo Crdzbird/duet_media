@@ -18,7 +18,7 @@
 ///
 /// What you import is not what you ship. Skipping this library does not
 /// shrink the binary - omitting the `duet_media_detection` **package**
-/// does, by 4.27 MB per ABI on Android and 4.49 MB on iOS.
+/// does, by about 6 MB per ABI on Android and 8 MB on iOS.
 ///
 /// The two are not the same decision, and an app can want one without
 /// the other: most of what this library configures - motion, the human

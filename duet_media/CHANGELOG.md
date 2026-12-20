@@ -4,6 +4,11 @@ The first stable release. The API is the one of 0.15, and from now on only a maj
 version changes it in a way that breaks an app. `DuetRecordingEngine.mediaCodec` stays
 experimental and may change in a minor version.
 
+- A controller that was created but never opened no longer closes the camera of another
+  one when it is disposed.
+- New guides: [testing your app](doc/testing.md) and
+  [coming from the camera package](doc/migrating.md). The README explains errors,
+  permissions and where files are.
 - `stopRecordingAndAwaitFile` and `stopRecordingAndAwaitFiles` fail at once when the
   recording never started, with the code and the message of the reason. They waited
   for the whole timeout before.

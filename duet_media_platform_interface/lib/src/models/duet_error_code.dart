@@ -50,7 +50,7 @@ abstract final class DuetErrorCode {
   /// Background recording was requested but the platform refused the
   /// foreground service (Android) - almost always a missing
   /// `FOREGROUND_SERVICE*` permission in the host app's manifest. The
-  /// recording is not started; see the plugin README.
+  /// recording is not started; see `doc/recording.md` of `duet_media`.
   static const backgroundRecordingUnavailable =
       'background_recording_unavailable';
 

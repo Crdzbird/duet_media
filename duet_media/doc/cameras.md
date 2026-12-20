@@ -36,6 +36,9 @@ the widget another key:
 DuetCamera(key: ValueKey(showsBoth), dual: showsBoth)
 ```
 
+The error of `errorBuilder` is a `PlatformException`, whose `code` is one of
+`DuetErrorCode`, or a `StateError` on a device without a camera.
+
 There is one camera session in an app. When a second `DuetCamera` appears, on a new
 page for example, the first one stops, and opens again when the second one is gone.
 
@@ -49,7 +52,8 @@ await controller.start(lens: DuetLensDirection.front);
 ```
 
 `DuetCameraView(controller: controller)` shows it, with the right rotation, shape and
-gestures. Call `dispose()` at the end.
+gestures. It takes the shape of the picture, so put it in a `Center`, or give it
+`fit: DuetPreviewFit.cover` to fill the space. Call `dispose()` at the end.
 
 The controller is a `ValueNotifier`. Its value has the state of the camera, as native
 code reports it, so a recording that stopped by itself shows like any other:

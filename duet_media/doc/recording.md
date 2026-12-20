@@ -11,6 +11,11 @@
 final path = await controller.takePicture(flash: DuetFlashMode.auto);
 ```
 
+The photo is in the cache folder of your app, and so is every video. The system may
+empty that folder, so copy what you want to keep, or
+[save it to the gallery](#saving-to-the-gallery). A video can go somewhere else right
+away, with `startRecording(outputDirectory: folder)`.
+
 One every three seconds, until you stop it:
 
 ```dart
@@ -39,7 +44,8 @@ does all three steps.
 | `maxDuration` | Stops by itself |
 | `codec: DuetVideoCodec.hevc` | Files about half as big |
 | `videoBitrate` | Bits per second, when the default is not right |
-| `audioEnabled: false` | No sound, and no question for the microphone |
+| `audioEnabled: false` | No sound, and no microphone needed |
+| `outputDirectory` | The folder for the file, which has to exist |
 | `timelapseSpeed: 8` | Eight minutes become one |
 | `composite` | Both cameras in one video, see the [dual vlog](cookbook/dual_vlog.md) |
 | `background` | Goes on while the app is hidden, see [below](#recording-in-the-background) |
@@ -75,6 +81,9 @@ When a recording breaks, for example because the disk is full, an error with the
 code `recording_failed` arrives and `stopRecordingAndAwaitFile` fails with the same
 code. A phone call on iOS pauses a recording, which goes on in the same file when
 the camera comes back.
+
+Stop a recording before your page closes. A controller that is disposed ends it without
+telling you: Android keeps the file, and iOS and macOS throw it away.
 
 A recording can also fail before it starts, because the camera or the encoder refuses
 it. The reason comes on `controller.errorStream`, and `stopRecordingAndAwaitFile`
@@ -132,7 +141,7 @@ entirely rather than keep a shorter one.
 
 ## Saving to the gallery
 
-Captures land in app-private directories; `saveToGallery` copies a
+Captures land in the cache folder of the app; `saveToGallery` copies a
 finished photo or video into the device gallery and returns its
 identifier:
 

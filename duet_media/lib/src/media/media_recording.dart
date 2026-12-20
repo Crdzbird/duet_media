@@ -49,7 +49,7 @@ abstract class MediaRecording extends MediaPhotos {
   /// [background] (Android) keeps recording while the app is
   /// backgrounded, via a foreground service with an ongoing
   /// notification; the host app must declare the foreground-service
-  /// permissions (see the README). Without it, backgrounding ends the
+  /// permissions (see `doc/recording.md`). Without it, backgrounding ends the
   /// recording - Android denies camera access to background apps. iOS
   /// ignores it and finalizes the clip on backgrounding instead.
   Future<void> startRecording({

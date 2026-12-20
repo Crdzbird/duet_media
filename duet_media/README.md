@@ -95,7 +95,8 @@ IconButton(
 )
 ```
 
-Saving to the gallery also needs `NSPhotoLibraryAddUsageDescription` on iOS, and the
+A photo or a video is in the cache folder of your app, which the system may empty.
+Copy it, or save it to the gallery, to keep it. Saving to the gallery also needs `NSPhotoLibraryAddUsageDescription` on iOS, and the
 permission `WRITE_EXTERNAL_STORAGE` on Android 9 and older, which your app has to ask
 for.
 
@@ -122,19 +123,24 @@ Save a TensorFlow Lite model as `assets/model.tflite` and list it under `assets:
 your `pubspec.yaml`. [EfficientDet-Lite0][model] (4.4 MB) is a good first one. Then:
 
 ```dart
+// once, for example in initState
 final model = await detectionModelFromAsset('assets/model.tflite');
 
+// in build
 DuetCamera(
   analysis: DuetFrameAnalysisConfig(
     modelPath: model,
     allowedObjects: const {DuetDetectedObject.person, DuetDetectedObject.cat},
     actions: const DuetDetectionActions(takePhoto: true),
   ),
-  onAnalysis: (result) => debugPrint('${result.objectType.label}'),
+  onAnalysis: (result) {
+    if (result.objectDetected) debugPrint(result.objectType.label);
+  },
 )
 ```
 
-The widget draws the boxes. With `actions`, the plugin takes the photo by itself,
+`onAnalysis` runs for every analyzed frame, also when nothing is in it. The widget
+draws the boxes. With `actions`, the plugin takes the photo by itself,
 or starts a recording, without waiting for Dart.
 
 Only a model needs `duet_media_detection`, which adds about 6 MB on Android and
@@ -164,7 +170,7 @@ the controller in a BLoC:
 final controller = DuetCameraController();
 await controller.start();          // or startDual()
 
-DuetCameraView(controller: controller)
+Center(child: DuetCameraView(controller: controller))
 
 await controller.dispose();
 ```
@@ -174,7 +180,20 @@ await controller.dispose();
 
 ## When something goes wrong
 
-Every problem has a code and arrives in one place:
+A call that fails throws a `PlatformException` with a code:
+
+```dart
+import 'package:flutter/services.dart';
+
+try {
+  await controller.startRecording();
+} on PlatformException catch (error) {
+  showMessage(error.code);      // permission_denied without the microphone
+}
+```
+
+What goes wrong between two calls, such as a camera that another app takes, arrives
+here, and in `controller.value.lastError`:
 
 ```dart
 controller.errorStream.listen((error) => print('${error.code}: ${error.message}'));
@@ -186,8 +205,24 @@ controller.errorStream.listen((error) => print('${error.code}: ${error.message}'
 | `camera_disconnected` | Another app took the camera. `DuetCamera` opens it again. |
 | `model_load_failed` | Check the model path, and that `duet_media_detection` is in your `pubspec.yaml`. |
 
-To explain the permission before the system asks, ask for it yourself with any
-permission package first. The plugin asks only when it is missing.
+When the camera does not open at all, `DuetCamera` says so and offers to try again.
+
+## Permissions
+
+The plugin asks when something is missing: for the camera when it opens, and for the
+microphone when you record. Android asks for both at once, so that there is only one
+dialog. To explain the question first, ask it yourself with any permission package.
+
+Without the microphone, the camera works and `startRecording()` throws
+`permission_denied`. `startRecording(audioEnabled: false)` records without it. An app
+that never records sound removes the permission, and then nobody is asked:
+
+```xml
+<uses-permission android:name="android.permission.RECORD_AUDIO" tools:node="remove" />
+```
+
+That is a line of `AndroidManifest.xml`, whose first tag needs
+`xmlns:tools="http://schemas.android.com/tools"`.
 
 ## Guides
 
@@ -197,6 +232,8 @@ permission package first. The plugin asks only when it is missing.
 - [Detection](doc/detection.md): models, actions, tracking objects, zones.
 - [Streaming](doc/streaming.md): frames as JPEG, for a server or a second screen.
 - [Heat and battery](doc/power.md): what costs power, with measurements.
+- [Testing your app](doc/testing.md): a fake camera for tests without a device.
+- [Coming from the camera package](doc/migrating.md): what replaces what.
 
 Step by step: a [selfie recorder](doc/cookbook/selfie_recorder.md), a
 [security camera](doc/cookbook/security_cam.md), a
