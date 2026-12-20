@@ -271,7 +271,7 @@ internal class SingleCameraSession(
         preparedMediaRecorder(
             context, spec,
             onEvent = { code, message -> manager.sendError(code, message, camera.cameraId) },
-            onLimit = ::endRecording,
+            onLimit = { endRecording() },
         ),
     )
 
@@ -307,12 +307,12 @@ internal class SingleCameraSession(
     }
 
     override fun stopRecording() {
-        thread.run { camera.commands.whenOpen(::endRecording) }
+        thread.run { camera.commands.whenOpen { endRecording(forApp = true) } }
     }
 
-    private fun endRecording() {
+    private fun endRecording(forApp: Boolean = false) {
         if (recorder.isRunning) camera.stopFrames()
-        if (!recorder.stop()) return
+        if (!recorder.stop(forApp)) return
         manager.sendStateChanged("previewing")
         restorePreview()
     }
@@ -477,6 +477,7 @@ internal class SingleCameraSession(
         val next = unitFor(cameraId)
         next.hasPreviewSurface = camera.hasPreviewSurface
         camera.close()
+        next.resize(next.resolution)
         camera = next
         if (!wasPreviewing) {
             onResult(Result.success(Unit))

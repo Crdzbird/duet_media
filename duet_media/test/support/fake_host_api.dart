@@ -3,8 +3,7 @@ import 'dart:async';
 import 'package:duet_media_platform_interface/duet_media_platform_interface.dart';
 import 'package:flutter/services.dart';
 
-/// A host API that answers the calls these tests make without a platform
-/// channel, records what it was asked, and can be told to fail or stall.
+/// A host API without a channel that records its calls.
 final class FakeHostApi extends DuetMediaHostApi {
   /// Every `setAnalysisSuspended` argument, in call order.
   final List<bool> suspendCalls = [];
@@ -18,10 +17,10 @@ final class FakeHostApi extends DuetMediaHostApi {
   /// Thrown by `stopRecording` when set.
   PlatformException? stopRecordingError;
 
-  /// Number of upcoming `startPreview` calls that fail.
+  /// Upcoming `startPreview` calls that fail.
   int failingPreviewStarts = 0;
 
-  /// When set, `switchCamera` and `setFocusPoint` wait for it.
+  /// Holds up `switchCamera` and `setFocusPoint` when set.
   Completer<void>? gate;
 
   @override
@@ -51,9 +50,21 @@ final class FakeHostApi extends DuetMediaHostApi {
   Future<void> disposeCamera() async {}
 
   @override
+  Future<void> startRecording(
+    String? outputDirectory,
+    int? videoBitrate,
+    int? maxDurationMs,
+    bool? audioEnabled,
+    String? videoCodec,
+    String? engine,
+    double? timelapseSpeed,
+    ApiCompositeConfig? composite,
+    ApiBackgroundRecordingConfig? background,
+  ) async {}
+
+  @override
   Future<void> stopRecording() async {
-    final error = stopRecordingError;
-    if (error != null) throw error;
+    if (stopRecordingError case final error?) throw error;
   }
 
   @override

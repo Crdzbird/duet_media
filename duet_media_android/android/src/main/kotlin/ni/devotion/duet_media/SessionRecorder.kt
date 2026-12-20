@@ -21,6 +21,9 @@ internal class SessionRecorder(
 
     private var phase = Phase.IDLE
 
+    /** The app stopped a recording that had not started, and waits for a file. */
+    private var isAwaited = false
+
     /** The encoders, from the moment they are prepared. */
     var current: ActiveRecording? = null
         private set
@@ -72,11 +75,14 @@ internal class SessionRecorder(
     /**
      * Ends the recording and announces its files, then what went wrong. False when none runs; one
      * that is starting is then cancelled.
+     *
+     * @param forApp the app asked for it, and not a limit or a detection
      */
-    fun stop(): Boolean {
+    fun stop(forApp: Boolean = false): Boolean {
         autoStop.reset()
         if (!isRunning) {
             if (phase == Phase.STARTING) phase = Phase.CANCELLED
+            if (forApp) isAwaited = isCancelled
             return false
         }
         val result = current?.finish()
@@ -107,11 +113,16 @@ internal class SessionRecorder(
         ended()
     }
 
-    /** Drops a start that can no longer complete. Never ends a recording. */
+    /**
+     * Drops a start that can no longer complete. Never ends a recording. An
+     * app that stopped it waits for a file, so it hears that none comes.
+     */
     fun abandonStart() {
         if (!isBusy || isRunning) return
+        val tellsApp = isAwaited
         current?.abandon()
         ended()
+        if (tellsApp) events.sendError("recording_failed", STOPPED_TOO_EARLY)
     }
 
     /** Tells that no recording comes, for a request that was refused. */
@@ -126,7 +137,12 @@ internal class SessionRecorder(
     private fun ended() {
         current = null
         phase = Phase.IDLE
+        isAwaited = false
         autoStop.reset()
         events.onRecordingEnded()
+    }
+
+    private companion object {
+        const val STOPPED_TOO_EARLY = "The recording was stopped before it started"
     }
 }

@@ -125,10 +125,13 @@ DuetCamera(
 )
 ```
 
-A camera that cannot do this uses the closest it can. `maxFps` of a camera tells what
-to expect. The rate also applies to the recording, so a 60 fps session gives a real
-60 fps video. Two cameras run at 30 fps, and 120 or 240 fps slow motion
-(`maxHighSpeedFps`) is not supported.
+A camera that cannot do this uses the closest it can. On Android, that is the next
+smaller preset that both the camera and the video encoder support, and
+`controller.value.textureIds` has its width and height.
+
+`maxFps` of a camera tells what to expect. The rate also applies to the recording, so a
+60 fps session gives a real 60 fps video. Two cameras run at 30 fps, and 120 or 240 fps
+slow motion (`maxHighSpeedFps`) is not supported.
 
 ## Zoom, light, focus and exposure
 

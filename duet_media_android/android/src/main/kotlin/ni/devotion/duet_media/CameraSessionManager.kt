@@ -629,13 +629,15 @@ class CameraSessionManager(
         val sensorOrientation = getSensorOrientation(cameraManager, cameraId)
 
         val producer = primarySurfaceProducer!!
-        producer.setSize(resolution.width, resolution.height)
+        val openedSize = recordingSizeFor(CameraProfile(applicationContext, cameraId), resolution)
+        producer.setSize(openedSize.width, openedSize.height)
 
         activeSession = SingleCameraSession(applicationContext, this, cameraId) { id ->
+            val profile = CameraProfile(applicationContext, id)
             CameraSetup(
-                profile = CameraProfile(applicationContext, id),
+                profile = profile,
                 surfaceProducer = producer,
-                resolution = resolution,
+                resolution = recordingSizeFor(profile, resolution),
                 fps = fpsOf(primaryResolution),
                 stabilization = primaryResolution?.stabilization,
                 showsPreview = previewEnabled,
@@ -649,8 +651,8 @@ class CameraSessionManager(
             primary = producer.id(),
             secondary = null,
             primaryOrientation = sensorOrientation.toLong(),
-            primaryWidth = resolution.width.toLong(),
-            primaryHeight = resolution.height.toLong(),
+            primaryWidth = openedSize.width.toLong(),
+            primaryHeight = openedSize.height.toLong(),
             texturesAreUpright = producer.handlesCropAndRotation(),
         )
     }
@@ -672,13 +674,6 @@ class CameraSessionManager(
         // isSessionConfigurationSupported rejects the planned surfaces.
         val maxDual = DeviceCapabilityChecker.queryCapabilities(applicationContext)
             .maxDualResolution ?: ApiResolutionPreset.HD720
-        val primarySize = resolutionFromPreset(
-            minPreset(primaryResolution?.preset ?: ApiResolutionPreset.FHD1080, maxDual),
-        )
-        val secondarySize = resolutionFromPreset(
-            minPreset(secondaryResolution?.preset ?: ApiResolutionPreset.HD720, maxDual),
-        )
-
         val cameraManager =
             applicationContext.getSystemService(Context.CAMERA_SERVICE) as CameraManager
 
@@ -688,6 +683,21 @@ class CameraSessionManager(
         val frontId = mode.frontCameraId
             ?: findCameraId(cameraManager, CameraCharacteristics.LENS_FACING_FRONT)
             ?: throw IllegalStateException("No front camera found")
+
+        val backProfile = CameraProfile(applicationContext, backId)
+        val frontProfile = CameraProfile(applicationContext, frontId, ApiLensDirection.FRONT)
+        val primarySize = recordingSizeFor(
+            backProfile,
+            resolutionFromPreset(
+                minPreset(primaryResolution?.preset ?: ApiResolutionPreset.FHD1080, maxDual),
+            ),
+        )
+        val secondarySize = recordingSizeFor(
+            frontProfile,
+            resolutionFromPreset(
+                minPreset(secondaryResolution?.preset ?: ApiResolutionPreset.HD720, maxDual),
+            ),
+        )
 
         val primaryProducer = primarySurfaceProducer!!
         val secondaryProducer = secondarySurfaceProducer!!
@@ -699,14 +709,14 @@ class CameraSessionManager(
             applicationContext,
             this,
             backSetup = CameraSetup(
-                profile = CameraProfile(applicationContext, backId),
+                profile = backProfile,
                 surfaceProducer = primaryProducer,
                 resolution = primarySize,
                 fps = fpsOf(primaryResolution),
                 stabilization = primaryResolution?.stabilization,
             ),
             frontSetup = CameraSetup(
-                profile = CameraProfile(applicationContext, frontId, ApiLensDirection.FRONT),
+                profile = frontProfile,
                 surfaceProducer = secondaryProducer,
                 resolution = secondarySize,
                 fps = fpsOf(secondaryResolution),

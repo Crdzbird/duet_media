@@ -5,6 +5,12 @@
   `previewEnabled: false`, when the camera closed right after it opened, and when
   `initialize` ran twice in a row. After a failed `initialize`, the next one failed
   with "Unable to establish connection on channel".
+- A resolution that the camera or the encoder cannot record falls back to the next
+  smaller one that works. The preview opened before, but every recording failed, for
+  example at 1080p with a 640x480 front camera. `DuetTextureIds` has the size in use,
+  and `maxSingleResolution` only counts sizes that can be encoded.
+- A recording that is stopped before it started reports `recording_failed`. Nothing
+  came before, so an app waited for a file in vain.
 
 # 0.15.0
 

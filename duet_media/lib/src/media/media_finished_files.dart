@@ -1,5 +1,6 @@
 import 'dart:async';
 
+import 'package:duet_media/src/media/finished_files_wait.dart';
 import 'package:duet_media/src/media/media_recording.dart';
 import 'package:duet_media_platform_interface/duet_media_platform_interface.dart';
 import 'package:flutter/services.dart' show PlatformException;
@@ -44,30 +45,21 @@ abstract class MediaFinishedFiles extends MediaRecording {
   ///
   /// Throws [TimeoutException] when fewer than [count] files arrive within
   /// [timeout], a [PlatformException] as soon as the platform reports that a
-  /// file is missing, and whatever [stopRecording] throws.
+  /// file is missing, and whatever [stopRecording] throws. A recording that
+  /// never started fails at once, with the code and the message of the reason.
   Future<List<VideoFileReady>> stopRecordingAndAwaitFiles({
     required int count,
     Duration timeout = const Duration(seconds: 10),
   }) async {
-    final files = <VideoFileReady>[];
-    final arrived = Completer<void>();
-    arrived.future.ignore();
-    void onEvent(DuetCaptureEvent event) {
-      if (arrived.isCompleted) return;
-      if (event is VideoFileReady) files.add(event);
-      if (files.length >= count) return arrived.complete();
-      if (event is! CaptureError) return;
-      if (event.code != DuetErrorCode.recordingFailed) return;
-      arrived.completeError(
-        PlatformException(code: event.code!, message: event.message),
-      );
-    }
-
-    final subscription = captureEventStream.listen(onEvent);
+    final wait = FinishedFilesWait(
+      count: count,
+      startFailure: () => startFailure,
+    );
+    final subscription = captureEventStream.listen(wait.onEvent);
     try {
       await stopRecording();
-      await arrived.future.timeout(timeout);
-      return files.sublist(0, count);
+      wait.failIfNeverStarted();
+      return await wait.files.timeout(timeout);
     } finally {
       await subscription.cancel();
     }
