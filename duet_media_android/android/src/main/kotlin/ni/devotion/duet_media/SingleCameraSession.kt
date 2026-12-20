@@ -474,16 +474,21 @@ internal class SingleCameraSession(
         opening = null
         still.fail("Camera switched during the capture")
         detections.clear()
+        val oldSize = camera.resolution
         val next = unitFor(cameraId)
         next.hasPreviewSurface = camera.hasPreviewSurface
         camera.close()
         next.resize(next.resolution)
         camera = next
+        val answer = { result: Result<Unit> ->
+            if (next.resolution != oldSize) manager.sendPreviewSize(next.resolution, cameraId)
+            onResult(result)
+        }
         if (!wasPreviewing) {
-            onResult(Result.success(Unit))
+            answer(Result.success(Unit))
             return
         }
-        switch.begin(onResult)
+        switch.begin(answer)
         open()
     }
 

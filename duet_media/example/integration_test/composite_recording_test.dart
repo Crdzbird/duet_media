@@ -16,8 +16,8 @@ import 'support/small_picture.dart';
 
 const _keep = bool.fromEnvironment('KEEP');
 
-/// Two pictures of one scene differ by less, a turned one by far more.
-const _sameScene = 15;
+/// Two pictures of one scene are more alike, a turned one far less.
+const _sameScene = 0.8;
 
 void main() {
   IntegrationTestWidgetsFlutterBinding.ensureInitialized();
@@ -51,17 +51,17 @@ void main() {
       if (_keep) await media.saveToGallery(video.filePath, album: 'composite');
       final poster = await SmallPicture.read(video.thumbnailPath!);
       final parts = PictureParts.of(layout, isTall: poster.isTall);
-      final difference = poster.differenceTo(
+      final likeness = poster.likenessTo(
         photo,
         part: parts.video,
         otherPart: parts.photo,
       );
       debugPrint(
         'COMPOSITE|${layout.name}|photo=${photo.size}|video=${poster.size}|'
-        'difference=${difference.toStringAsFixed(1)}',
+        'likeness=${likeness.toStringAsFixed(2)}',
       );
       expect(poster.isTall, photo.isTall);
-      expect(difference, lessThan(_sameScene));
+      expect(likeness, greaterThan(_sameScene));
     }
   });
 }

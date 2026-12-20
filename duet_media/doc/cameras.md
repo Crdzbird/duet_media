@@ -127,7 +127,8 @@ DuetCamera(
 
 A camera that cannot do this uses the closest it can. On Android, that is the next
 smaller preset that both the camera and the video encoder support, and
-`controller.value.textureIds` has its width and height.
+`controller.value.textureIds` has its width and height. It changes with a flip to a
+camera of another size, and the preview takes the new shape by itself.
 
 `maxFps` of a camera tells what to expect. The rate also applies to the recording, so a
 60 fps session gives a real 60 fps video. Two cameras run at 30 fps, and 120 or 240 fps

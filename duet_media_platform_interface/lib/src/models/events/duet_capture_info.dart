@@ -6,7 +6,7 @@ part of '../duet_capture_event.dart';
 /// keeps running; no action is required.
 final class CaptureInfo extends DuetCaptureEvent {
   /// Creates a [CaptureInfo].
-  const CaptureInfo({required this.message, this.cameraId});
+  const CaptureInfo({required this.message, this.cameraId, this.previewSize});
 
   /// Human-readable description of what the session adjusted or observed.
   final String message;
@@ -14,6 +14,11 @@ final class CaptureInfo extends DuetCaptureEvent {
   /// The camera concerned, when the notice is camera-specific.
   final String? cameraId;
 
+  /// The new size of the preview of [cameraId], when this is about that: the
+  /// other camera after a flip can have another shape, and a dual session can
+  /// go smaller. `DuetCameraController` takes it over by itself.
+  final ({int width, int height})? previewSize;
+
   @override
-  List<Object?> get props => [message, cameraId];
+  List<Object?> get props => [message, cameraId, previewSize];
 }

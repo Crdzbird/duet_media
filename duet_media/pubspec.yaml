@@ -38,7 +38,7 @@ flutter:
 dependencies:
   duet_media_android: ^0.15.1
   duet_media_darwin: ^0.15.0
-  duet_media_platform_interface: ^0.15.0
+  duet_media_platform_interface: ^0.15.1
   flutter:
     sdk: flutter
 

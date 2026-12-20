@@ -3,6 +3,9 @@
 - `stopRecordingAndAwaitFile` and `stopRecordingAndAwaitFiles` fail at once when the
   recording never started, with the code and the message of the reason. They waited
   for the whole timeout before.
+- Android: the preview takes the shape of the new camera after a flip, and the new size
+  when a dual session goes smaller. It was stretched when the two cameras had
+  different shapes.
 - Android: closing a camera without a visible preview no longer crashes, and a
   resolution that the device cannot record falls back to one it can. See
   `duet_media_android` 0.15.1.

@@ -9,6 +9,8 @@
   smaller one that works. The preview opened before, but every recording failed, for
   example at 1080p with a 640x480 front camera. `DuetTextureIds` has the size in use,
   and `maxSingleResolution` only counts sizes that can be encoded.
+- A flip to a camera with another size, and a dual session that goes smaller, report the
+  new size of the preview.
 - A recording that is stopped before it started reports `recording_failed`. Nothing
   came before, so an app waited for a file in vain.
 
