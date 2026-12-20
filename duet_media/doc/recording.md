@@ -76,6 +76,10 @@ code `recording_failed` arrives and `stopRecordingAndAwaitFile` fails with the s
 code. A phone call on iOS pauses a recording, which goes on in the same file when
 the camera comes back.
 
+A recording can also fail before it starts, because the camera or the encoder refuses
+it. The reason comes on `controller.errorStream`, and `stopRecordingAndAwaitFile`
+then fails at once with the same code instead of waiting.
+
 ## Recording in the background
 
 By default a recording ends when the app leaves the foreground. On

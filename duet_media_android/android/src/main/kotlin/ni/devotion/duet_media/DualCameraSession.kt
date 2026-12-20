@@ -366,7 +366,7 @@ internal class DualCameraSession(
                 preparedMediaRecorder(
                     context, specOf(unit, request, file),
                     onEvent = { code, text -> manager.sendError(code, text, unit.cameraId) },
-                    onLimit = ::endRecording,
+                    onLimit = { endRecording() },
                 ),
             )
             budget.fit(unit, engine.surface)
@@ -416,12 +416,12 @@ internal class DualCameraSession(
     }
 
     override fun stopRecording() {
-        thread.run { whenOpen(::endRecording) }
+        thread.run { whenOpen { endRecording(forApp = true) } }
     }
 
-    private fun endRecording() {
+    private fun endRecording(forApp: Boolean = false) {
         if (recorder.isRunning) units.forEach { it.stopFrames() }
-        if (!recorder.stop()) return
+        if (!recorder.stop(forApp)) return
         manager.sendStateChanged("previewing")
         restorePreviews()
     }

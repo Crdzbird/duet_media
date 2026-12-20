@@ -14,6 +14,7 @@ import org.mockito.Mockito.never
 import org.mockito.Mockito.times
 import org.mockito.Mockito.verify
 import org.mockito.Mockito.verifyNoInteractions
+import org.mockito.Mockito.verifyNoMoreInteractions
 
 internal class SessionRecorderTest {
     private class Engine(
@@ -86,13 +87,38 @@ internal class SessionRecorderTest {
     fun `a stop during the start cancels it`() {
         val engine = Engine()
         val (file) = prepare(engine)
-        assertFalse(recorder.stop())
+        assertFalse(recorder.stop(forApp = true))
         assertTrue(recorder.isCancelled)
         recorder.abandonStart()
         assertEquals(listOf("abandon"), engine.calls)
         assertFalse(file.exists())
         assertFalse(recorder.isBusy)
         verify(events).onRecordingEnded()
+        val message = "The recording was stopped before it started"
+        verify(events).sendError("recording_failed", message)
+    }
+
+    @Test
+    fun `a start the app did not stop ends without an error`() {
+        prepare(Engine())
+        recorder.abandonStart()
+        prepare(Engine())
+        recorder.stop()
+        recorder.abandonStart()
+        verify(events, times(2)).onRecordingEnded()
+        verifyNoMoreInteractions(events)
+    }
+
+    @Test
+    fun `an awaited file does not carry over to the next recording`() {
+        prepare(Engine())
+        recorder.stop(forApp = true)
+        recorder.abandonStart()
+        prepare(Engine())
+        recorder.stop()
+        recorder.abandonStart()
+        val message = "The recording was stopped before it started"
+        verify(events, times(1)).sendError("recording_failed", message)
     }
 
     @Test

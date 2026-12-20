@@ -123,6 +123,7 @@ object DeviceCapabilityChecker {
                 val outputSizes = configMap.getOutputSizes(MediaRecorder::class.java)
                 if (outputSizes != null) {
                     for (size in outputSizes) {
+                        if (!VideoEncoders.accept(PixelSize(size.width, size.height))) continue
                         if (size.width.toLong() * size.height.toLong() >
                             maxSingleSize.width.toLong() * maxSingleSize.height.toLong()
                         ) {

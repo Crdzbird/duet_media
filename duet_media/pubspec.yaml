@@ -1,7 +1,7 @@
 name: duet_media
 description: >-
   Camera in one widget for Android, iOS and macOS. Photos, video, front and back camera together, frame streaming, and on-device object detection.
-version: 0.15.0
+version: 0.15.1
 homepage: https://github.com/Crdzbird/duet_media
 repository: https://github.com/Crdzbird/duet_media/tree/main/duet_media
 issue_tracker: https://github.com/Crdzbird/duet_media/issues
@@ -36,7 +36,7 @@ flutter:
         default_package: duet_media_darwin
 
 dependencies:
-  duet_media_android: ^0.15.0
+  duet_media_android: ^0.15.1
   duet_media_darwin: ^0.15.0
   duet_media_platform_interface: ^0.15.0
   flutter:

@@ -111,6 +111,10 @@ void main() {
     });
 
     test('startRecording forwards audioEnabled', () async {
+      when(() => mockPlatform.state).thenReturn(const DuetPreviewing());
+      when(
+        () => mockPlatform.captureEventStream,
+      ).thenAnswer((_) => const Stream.empty());
       when(
         () => mockPlatform.startRecording(
           outputDirectory: any(named: 'outputDirectory'),
