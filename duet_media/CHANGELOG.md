@@ -4,6 +4,11 @@ The first stable release. The API is the one of 0.15, and from now on only a maj
 version changes it in a way that breaks an app. `DuetRecordingEngine.mediaCodec` stays
 experimental and may change in a minor version.
 
+- A failed call also arrives in `errorStream` and in `lastError`. It only threw before,
+  so a button that calls `startRecording` directly failed without a trace. Gestures on a
+  camera that does not support them stay silent.
+- `audioEnabled: false` on `DuetCamera`, `start`, `startDual` and `initialize` opens a
+  camera without sound: nobody is asked for the microphone, and recordings are silent.
 - A controller that was created but never opened no longer closes the camera of another
   one when it is disposed.
 - New guides: [testing your app](doc/testing.md) and

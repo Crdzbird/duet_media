@@ -16,9 +16,14 @@ Future<void> openCamera(
     return await controller.startDual(
       resolution: shared,
       secondaryResolution: shared,
+      audioEnabled: camera.audioEnabled,
     );
   }
   final found = device.cameraFacing(camera.lens) ?? device.cameras.firstOrNull;
   if (found == null) throw StateError('This device has no camera');
-  await controller.start(cameraId: found.id, resolution: resolution);
+  await controller.start(
+    cameraId: found.id,
+    resolution: resolution,
+    audioEnabled: camera.audioEnabled,
+  );
 }

@@ -2,6 +2,12 @@
 
 The first stable release.
 
+- A failed call also arrives as a `CaptureError` in `captureEventStream`. `quietly` runs
+  calls without that.
+- `DuetErrorCode` has every code that native code sends: `cameraNotReady`,
+  `invalidCameraId`, `torchUnavailable`, `focusPointUnsupported`,
+  `exposurePointUnsupported`, `noAnalysis` and `gallerySaveFailed` are new.
+- `initialize` takes `audioEnabled`. Classes that implement it need the parameter.
 - `CaptureInfo.previewSize` tells when the preview of a camera has another size, which
   Android sends after a flip and when a dual session goes smaller.
 - `DuetTextureIds.copyWith` replaces the sizes.

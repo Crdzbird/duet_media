@@ -11,17 +11,18 @@ internal fun CameraUnit.matches(target: ApiDetectionCamera?): Boolean = when (ta
 }
 
 /**
- * The recording a detection starts. It has sound only when the app may use the
- * microphone: a detection cannot ask for the permission, and a recording
- * without sound is better than none.
+ * The recording a detection starts. It has sound when the session [hasSound] and
+ * the app may use the microphone: a detection cannot ask for the permission, and
+ * a recording without sound is better than none.
  */
 internal fun detectionRecording(
     context: Context,
     actions: ApiDetectionActionConfig,
+    hasSound: Boolean,
 ): RecordingRequest = RecordingRequest(
     folder = actions.videoOutputDirectory,
     bitrate = actions.videoBitrate,
-    audioEnabled = context.canRecordSound(),
+    audioEnabled = hasSound && context.canRecordSound(),
 )
 
 /** What [unit] records for [request] with the display as it is turned now. */

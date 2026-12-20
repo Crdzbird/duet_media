@@ -6,6 +6,9 @@ import AVFoundation
 public class DuetMediaPlugin: NSObject, FlutterPlugin, DuetMediaHostApi {
 
     private var coordinator: CameraSessionCoordinator?
+
+    /// Whether the app opened the camera with sound. Main thread only.
+    private var hasSound = true
     private var flutterApi: DuetMediaFlutterApi?
     private var textureRegistry: FlutterTextureRegistry?
 
@@ -131,7 +134,7 @@ public class DuetMediaPlugin: NSObject, FlutterPlugin, DuetMediaHostApi {
         }
         cameraQueue.async {
             coordinator.setDetectionModel(modelPath: modelPath) { result in
-                DispatchQueue.main.async { completion(result) }
+                DispatchQueue.main.async { completion(result.coded("operation_error")) }
             }
         }
     }
@@ -180,6 +183,7 @@ public class DuetMediaPlugin: NSObject, FlutterPlugin, DuetMediaHostApi {
         // platform feeds preview and analysis from ONE video output, so
         // there is no separate preview stream to switch off.
         previewEnabled: Bool?,
+        audioEnabled: Bool?,
         completion: @escaping (Result<ApiTextureIds, Error>) -> Void
     ) {
         // Surface a typed permission error instead of a silently black or
@@ -195,11 +199,14 @@ public class DuetMediaPlugin: NSObject, FlutterPlugin, DuetMediaHostApi {
                 }
                 return
             }
+            let hasSound = audioEnabled ?? true
+            DispatchQueue.main.async { self.hasSound = hasSound }
             self.runInBackground(completion: completion) { coordinator in
                 try coordinator.initialize(
                     mode: mode,
                     primaryResolution: primaryResolution,
-                    secondaryResolution: secondaryResolution
+                    secondaryResolution: secondaryResolution,
+                    hasSound: hasSound
                 )
             }
         }
@@ -231,7 +238,7 @@ public class DuetMediaPlugin: NSObject, FlutterPlugin, DuetMediaHostApi {
             coordinator.switchCamera(to: cameraId) { result in
                 // The session resolves on its sessionQueue; Pigeon channel
                 // replies are platform-thread-only.
-                DispatchQueue.main.async { completion(result) }
+                DispatchQueue.main.async { completion(result.coded("operation_error")) }
             }
         }
     }
@@ -262,7 +269,7 @@ public class DuetMediaPlugin: NSObject, FlutterPlugin, DuetMediaHostApi {
         // Video-only recording ([audioEnabled] false) never touches the
         // microphone, so the audio permission flow (and its prompt) is
         // skipped entirely.
-        guard audioEnabled ?? true else {
+        guard audioEnabled ?? true, hasSound else {
             runInBackground(completion: completion) { coordinator in
                 coordinator.startRecording(
                     outputDirectory: outputDirectory,
@@ -351,7 +358,7 @@ public class DuetMediaPlugin: NSObject, FlutterPlugin, DuetMediaHostApi {
             coordinator.takePicture(
                 cameraId: cameraId, jpegQuality: jpegQuality
             ) { result in
-                DispatchQueue.main.async { completion(result) }
+                DispatchQueue.main.async { completion(result.coded("PHOTO_CAPTURE_FAILED")) }
             }
         }
     }
@@ -463,7 +470,7 @@ public class DuetMediaPlugin: NSObject, FlutterPlugin, DuetMediaHostApi {
         }
         cameraQueue.async {
             block(coordinator) { result in
-                DispatchQueue.main.async { completion(result) }
+                DispatchQueue.main.async { completion(result.coded("operation_error")) }
             }
         }
     }
@@ -483,7 +490,8 @@ public class DuetMediaPlugin: NSObject, FlutterPlugin, DuetMediaHostApi {
                 let result = try block(coordinator)
                 DispatchQueue.main.async { completion(.success(result)) }
             } catch {
-                DispatchQueue.main.async { completion(.failure(error)) }
+                let failure = Result<T, Error>.failure(error).coded("operation_error")
+                DispatchQueue.main.async { completion(failure) }
             }
         }
     }

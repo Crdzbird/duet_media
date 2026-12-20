@@ -35,7 +35,7 @@ With a controller of your own:
 | `takePicture()` gives an `XFile` | `takePicture()` gives the path |
 | `startVideoRecording()` | `startRecording()` |
 | `stopVideoRecording()` | `stopRecordingAndAwaitFile()`, then `.filePath` |
-| `enableAudio: false` | `startRecording(audioEnabled: false)` |
+| `enableAudio: false` | `start(audioEnabled: false)` |
 | `setDescription(other)` | `flipCamera()`, or `switchCamera(id)` |
 | `setZoomLevel(2)` | `setZoom(2)` |
 | `setFlashMode(FlashMode.torch)` | `setTorch(enabled: true)` |
@@ -53,5 +53,5 @@ With a controller of your own:
   YUV. See [streaming](streaming.md).
 - **One camera session per app.** Two controllers do not share the camera: the newer
   one takes it.
-- **Android asks for the microphone together with the camera.** The
-  [README](../README.md#permissions) tells how an app without sound avoids that.
+- **Android asks for the microphone together with the camera**, unless the app opens it
+  with `audioEnabled: false`.

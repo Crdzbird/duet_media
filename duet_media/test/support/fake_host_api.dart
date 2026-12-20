@@ -20,7 +20,6 @@ base class FakeHostApi extends DuetMediaHostApi {
   /// Upcoming `startPreview` calls that fail.
   int failingPreviewStarts = 0;
 
-  /// Holds up `switchCamera` and `setFocusPoint` when set.
   Completer<void>? gate;
 
   @override
@@ -37,6 +36,7 @@ base class FakeHostApi extends DuetMediaHostApi {
     ApiResolutionConfig? primaryResolution,
     ApiResolutionConfig? secondaryResolution,
     bool? previewEnabled,
+    bool? audioEnabled,
   ) async => ApiTextureIds(primary: 1);
 
   @override

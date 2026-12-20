@@ -7,6 +7,7 @@ import 'package:duet_media_platform_interface/src/channel/mapping/stream_frame.d
 import 'package:duet_media_platform_interface/src/channel/session_state.dart';
 import 'package:duet_media_platform_interface/src/generated/duet_media_api.g.dart';
 import 'package:duet_media_platform_interface/src/models/models.dart';
+import 'package:flutter/services.dart' show PlatformException;
 
 /// Receives what native code sends, and passes it on as models.
 ///
@@ -72,6 +73,12 @@ final class ChannelEvents implements DuetMediaFlutterApi {
     session.apply(model);
     _captures.add(model);
   }
+
+  /// Sends the [error] of a failed call to [captures]. The session goes on as
+  /// it was before the call.
+  void report(PlatformException error) => _captures.add(
+    CaptureError(message: error.message ?? error.code, code: error.code),
+  );
 
   @override
   Future<void> onAnalysisResult(ApiAnalysisResult result) async =>

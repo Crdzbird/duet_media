@@ -33,6 +33,28 @@ abstract final class DuetErrorCode {
   /// No camera is open for the requested operation (Android).
   static const noCamera = 'no_camera';
 
+  /// The camera is open, but not ready for a control such as the zoom yet.
+  static const cameraNotReady = 'camera_not_ready';
+
+  /// The camera id of a call is not one of the cameras of the session.
+  static const invalidCameraId = 'invalid_camera_id';
+
+  /// The camera has no light, or it cannot be turned on now.
+  static const torchUnavailable = 'torch_unavailable';
+
+  /// The camera cannot focus on a point.
+  static const focusPointUnsupported = 'focus_point_unsupported';
+
+  /// The camera cannot measure the light at a point.
+  static const exposurePointUnsupported = 'exposure_point_unsupported';
+
+  /// A call for the analysis came while none runs.
+  static const noAnalysis = 'no_analysis';
+
+  /// The file was not copied to the gallery. On Android 9 and older that is
+  /// also the missing permission `WRITE_EXTERNAL_STORAGE`.
+  static const gallerySaveFailed = 'gallery_save_failed';
+
   /// The requested camera id does not exist on this device (iOS).
   static const cameraNotFound = 'CAMERA_NOT_FOUND';
 
@@ -115,9 +137,8 @@ abstract final class DuetErrorCode {
   /// (Android - e.g. approaching limits).
   static const recordingInfo = 'recording_info';
 
-  /// A still capture failed (iOS). On Android the equivalent failure -
-  /// including the 5-second capture watchdog timeout - rejects the
-  /// `takePicture` future instead of emitting an event.
+  /// A photo failed: it took too long, another one is being taken, or the
+  /// camera refused it.
   static const photoCaptureFailed = 'PHOTO_CAPTURE_FAILED';
 
   /// A scheduled auto-capture shot failed (Android).

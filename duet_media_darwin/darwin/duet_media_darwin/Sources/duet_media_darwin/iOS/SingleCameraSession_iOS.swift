@@ -161,6 +161,10 @@ final class SingleCameraSession: NSObject, CameraSessionProtocol {
 
     // MARK: - Init
 
+    /// False for an app without sound. The microphone is not part of the
+    /// session then, and no recording has sound.
+    private let hasSound: Bool
+
     init(
         cameraId: String,
         cameraTexture: FlutterCameraTexture,
@@ -170,7 +174,8 @@ final class SingleCameraSession: NSObject, CameraSessionProtocol {
         width: Int,
         height: Int,
         targetFps: Int? = nil,
-        stabilization: String? = nil
+        stabilization: String? = nil,
+        hasSound: Bool = true
     ) {
         self.cameraId = cameraId
         self.cameraTexture = cameraTexture
@@ -181,6 +186,7 @@ final class SingleCameraSession: NSObject, CameraSessionProtocol {
         self.targetHeight = height
         self.targetFps = targetFps
         self.preferredStabilization = stabilizationMode(from: stabilization)
+        self.hasSound = hasSound
         super.init()
         registerSessionObservers()
         // Configure on the session queue so configuration is serialized with
@@ -951,7 +957,7 @@ final class SingleCameraSession: NSObject, CameraSessionProtocol {
     ) -> Result<AVCaptureDevice, Error> {
         if let id = requestedId, id != cameraId {
             return .failure(PigeonError(
-                code: "camera_not_found",
+                code: "invalid_camera_id",
                 message: "Camera \(id) is not the active camera "
                     + "(\(cameraId)) of this single-camera session",
                 details: nil
@@ -1169,12 +1175,12 @@ final class SingleCameraSession: NSObject, CameraSessionProtocol {
         if !isRecording {
             // maxDurationMs is enforced via the cap deadline below (clamping
             // every extension), not via startRecording's manual auto-stop.
-            // Detection recordings always keep audio (audioEnabled nil=true).
+            // Detection recordings have the sound of the session.
             startRecordingOnSessionQueue(
                 outputDirectory: ensureOutputDirectory(outputDirectory),
                 videoBitrate: videoBitrate,
                 maxDurationMs: nil,
-                audioEnabled: nil
+                audioEnabled: hasSound
             )
             // startRecording reports failures itself; only flag success.
             guard isRecording else { return }
@@ -1347,7 +1353,7 @@ final class SingleCameraSession: NSObject, CameraSessionProtocol {
         applyPresetOnSessionQueue()
 
         // Audio input
-        if let audioDevice = AVCaptureDevice.default(for: .audio),
+        if hasSound, let audioDevice = AVCaptureDevice.default(for: .audio),
            let audioInput = try? AVCaptureDeviceInput(device: audioDevice) {
             if captureSession.canAddInput(audioInput) {
                 captureSession.addInput(audioInput)

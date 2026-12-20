@@ -18,6 +18,7 @@ class _RecordingHostApi extends DuetMediaHostApi {
     ApiResolutionConfig? primaryResolution,
     ApiResolutionConfig? secondaryResolution,
     bool? previewEnabled,
+    bool? audioEnabled,
   ) async {
     previewEnabledArg = previewEnabled;
     _record('initialize');

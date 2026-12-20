@@ -40,6 +40,8 @@ final class RecordingStart {
     DuetErrorCode.recordingStartFailed,
     DuetErrorCode.sessionError,
     DuetErrorCode.noCamera,
+    DuetErrorCode.permissionDenied,
+    DuetErrorCode.backgroundRecordingUnavailable,
     DuetErrorCode.unsupported,
     DuetErrorCode.operationError,
   };

@@ -1,13 +1,11 @@
 import 'package:duet_media/src/controller/capture_error_of.dart';
 import 'package:duet_media/src/controller/controller_streams.dart';
+import 'package:duet_media/src/controller/session_request.dart';
 import 'package:duet_media_platform_interface/duet_media_platform_interface.dart';
 
 /// Opens, previews and reopens the cameras.
 abstract class ControllerSession extends ControllerStreams {
-  DuetCameraMode? _lastMode;
-  DuetResolutionConfig? _lastPrimaryResolution;
-  DuetResolutionConfig? _lastSecondaryResolution;
-  bool _lastPreviewEnabled = true;
+  SessionRequest? _last;
 
   /// Queries capabilities, initializes the session, and starts mirroring
   /// the platform streams into [value].
@@ -19,6 +17,7 @@ abstract class ControllerSession extends ControllerStreams {
     DuetResolutionConfig? primaryResolution,
     DuetResolutionConfig? secondaryResolution,
     bool previewEnabled = true,
+    bool audioEnabled = true,
   }) async {
     takeCamera();
     listen();
@@ -29,16 +28,20 @@ abstract class ControllerSession extends ControllerStreams {
         primaryResolution: primaryResolution,
         secondaryResolution: secondaryResolution,
         previewEnabled: previewEnabled,
+        audioEnabled: audioEnabled,
       );
       await closeIfDisposed();
       final activeId = switch (mode) {
         SingleCameraMode(:final cameraId) => cameraId,
         DualCameraMode(:final backCameraId) => backCameraId,
       };
-      _lastMode = mode;
-      _lastPrimaryResolution = primaryResolution;
-      _lastSecondaryResolution = secondaryResolution;
-      _lastPreviewEnabled = previewEnabled;
+      _last = (
+        mode: mode,
+        primaryResolution: primaryResolution,
+        secondaryResolution: secondaryResolution,
+        previewEnabled: previewEnabled,
+        audioEnabled: audioEnabled,
+      );
       update(
         (v) => v.copyWith(
           isInitialized: true,
@@ -60,8 +63,8 @@ abstract class ControllerSession extends ControllerStreams {
   /// [value] passes through an uninitialized snapshot while the session
   /// rebuilds. Throws [StateError] when [initialize] never succeeded.
   Future<void> reinitialize() async {
-    final mode = _lastMode;
-    if (mode == null) {
+    final last = _last;
+    if (last == null) {
       throw StateError('reinitialize() before a successful initialize()');
     }
     await media.dispose();
@@ -80,10 +83,11 @@ abstract class ControllerSession extends ControllerStreams {
       ),
     );
     await initialize(
-      mode: mode,
-      primaryResolution: _lastPrimaryResolution,
-      secondaryResolution: _lastSecondaryResolution,
-      previewEnabled: _lastPreviewEnabled,
+      mode: last.mode,
+      primaryResolution: last.primaryResolution,
+      secondaryResolution: last.secondaryResolution,
+      previewEnabled: last.previewEnabled,
+      audioEnabled: last.audioEnabled,
     );
   }
 

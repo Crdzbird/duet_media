@@ -2,6 +2,11 @@
 
 The first stable release.
 
+- A session that is opened with `audioEnabled: false` never asks for the microphone, and
+  a recording that a detection starts is silent too.
+- A failed photo has the code `PHOTO_CAPTURE_FAILED`, as on iOS, or `no_camera` when the
+  camera is not open. It had the name of an exception class. Controls without a session
+  say `no_camera` and not `no_session`.
 - Closing a camera whose preview was never shown no longer crashes on Android 9 and
   older, and on Huawei phones with Android 10. It happened with
   `previewEnabled: false`, when the camera closed right after it opened, and when

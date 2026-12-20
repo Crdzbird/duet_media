@@ -1,6 +1,12 @@
 # 1.0.0
 
-The first stable release. Nothing changes since 0.15.0.
+The first stable release.
+
+- A session that is opened with `audioEnabled: false` does not use the microphone, so iOS
+  shows no microphone indicator during its preview. Its recordings are silent, also those
+  that a detection starts.
+- Every failed call has a code from `DuetErrorCode`. Some had the text of a system error,
+  and a wrong camera id is `invalid_camera_id` now, as on Android.
 
 # 0.15.0
 

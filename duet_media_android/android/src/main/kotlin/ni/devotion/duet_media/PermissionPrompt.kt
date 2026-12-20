@@ -25,9 +25,15 @@ internal class PermissionPrompt : RequestPermissionsResultListener {
 
     private val waiting = mutableListOf<Waiting>()
 
-    /** Calls [onAnswer] with whether the camera may be used. */
-    fun ensureCamera(context: Context, onAnswer: (Boolean) -> Unit) =
-        ensure(context, Manifest.permission.CAMERA, BOTH, onAnswer)
+    /**
+     * Calls [onAnswer] with whether the camera may be used. The question is also
+     * about the microphone [withMicrophone].
+     */
+    fun ensureCamera(
+        context: Context,
+        withMicrophone: Boolean,
+        onAnswer: (Boolean) -> Unit,
+    ) = ensure(context, CAMERA, if (withMicrophone) BOTH else listOf(CAMERA), onAnswer)
 
     /** Calls [onAnswer] with whether the microphone may be used. */
     fun ensureMicrophone(context: Context, onAnswer: (Boolean) -> Unit) =
@@ -82,7 +88,8 @@ internal class PermissionPrompt : RequestPermissionsResultListener {
         /** Unlikely to be used by the app or another plugin. */
         const val REQUEST_CODE = 41737
 
+        private const val CAMERA = Manifest.permission.CAMERA
         private const val MICROPHONE = Manifest.permission.RECORD_AUDIO
-        private val BOTH = listOf(Manifest.permission.CAMERA, MICROPHONE)
+        private val BOTH = listOf(CAMERA, MICROPHONE)
     }
 }

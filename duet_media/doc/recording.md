@@ -44,7 +44,7 @@ does all three steps.
 | `maxDuration` | Stops by itself |
 | `codec: DuetVideoCodec.hevc` | Files about half as big |
 | `videoBitrate` | Bits per second, when the default is not right |
-| `audioEnabled: false` | No sound, and no microphone needed |
+| `audioEnabled: false` | No sound in this recording. For none at all, [open the camera without](../README.md#permissions) |
 | `outputDirectory` | The folder for the file, which has to exist |
 | `timelapseSpeed: 8` | Eight minutes become one |
 | `composite` | Both cameras in one video, see the [dual vlog](cookbook/dual_vlog.md) |
@@ -75,7 +75,7 @@ Two things happen when a recording starts, and both are deliberate:
 - On iOS the microphone already belongs to the session while the preview runs, so
   that a recording starts without such a pause. iOS shows its microphone indicator
   during the preview for that reason. Nothing is recorded until
-  `startRecording`.
+  `startRecording`. A camera opened with `audioEnabled: false` does neither.
 
 When a recording breaks, for example because the disk is full, an error with the
 code `recording_failed` arrives and `stopRecordingAndAwaitFile` fails with the same

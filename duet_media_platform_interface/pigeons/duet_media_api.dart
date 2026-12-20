@@ -775,13 +775,15 @@ abstract class DuetMediaHostApi {
   /// session never targets the preview surface, so the camera produces
   /// only the analysis stream. Android single-camera
   /// only - iOS feeds preview and analysis from one video output, so
-  /// there is nothing to switch off there.
+  /// there is nothing to switch off there. [audioEnabled] false opens a
+  /// session without the microphone, for which nobody is asked then.
   @asyncCallback
   ApiTextureIds initialize(
     ApiCameraMode mode,
     ApiResolutionConfig? primaryResolution,
     ApiResolutionConfig? secondaryResolution,
     bool? previewEnabled,
+    bool? audioEnabled,
   );
 
   @asyncCallback

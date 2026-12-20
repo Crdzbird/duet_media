@@ -54,7 +54,7 @@ internal class SingleCameraSession(
         autoStop = recorder.autoStop,
         now = SystemClock::elapsedRealtime,
         canRecord = { !recorder.isBusy },
-        record = { beginRecording(detectionRecording(context, it)) },
+        record = { beginRecording(detectionRecording(context, it, manager.hasSound)) },
     )
 
     private val opener = CameraOpener(context, handler) { quitWhenSettled() }
@@ -356,7 +356,7 @@ internal class SingleCameraSession(
     private fun takePhoto(options: StillCapture.Options, onResult: (Result<String>) -> Unit) {
         val source = camera.photoSource()
         if (source == null) {
-            onResult(Result.failure(IllegalStateException("Camera not ready")))
+            onResult(Result.failure(FlutterError("no_camera", "Camera not ready")))
             return
         }
         still.take(source, options, onResult)

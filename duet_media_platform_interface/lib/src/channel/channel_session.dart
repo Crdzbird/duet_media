@@ -10,7 +10,7 @@ import 'package:flutter/services.dart' show PlatformException;
 mixin ChannelSession on ChannelPlatform {
   @override
   Future<DuetDeviceCapabilities> queryDeviceCapabilities() async {
-    final result = await hostApi.queryDeviceCapabilities();
+    final result = await send(hostApi.queryDeviceCapabilities);
     return result.toModel();
   }
 
@@ -20,14 +20,18 @@ mixin ChannelSession on ChannelPlatform {
     DuetResolutionConfig? primaryResolution,
     DuetResolutionConfig? secondaryResolution,
     bool previewEnabled = true,
+    bool audioEnabled = true,
   }) async {
     events.connect();
     try {
-      final result = await hostApi.initialize(
-        mode.toApi(),
-        primaryResolution?.toApi(),
-        secondaryResolution?.toApi(),
-        previewEnabled,
+      final result = await send(
+        () => hostApi.initialize(
+          mode.toApi(),
+          primaryResolution?.toApi(),
+          secondaryResolution?.toApi(),
+          previewEnabled,
+          audioEnabled,
+        ),
       );
       events.session.change(const DuetInitialized());
       return result.toModel();
@@ -51,7 +55,8 @@ mixin ChannelSession on ChannelPlatform {
   );
 
   @override
-  Future<void> switchCamera(String cameraId) => hostApi.switchCamera(cameraId);
+  Future<void> switchCamera(String cameraId) =>
+      send(() => hostApi.switchCamera(cameraId));
 
   @override
   Future<void> stopPreview() =>

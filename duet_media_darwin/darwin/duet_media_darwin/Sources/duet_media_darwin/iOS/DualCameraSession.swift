@@ -202,6 +202,10 @@ final class DualCameraSession: NSObject, CameraSessionProtocol {
     // config fps is not pinned here.
     private let preferredStabilization: AVCaptureVideoStabilizationMode
 
+    /// False for an app without sound. The microphone is not part of the
+    /// session then, and no recording has sound.
+    private let hasSound: Bool
+
     init(
         frontCameraId: String,
         backCameraId: String,
@@ -213,7 +217,8 @@ final class DualCameraSession: NSObject, CameraSessionProtocol {
         flutterApi: DuetMediaFlutterApi,
         width: Int,
         height: Int,
-        stabilization: String? = nil
+        stabilization: String? = nil,
+        hasSound: Bool = true
     ) {
         self.preferredStabilization = stabilizationMode(from: stabilization)
         self.frontCameraId = frontCameraId
@@ -226,6 +231,7 @@ final class DualCameraSession: NSObject, CameraSessionProtocol {
         self.flutterApi = flutterApi
         self.targetWidth = width
         self.targetHeight = height
+        self.hasSound = hasSound
         super.init()
         registerSessionObservers()
         // Configure on the session queue so it is serialized with start/stop.
@@ -951,7 +957,7 @@ final class DualCameraSession: NSObject, CameraSessionProtocol {
             device = backDevice
         } else {
             return .failure(PigeonError(
-                code: "camera_not_found",
+                code: "invalid_camera_id",
                 message: "Camera \(targetId) is not part of this dual session",
                 details: nil
             ))
@@ -1224,12 +1230,12 @@ final class DualCameraSession: NSObject, CameraSessionProtocol {
         if !isRecording {
             // maxDurationMs is enforced via the cap deadline below (clamping
             // every extension), not via startRecording's manual auto-stop.
-            // Detection recordings always keep audio (audioEnabled nil=true).
+            // Detection recordings have the sound of the session.
             startRecordingOnSessionQueue(
                 outputDirectory: ensureOutputDirectory(outputDirectory),
                 videoBitrate: videoBitrate,
                 maxDurationMs: nil,
-                audioEnabled: nil
+                audioEnabled: hasSound
             )
             // startRecording reports failures itself; only flag success.
             guard isRecording else { return }
@@ -1505,7 +1511,7 @@ final class DualCameraSession: NSObject, CameraSessionProtocol {
         // one audio data output has no ambiguity to resolve, and implicit
         // connection formation only links inputs/outputs that were BOTH added
         // implicitly - it never touches the no-connections video graph above.
-        if let audioDevice = AVCaptureDevice.default(for: .audio),
+        if hasSound, let audioDevice = AVCaptureDevice.default(for: .audio),
            let audioInput = try? AVCaptureDeviceInput(device: audioDevice) {
             if multiCamSession.canAddInput(audioInput) {
                 multiCamSession.addInput(audioInput)

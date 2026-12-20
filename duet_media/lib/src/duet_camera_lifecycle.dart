@@ -1,5 +1,7 @@
 import 'package:duet_media/src/duet_camera_controller.dart';
 import 'package:duet_media/src/extensions/duet_recording_state_checks.dart';
+import 'package:duet_media_platform_interface/duet_media_platform_interface.dart'
+    show quietly;
 import 'package:flutter/widgets.dart';
 
 /// Releases the camera while the app is hidden and brings the preview
@@ -78,7 +80,7 @@ final class DuetCameraLifecycle {
   /// session actually ended up.
   Future<void> _attempt(Future<void> Function() command) async {
     try {
-      await command();
+      await quietly(command);
     } on Exception catch (_) {}
   }
 }
