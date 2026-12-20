@@ -1,3 +1,11 @@
+# 0.15.1
+
+- Closing a camera whose preview was never shown no longer crashes on Android 9 and
+  older, and on Huawei phones with Android 10. It happened with
+  `previewEnabled: false`, when the camera closed right after it opened, and when
+  `initialize` ran twice in a row. After a failed `initialize`, the next one failed
+  with "Unable to establish connection on channel".
+
 # 0.15.0
 
 - The plugin asks for the camera and the microphone when the camera opens for the first

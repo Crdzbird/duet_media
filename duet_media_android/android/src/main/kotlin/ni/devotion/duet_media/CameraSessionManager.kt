@@ -484,8 +484,8 @@ class CameraSessionManager(
         // these.
         val finishOnMain = {
             runOnMain {
-                primary?.let { EngineSafeRelease.run(engineAttached) { it.release() } }
-                secondary?.let { EngineSafeRelease.run(engineAttached) { it.release() } }
+                primary?.let { EngineSafeRelease.releaseProducer(engineAttached, it) }
+                secondary?.let { EngineSafeRelease.releaseProducer(engineAttached, it) }
                 onDone()
             }
         }
