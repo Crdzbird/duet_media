@@ -8,6 +8,15 @@ import 'support/settle.dart';
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
 
+  /// All tests can run in one process, and an earlier one may have left its
+  /// controller open. Opening and closing one here gives the camera back.
+  setUp(() async {
+    CameraDevice.install(CameraDevice());
+    final controller = DuetCameraController();
+    await controller.start();
+    await controller.dispose();
+  });
+
   test('a closed screen leaves the camera of the next one open', () async {
     final device = CameraDevice.install(CameraDevice());
     final first = DuetCameraController();
