@@ -31,6 +31,7 @@ internal class DualStreamBudget(private val events: CameraSessionManager) {
         while (true) {
             val smaller = nextSmaller(unit.resolution) ?: return
             unit.resize(smaller)
+            events.sendPreviewSize(smaller, unit.cameraId)
             report(unit, "resolution stepped down to ${smaller.width}x${smaller.height}")
             if (isSupported(unit, recorder)) return
         }

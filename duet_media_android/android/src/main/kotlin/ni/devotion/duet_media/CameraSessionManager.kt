@@ -556,6 +556,15 @@ class CameraSessionManager(
         sendError(CameraLossReason.errorCode(reason), message, cameraId, reason)
     }
 
+    /** Tells the app that the preview of [cameraId] has another size now. */
+    fun sendPreviewSize(size: Size, cameraId: String) = sendCaptureEvent(
+        ApiCaptureEvent(
+            type = "previewSize",
+            message = "${size.width}x${size.height}",
+            cameraId = cameraId,
+        ),
+    )
+
     private fun sendCameraAvailable(cameraId: String) {
         sendCaptureEvent(
             ApiCaptureEvent(

@@ -1,3 +1,9 @@
+# 0.15.1
+
+- `CaptureInfo.previewSize` tells when the preview of a camera has another size, which
+  Android sends after a flip and when a dual session goes smaller.
+- `DuetTextureIds.copyWith` replaces the sizes.
+
 # 0.15.0
 
 - No changes. The version follows the other packages.

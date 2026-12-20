@@ -38,24 +38,37 @@ final class SmallPicture {
   /// Whether the picture is taller than wide.
   bool get isTall => size.y > size.x;
 
-  /// How much [part] of this picture differs from [otherPart] of [other], from
-  /// 0 to 255. The sides of both parts are fractions of their picture.
-  double differenceTo(
+  /// How alike [part] of this picture and [otherPart] of [other] are: 1 for the
+  /// same scene, and around 0 or less for another or a turned one. Brightness
+  /// and contrast do not count, because a camera changes its exposure. The
+  /// sides of both parts are fractions of their picture.
+  double likenessTo(
     SmallPicture other, {
     required Rectangle<double> part,
     required Rectangle<double> otherPart,
   }) {
-    var sum = 0;
-    for (var y = 0; y < _side; y++) {
-      for (var x = 0; x < _side; x++) {
-        final own = _pixel(part, x, y);
-        final others = other._pixel(otherPart, x, y);
-        for (var channel = 0; channel < 3; channel++) {
-          sum += (own[channel] - others[channel]).abs();
-        }
-      }
+    final own = _contrast(part);
+    final others = other._contrast(otherPart);
+    var both = 0.0;
+    var ownSum = 0.0;
+    var otherSum = 0.0;
+    for (var i = 0; i < own.length; i++) {
+      both += own[i] * others[i];
+      ownSum += own[i] * own[i];
+      otherSum += others[i] * others[i];
     }
-    return sum / (_side * _side * 3);
+    final scale = sqrt(ownSum * otherSum);
+    return scale == 0 ? 0 : both / scale;
+  }
+
+  List<double> _contrast(Rectangle<double> part) {
+    final gray = [
+      for (var y = 0; y < _side; y++)
+        for (var x = 0; x < _side; x++)
+          _pixel(part, x, y).reduce((a, b) => a + b) / 3,
+    ];
+    final mean = gray.reduce((a, b) => a + b) / gray.length;
+    return [for (final value in gray) value - mean];
   }
 
   Uint8List _pixel(Rectangle<double> part, int x, int y) {

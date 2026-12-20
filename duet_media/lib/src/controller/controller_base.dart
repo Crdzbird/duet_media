@@ -2,6 +2,7 @@ import 'dart:async';
 
 import 'package:duet_media/src/controller/controller_ownership.dart';
 import 'package:duet_media/src/controller/duet_camera_value.dart';
+import 'package:duet_media/src/controller/preview_resize.dart';
 import 'package:duet_media_platform_interface/duet_media_platform_interface.dart';
 import 'package:flutter/foundation.dart' show mustCallSuper;
 
@@ -41,7 +42,10 @@ abstract class ControllerBase extends ControllerOwnership {
   void _onCaptureEvent(DuetCaptureEvent event) => update(
     (v) => switch (event) {
       CaptureError() => v.copyWith(lastError: event),
-      CaptureInfo() => v.copyWith(lastInfo: event),
+      CaptureInfo() => v.copyWith(
+        lastInfo: event,
+        textureIds: v.texturesAfter(event),
+      ),
       PhotoCaptured(:final filePath) => v.copyWith(lastPhotoPath: filePath),
       VideoFileReady(:final filePath) => v.copyWith(
         lastVideoPath: filePath,

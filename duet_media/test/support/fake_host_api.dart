@@ -4,7 +4,7 @@ import 'package:duet_media_platform_interface/duet_media_platform_interface.dart
 import 'package:flutter/services.dart';
 
 /// A host API without a channel that records its calls.
-final class FakeHostApi extends DuetMediaHostApi {
+base class FakeHostApi extends DuetMediaHostApi {
   /// Every `setAnalysisSuspended` argument, in call order.
   final List<bool> suspendCalls = [];
 

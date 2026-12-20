@@ -1,3 +1,4 @@
+import 'package:duet_media_platform_interface/src/channel/mapping/preview_size.dart';
 import 'package:duet_media_platform_interface/src/generated/duet_media_api.g.dart';
 import 'package:duet_media_platform_interface/src/models/models.dart';
 import 'package:flutter/foundation.dart' show debugPrint;
@@ -43,6 +44,8 @@ extension CaptureEventToModel on ApiCaptureEvent {
         final message = this.message;
         if (message == null) return malformed();
         return CaptureInfo(message: message, cameraId: cameraId);
+      case 'previewSize':
+        return toPreviewSize() ?? malformed();
       case 'cameraAvailable':
         final cameraId = this.cameraId;
         if (cameraId == null) return malformed();
