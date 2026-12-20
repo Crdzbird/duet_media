@@ -1,5 +1,6 @@
 import 'package:duet_media/src/controller/duet_camera_value.dart';
 import 'package:duet_media/src/duet_media.dart';
+import 'package:duet_media_platform_interface/duet_media_platform_interface.dart';
 import 'package:flutter/foundation.dart' show ValueNotifier, internal;
 
 /// Knows which controller the camera belongs to.
@@ -42,11 +43,15 @@ abstract class ControllerOwnership extends ValueNotifier<DuetCameraValue> {
   /// own to close.
   @internal
   bool giveUpCamera() {
-    final closes = !isReplaced;
+    final closes = _owner == this || _hasUnownedSession;
     _isDisposed = true;
     if (_owner == this) _owner = null;
     return closes;
   }
+
+  /// Whether an app that only used [media] left a session open.
+  bool get _hasUnownedSession =>
+      !_hasOpened && _owner == null && media.state is! DuetUninitialized;
 
   /// Closes the session if this was disposed while it opened.
   @internal

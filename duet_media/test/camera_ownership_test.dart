@@ -22,6 +22,32 @@ void main() {
     expect(device.isOpen, isFalse);
   });
 
+  test('a controller that never opened leaves the camera alone', () async {
+    final device = CameraDevice.install(CameraDevice());
+    final open = DuetCameraController();
+    await open.start();
+
+    await DuetCameraController().dispose();
+    expect(device.isOpen, isTrue);
+    await open.dispose();
+    expect(device.isOpen, isFalse);
+
+    final calls = device.calls.length;
+    await DuetCameraController().dispose();
+    expect(device.calls, hasLength(calls));
+  });
+
+  test('a session opened through media closes with its controller', () async {
+    final device = CameraDevice.install(CameraDevice());
+    final controller = DuetCameraController();
+    await controller.media.initialize(
+      mode: const SingleCameraMode(cameraId: 'back'),
+    );
+    expect(device.isOpen, isTrue);
+    await controller.dispose();
+    expect(device.isOpen, isFalse);
+  });
+
   test('a camera that opens too late is closed again', () async {
     final device = CameraDevice.install(CameraDevice());
     final controller = DuetCameraController();
